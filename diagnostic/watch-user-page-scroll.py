@@ -17,7 +17,7 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
 US = (ROOT / "web-customizer.user.js").read_text(encoding="utf-8")
-PROFILE = Path("E:/Project/Agent-Tools/webpool/.data/profiles") / (sys.argv[2] if len(sys.argv) > 2 else "xueqiu")
+PROFILE = Path("E:/00-PersonalSpace/Agent-Tools/webpool/.data/profiles") / (sys.argv[2] if len(sys.argv) > 2 else "xueqiu")
 URL = sys.argv[1] if len(sys.argv) > 1 else "https://xueqiu.com/u/5742069252"
 
 STUB = """

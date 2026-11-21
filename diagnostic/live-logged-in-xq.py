@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / ".." / ".." / "Agent-Tools" / "webpool"))
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 US_PATH = ROOT / "web-customizer.user.js"
-PROFILE = Path("E:/Project/Agent-Tools/webpool/.data/profiles/xueqiu")
+PROFILE = Path("E:/00-PersonalSpace/Agent-Tools/webpool/.data/profiles/xueqiu")
 
 STUB = """
 window.__store = {};

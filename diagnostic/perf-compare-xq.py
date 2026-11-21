@@ -1,8 +1,8 @@
 import subprocess, sys
 from playwright.sync_api import sync_playwright
 
-NEW = open(r"E:/Project/Github-Repository/web-customizer-userjs/web-customizer.user.js", encoding="utf-8").read()
-OLD = subprocess.run(["git", "-C", r"E:/Project/Github-Repository/web-customizer-userjs",
+NEW = open(r"E:/00-PersonalSpace/Github-Repository/web-customizer-userjs/web-customizer.user.js", encoding="utf-8").read()
+OLD = subprocess.run(["git", "-C", r"E:/00-PersonalSpace/Github-Repository/web-customizer-userjs",
                       "show", "d8e5ea0:web-customizer.user.js"],
                      capture_output=True, text=True, encoding="utf-8").stdout
 

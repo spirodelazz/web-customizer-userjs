@@ -1,7 +1,7 @@
 import sys, json
 from playwright.sync_api import sync_playwright
 
-US = open(r"E:/Project/Github-Repository/web-customizer-userjs/web-customizer.user.js", encoding="utf-8").read()
+US = open(r"E:/00-PersonalSpace/Github-Repository/web-customizer-userjs/web-customizer.user.js", encoding="utf-8").read()
 
 STUB = """
 window.__store = {};
