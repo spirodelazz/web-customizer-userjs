@@ -1,5 +1,5 @@
   /* ==========================================================
-   * 六、模块：X（推特）隐藏右侧栏（配置命名空间 modules.xSidebarHide）
+   * 七、模块：X（推特）隐藏右侧栏（配置命名空间 modules.xSidebarHide）
    * ----------------------------------------------------------
    * X 桌面版是三栏布局：左侧导航 header[role=banner]、中间主栏
    * [data-testid="primaryColumn"]、右侧栏 [data-testid="sidebarColumn"]

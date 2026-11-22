@@ -18,6 +18,7 @@ var PARTS = [
   "src/modules/back-to-top.js",
   "src/modules/bili-random.js",
   "src/modules/xueqiu-wide.js",
+  "src/modules/xueqiu-nav.js",
   "src/modules/x-sidebar.js",
   "src/core/panel.js",
   "src/core/init.js",

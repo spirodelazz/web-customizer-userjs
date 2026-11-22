@@ -4,7 +4,7 @@
 
 **模块化的网页定制工具箱 · Tampermonkey 用户脚本**
 
-[![Version](https://img.shields.io/badge/version-2.9.1-0078D4.svg)](web-customizer.user.js)
+[![Version](https://img.shields.io/badge/version-2.10.0-0078D4.svg)](web-customizer.user.js)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Tampermonkey](https://img.shields.io/badge/requires-Tampermonkey-00485B.svg)](https://www.tampermonkey.net/)
 [![CI](https://github.com/spirodelazz/web-customizer-userjs/actions/workflows/ci.yml/badge.svg)](https://github.com/spirodelazz/web-customizer-userjs/actions/workflows/ci.yml)
@@ -13,7 +13,7 @@
 
 一个运行在 Tampermonkey 中的用户脚本，定位为网页定制化工具箱。采用模块化架构：每个功能模块拥有独立的配置命名空间、启用开关与专属设置，互不干扰；全站模块另有模块级黑名单，站点专属模块通过 `hosts` 声明作用域名，仅在对应网站生效；设置面板的模块区块自动生成，新增模块无需改动框架。源码按 `core`（框架）与 `modules`（功能模块）拆分在 `src/` 目录，由 `build.js` 拼接为单文件产物 `web-customizer.user.js`。
 
-内置四个模块：回到顶部悬浮球、B 站合集随机播放、雪球优化（隐藏右侧栏 + 防跳顶）、X（推特）隐藏右侧栏。
+内置五个模块：回到顶部悬浮球、B 站合集随机播放、雪球优化（隐藏右侧栏 + 防跳顶）、雪球精简左侧导航、X（推特）隐藏右侧栏。
 
 ## 功能特性
 
@@ -22,6 +22,7 @@
 | 回到顶部 | `backToTop` | 全站 | 可拖拽悬浮球 + 滚动进度环，下滑超过 200px 才显示 |
 | 雪球优化 | `xueqiuWide` | 雪球 | 隐藏右侧栏并拉宽正文，覆盖首页 / 帖子页 / 用户主页 / 个股与指数页（逐页类名规则 + 几何识别兜底，拉宽后受「正文最大宽度」版心约束并居中）；站点重渲染把 `scrollTop` 夹回 0 时自动还原滚动位置（防页面自动跳顶，点击 / 按键 / 路由跳转不干预） |
 | 随机播放 | `biliRandom` | B 站 | 合集标题旁注入「随机播放」，当前视频置顶、其余随机；SPA 免刷新连播，顺序跨刷新续播。视频列表页（`/list/…`）面板头部注入同名按钮，打乱全量列表后按随机顺序连播；UP 主投稿页「播放全部」旁同理 |
+| 雪球精简左侧导航 | `xueqiuNav` | 雪球 | 摘掉左侧导航里的「行情 / 基金 / 私募 / 我的资产 / 创作者中心」入口，只留首页、自选与我的消息分组；按导航文字定位（不绑 CSS Module hash 类名），顶部标签栏的同名项不受影响，SPA 换页重渲染后自动补做 |
 | X 隐藏右侧栏 | `xSidebarHide` | x.com / twitter.com | 纯 CSS 隐藏 `[data-testid="sidebarColumn"]`，无定时器、无 DOM 扫描 |
 
 框架级能力：
@@ -56,7 +57,7 @@
 | 点击合集标题旁「随机播放」 | 打乱播放顺序（当前视频置顶），侧栏同步重排并滚回顶部 |
 | 点击播放列表面板头部「随机播放」 | 打乱「UP主的全部视频」全量顺序（当前集置顶），播完按随机顺序连播；再点一次关闭 |
 | 点击投稿页「播放全部」旁「随机播放」 | 从当前页随机挑一集开始，进入列表页后按打乱顺序连播整个列表 |
-| 访问 xueqiu.com | 自动隐藏右侧栏并拉宽正文 |
+| 访问 xueqiu.com | 自动隐藏右侧栏并拉宽正文；左侧导航只剩首页 / 自选 / 我的消息分组 |
 | 访问 x.com / twitter.com | 自动隐藏右侧栏，只保留导航与时间线 |
 
 > 随机顺序保存在标签页会话（`sessionStorage`）中，整页刷新后按原顺序续播，关闭标签页清除；每连播 10 集会整页刷新一次以回收播放器内存（约 1~2 秒）。记得打开播放器的「自动连播」。
@@ -82,7 +83,8 @@
   modules: {
     backToTop:    { enabled: true, blacklist: [], showThreshold: 200, btnPos: null },
     biliRandom:   { enabled: true },
-    xueqiuWide:   { enabled: true, middleWidth: 0 },
+    xueqiuWide:   { enabled: true, middleWidth: 0, maxWidth: 1000 },
+    xueqiuNav:    { enabled: true },
     xSidebarHide: { enabled: true, mainWidth: 0 }
   }
 }
