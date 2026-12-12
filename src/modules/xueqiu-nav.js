@@ -1,5 +1,5 @@
   /* ==========================================================
-   * 六、模块：雪球精简左侧导航（配置命名空间 modules.xueqiuNav）
+   * 十一、模块：雪球精简左侧导航（配置命名空间 modules.xueqiuNav）
    * 隐藏左侧导航里的「行情 / 基金 / 私募 / 我的资产 / 创作者中心」入口
    * ----------------------------------------------------------
    * 为什么不写成一条按类名的 CSS：这些入口属于登录版左侧导航，类名是 CSS
@@ -28,32 +28,17 @@
   var XQNAV_COL_MAX_W = 360;  // 导航列宽度上限
   var XQNAV_COL_MIN_W = 60;
   var XQNAV_COL_MIN_H = 120;  // 竖向列表才够高，太矮的多半是弹层里的零散链接
+  var XQNAV_UP = 6;           // 命中文本后向上收集祖先的层数上限
+  var XQNAV_TEXT_MAX = 32;    // 超过这个长度不可能是导航入口文字，直接跳过
+  var XQNAV_MAX_TEXT_NODES = 20000; // 单次扫描的文本节点上限，防异常长页面拖死
 
   var xqnavBox = null;      // 最近一次确认的导航列（站点重渲染会换节点，用 isConnected 判活）
-  var xqnavTimer = null;
-  var xqnavObserver = null;
+  var xqnavHooked = false;
   var xqnavScheduled = false;
+  var xqnavFindMiss = 0;    // 连续没找到导航列的次数（用于退避）
+  var xqnavNextFindAt = 0;  // 下一次允许整页查找的时间点
 
-  function isXueqiuHostForNav() {
-    var h = location.hostname || "";
-    return h === "xueqiu.com" ||
-      (h.length > 11 && h.slice(h.length - 11) === ".xueqiu.com");
-  }
-
-  // 文本归一：去掉空白与图标字体字形。雪球用私有区字形做图标，会混进 textContent，
-  // 不洗掉的话「\ue600 行情」永远匹配不上「行情」
-  function xqnavText(el) {
-    return String((el && el.textContent) || "")
-      .replace(/\s+/g, "")
-      .replace(/[^\u4e00-\u9fa5A-Za-z0-9]/g, "");
-  }
-
-  // 这段文字是否指的就是这个入口（容忍后面挂的未读数 / 金额）
-  function xqnavMatches(el, label) {
-    var t = xqnavText(el);
-    return t.indexOf(label) === 0 && t.length <= label.length + XQNAV_TAIL;
-  }
-
+  // 文本归一与「这段文字是不是这个入口」的判定在 core/util.js（可在 Node 里单测）
   // 只保留最内层：外层包装的文字和子孙相同，隐藏它等于隐藏整个导航列
   function xqnavInnermost(el) {
     var t = xqnavText(el);
@@ -63,11 +48,51 @@
     return true;
   }
 
+  // 一次性扫出「文本命中这些标签」的元素候选。
+  // 旧实现是对整页每个 a/button/span/div/… 逐个读 textContent——读的是整棵子树，
+  // 信息流页上等于几千次字符串拼接 × 3 个标签，每 3 秒一轮。改成走文本节点：
+  // 只读短文本节点（导航文字都很短），命中后才往上收有限几层，代价与「这段文字
+  // 出现几次」成正比，而不是与元素总数成正比。
+  function xqnavScanText(root, labels) {
+    var hits = {};
+    for (var i = 0; i < labels.length; i++) hits[labels[i]] = [];
+    var push = function (label, el) {
+      if (el && hits[label].indexOf(el) < 0) hits[label].push(el);
+    };
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    var node, seen = 0;
+    while ((node = walker.nextNode())) {
+      if (++seen > XQNAV_MAX_TEXT_NODES) break;
+      var t = xqnavText(node);
+      if (!t || t.length > XQNAV_TEXT_MAX) continue;
+      for (var k = 0; k < labels.length; k++) {
+        var label = labels[k];
+        // 整段文本就是标签，或只是标签的一段（文字被拆在多个子节点里）
+        if (t.indexOf(label) !== 0 && label.indexOf(t) !== 0) continue;
+        var el = node.parentElement, hops = 0;
+        // 往上收：图标、未读数、金额包在外层时祖先的整段文字仍匹配标签；
+        // 文字被拆成多个子节点时（「我的」「消息」两个 span），只有祖先把两段拼
+        // 起来才匹配，所以这里逐层判断而不是只看直接父级
+        while (el && hops <= XQNAV_UP) {
+          if (xqnavMatches(el, label, XQNAV_TAIL)) push(label, el);
+          el = el.parentElement;
+          hops++;
+        }
+      }
+    }
+    return hits;
+  }
+
   function xqnavLeaves(root, label) {
+    // 只保留最内层：外层包装的文字和子孙相同，隐藏它等于隐藏整个导航列
+    var all = xqnavScanText(root, [label])[label];
     var out = [];
-    var all = root.querySelectorAll("*");
     for (var i = 0; i < all.length; i++) {
-      if (xqnavMatches(all[i], label) && xqnavInnermost(all[i])) out.push(all[i]);
+      var hasInner = false;
+      for (var j = 0; j < all.length; j++) {
+        if (all[j] !== all[i] && all[i].contains(all[j])) { hasInner = true; break; }
+      }
+      if (!hasInner && xqnavInnermost(all[i])) out.push(all[i]);
     }
     return out;
   }
@@ -83,22 +108,19 @@
 
   // 找导航列：锚点标签的最近公共祖先 + 几何校验
   function xqnavFindBox() {
-    var cands = document.querySelectorAll("a,button,span,div,li,p,em,i");
+    var hits = xqnavScanText(document.body, XQNAV_ANCHOR);
     var leaves = [];
     for (var k = 0; k < XQNAV_ANCHOR.length; k++) {
       var label = XQNAV_ANCHOR[k];
-      var hits = [];
-      for (var i = 0; i < cands.length; i++) {
-        if (xqnavMatches(cands[i], label)) hits.push(cands[i]);
-      }
+      var list = hits[label];
       // 同一段文字会命中外层包装，取最内层那个（不包含其他同标签命中项）
       var pick = null;
-      for (var a = 0; a < hits.length; a++) {
+      for (var a = 0; a < list.length; a++) {
         var hasInner = false;
-        for (var b = 0; b < hits.length; b++) {
-          if (hits[b] !== hits[a] && hits[a].contains(hits[b])) { hasInner = true; break; }
+        for (var b = 0; b < list.length; b++) {
+          if (list[b] !== list[a] && list[a].contains(list[b])) { hasInner = true; break; }
         }
-        if (!hasInner && xqnavInnermost(hits[a])) { pick = hits[a]; break; }
+        if (!hasInner && xqnavInnermost(list[a])) { pick = list[a]; break; }
       }
       if (pick) leaves.push(pick);
     }
@@ -127,7 +149,7 @@
   // 从命中的文字往上找行：文字仍等于该标签、且高度仍在单行范围内的最外层祖先
   function xqnavRow(leaf, box, label) {
     var row = leaf, n = leaf.parentElement;
-    while (n && n !== box && xqnavMatches(n, label)) {
+    while (n && n !== box && xqnavMatches(n, label, XQNAV_TAIL)) {
       if (n.getBoundingClientRect().height > XQNAV_ROW_H) break;
       row = n;
       n = n.parentElement;
@@ -135,15 +157,30 @@
     return row;
   }
 
-  function xqnavApply() {
-    if (!isXueqiuHostForNav() || !document.body || document.hidden) return;
+  // urgent：本轮由 DOM 变化 / 配置变化触发（有真实信号），可以越过退避窗口；
+  // 周期任务没有信号，连续找不到时按 3→6→12→15s 退避，避免在未登录的页面上
+  // 每 3 秒整页扫一次
+  function xqnavApply(urgent) {
+    if (!hostIs("xueqiu.com") || !document.body || document.hidden) return;
     if (!isModuleEnabledHere("xueqiuNav")) {
       xqnavRestore();
       return;
     }
     xqnavEnsureCss();
-    if (!xqnavBox || !xqnavBox.isConnected) xqnavBox = xqnavFindBox();
-    if (!xqnavBox) return;
+    if (!xqnavBox || !xqnavBox.isConnected) {
+      var now = Date.now();
+      if (now < xqnavNextFindAt) return; // 退避窗口内不整页扫
+      xqnavBox = xqnavFindBox();
+      if (!xqnavBox) {
+        xqnavFindMiss = Math.min(xqnavFindMiss + 1, 4);
+        xqnavNextFindAt = now + (urgent
+          ? 1000                                                // 有信号：最多 1s 后再试
+          : Math.min(15000, 3000 * Math.pow(2, xqnavFindMiss - 1)));
+        return;
+      }
+      xqnavFindMiss = 0;
+      xqnavNextFindAt = 0;
+    }
     for (var i = 0; i < XQNAV_HIDE.length; i++) {
       var label = XQNAV_HIDE[i];
       var leaves = xqnavLeaves(xqnavBox, label);
@@ -163,6 +200,8 @@
     var style = document.getElementById(XQNAV_STYLE_ID);
     if (style && style.parentNode) style.parentNode.removeChild(style);
     xqnavBox = null;
+    xqnavFindMiss = 0;
+    xqnavNextFindAt = 0; // 重新启用时立刻可以查
   }
 
   function xqnavSchedule() {
@@ -171,34 +210,28 @@
     setTimeout(function () {
       xqnavScheduled = false;
       if (typeof requestAnimationFrame === "function") {
-        requestAnimationFrame(function () { try { xqnavApply(); } catch (e) { /* ignore */ } });
+        requestAnimationFrame(function () { try { xqnavApply(true); } catch (e) { /* ignore */ } });
       } else {
-        try { xqnavApply(); } catch (e) { /* ignore */ }
+        try { xqnavApply(true); } catch (e) { /* ignore */ }
       }
     }, 400);
   }
 
   function startXqNav() {
-    if (!isXueqiuHostForNav()) return;
-    if (xqnavTimer) return;
-    // 换页后导航常在路由切换的几百毫秒后才渲染出来，定时器兜住这种「没有
+    if (!hostIs("xueqiu.com")) return;
+    if (xqnavHooked) return;
+    xqnavHooked = true;
+    // 换页后导航常在路由切换的几百毫秒后才渲染出来，周期任务兜住这种「没有
     // 明显 DOM 变动信号」的补渲染
-    xqnavTimer = setInterval(function () {
+    everyTask(function () {
       if (!document.getElementById(HOST_ID)) return;
       if (!isModuleEnabledHere("xueqiuNav")) return;
       try { xqnavApply(); } catch (e) { /* ignore */ }
     }, 3000);
-    if (typeof MutationObserver === "function") {
-      xqnavObserver = new MutationObserver(function () {
-        if (!isModuleEnabledHere("xueqiuNav")) return;
-        xqnavSchedule();
-      });
-      var attach = function () {
-        if (document.body) xqnavObserver.observe(document.body, { childList: true, subtree: true });
-      };
-      if (document.body) attach();
-      else document.addEventListener("DOMContentLoaded", attach);
-    }
+    onBodyMutation(function () {
+      if (!isModuleEnabledHere("xueqiuNav")) return;
+      xqnavSchedule();
+    });
   }
 
   defineModule({
@@ -208,7 +241,11 @@
     hosts: ["xueqiu.com"],
     defaults: {},
     mount: function () {
-      startXqNav(); xqnavApply();
+      startXqNav(); xqnavApply(true);
     },
-    refresh: function () { xqnavApply(); }
+    refresh: function () {
+      xqnavFindMiss = 0;
+      xqnavNextFindAt = 0;
+      xqnavApply(true);
+    }
   });

@@ -1,5 +1,5 @@
   /* ==========================================================
-   * 三、模块：回到顶部悬浮球（配置命名空间 modules.backToTop）
+   * 五、模块：回到顶部悬浮球（配置命名空间 modules.backToTop）
    * ========================================================== */
   function buildBall(root) {
     ball = el("div");
@@ -62,8 +62,19 @@
     var max = Math.max(1, doc.scrollHeight - window.innerHeight);
     var p = clamp(y / max, 0, 1);
     ringBar.style.strokeDashoffset = String(RING_LEN * (1 - p));
-    var show = isModuleEnabledHere("backToTop") && y > (config.modules.backToTop.showThreshold || 200);
-    ball.classList.toggle("visible", show);
+    var m = (config && config.modules && config.modules.backToTop) || {};
+    // 用显式数值判断而不是 `|| 200`：阈值 0（始终显示）是合法配置，不能被当成空值
+    var th = (typeof m.showThreshold === "number" && isFinite(m.showThreshold)) ? m.showThreshold : 200;
+    ball.classList.toggle("visible", isModuleEnabledHere("backToTop") && y > th);
+  }
+
+  // 模块动作：面板只按声明渲染按钮，重置逻辑留在本模块内（面板不感知具体模块）
+  function resetBallPos() {
+    config.modules.backToTop.btnPos = null;
+    saveConfig();
+    applyBallPos();
+    updateBallState();
+    toast("已重置悬浮球位置");
   }
 
   defineModule({
@@ -75,8 +86,8 @@
     refresh: function () { applyBallPos(); updateBallState(); },
     onScroll: function () { ballOnScroll(); },
     onResize: function () { applyBallPos(); },
-    renderSettings: function (box) {
-      box.appendChild(panelActionButton("reset-ball", "重置悬浮球位置"));
-    }
+    actions: [
+      { id: "resetPos", label: "重置悬浮球位置", run: resetBallPos }
+    ]
   });
 

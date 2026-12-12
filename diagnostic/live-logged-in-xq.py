@@ -21,15 +21,7 @@ from playwright.sync_api import sync_playwright  # noqa: E402
 US_PATH = ROOT / "web-customizer.user.js"
 PROFILE = Path("E:/00-PersonalSpace/Agent-Tools/webpool/.data/profiles/xueqiu")
 
-STUB = """
-window.__store = {};
-window.GM_getValue = (k, d) => Object.prototype.hasOwnProperty.call(window.__store, k)
-  ? window.__store[k] : d;
-window.GM_setValue = (k, v) => { window.__store[k] = v; };
-window.GM_registerMenuCommand = () => {};
-window.GM_addStyle = (css) => { const s = document.createElement('style');
-  s.textContent = css; document.head.appendChild(s); return s; };
-"""
+from _harness import GM_STUBS as STUB
 
 PROBE = """() => {
   const geo = (el) => {

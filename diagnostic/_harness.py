@@ -1,0 +1,71 @@
+"""诊断脚本的公共底座。
+
+以前每个诊断脚本各带一份 GM_* 打桩（9 份，写法还不一致：其中两个把 `GM_getValue`
+写成恒返回默认值，等于永远读不到已保存的配置，测出来的行为和真实安装不同），
+浏览器启动也散落在各处。这里收成一处：
+
+    from _harness import GM_STUBS, launch, inject_userscript, US_PATH
+
+    browser = launch(sync_playwright())
+    ctx = browser.new_context()
+    ctx.add_init_script(GM_STUBS)      # 必须先于产物注入
+    page = ctx.new_page()
+    inject_userscript(page)            # 注入 web-customizer.user.js
+    page.evaluate("cfg => window.__store['wb_web_customizer_config_v2'] = cfg", cfg)
+
+注意：浏览器驱动仍按脚本需要选择 playwright / patchright（后者用于需要过 WAF 的
+线上页面），这里只统一「打桩」与「注入产物」两件事。
+"""
+import os
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+US_PATH = os.path.join(ROOT, "web-customizer.user.js")
+
+# 与 Tampermonkey 行为对齐的最小桩：配置放在 window.__store 里，可按需预置。
+# 未预置时 GM_getValue 返回默认值，与真实「首次安装」一致。
+GM_STUBS = r"""
+(() => {
+  window.__store = window.__store || {};
+  window.GM_getValue = (k, d) =>
+    (Object.prototype.hasOwnProperty.call(window.__store, k) ? window.__store[k] : d);
+  window.GM_setValue = (k, v) => { window.__store[k] = v; };
+  window.GM_registerMenuCommand = () => {};
+  window.GM_info = { script: { version: "diagnostic" } };
+  window.unsafeWindow = window;
+})();
+"""
+
+# 首次安装时的配置（各脚本可按需改字段后预置）
+DEFAULT_CONFIG = {
+    "modules": {
+        "backToTop": {"enabled": True, "blacklist": [], "showThreshold": 200, "btnPos": None},
+        "biliRandom": {"enabled": True},
+        "xueqiuWide": {"enabled": True, "middleWidth": 0, "maxWidth": 1000},
+        "xueqiuNav": {"enabled": True},
+        "xSidebarHide": {"enabled": True, "mainWidth": 0},
+    }
+}
+
+
+def launch(pw):
+    """优先用本机已装的 Chrome / Edge：playwright 自带浏览器未下载时也能跑。"""
+    last = None
+    for kw in ({"channel": "chrome"}, {"channel": "msedge"}, {}):
+        try:
+            return pw.chromium.launch(**kw)
+        except Exception as e:  # 版本不匹配 / 未安装
+            last = e
+    raise last
+
+
+def inject_userscript(page, path=None):
+    """把构建产物注入当前页面（需先 add_init_script(GM_STUBS)）。"""
+    page.add_script_tag(path=path or US_PATH)
+
+
+def seed_config(page, cfg=None):
+    """在产物注入前预置配置。"""
+    page.evaluate(
+        "cfg => { window.__store['wb_web_customizer_config_v2'] = cfg; }",
+        cfg or DEFAULT_CONFIG,
+    )

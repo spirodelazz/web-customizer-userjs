@@ -14,13 +14,7 @@ from patchright.sync_api import sync_playwright
 
 URL = "https://www.xueqiu.com/u/9089343523"
 
-US_STUBS = """
-window.GM_getValue = function (k, d) { return d; };
-window.GM_setValue = function () {};
-window.GM_registerMenuCommand = function () {};
-window.GM_info = { script: { version: "repro" } };
-window.unsafeWindow = window;
-"""
+from _harness import GM_STUBS as US_STUBS
 
 COLLAPSE = """
 () => {

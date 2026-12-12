@@ -8,3 +8,8 @@ Desktop.ini
 *.swp
 .vscode/
 .idea/
+
+# 临时调试产物（脚本注入用的临时页面、截图等，不要提交）
+.tmp-test/
+node_modules/
+__pycache__/

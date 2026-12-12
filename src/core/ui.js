@@ -1,4 +1,5 @@
-   * 二、共享基础设施（Shadow DOM / Toast / 拖拽），供各模块复用
+  /* ==========================================================
+   * 四、共享基础设施（Shadow DOM / Toast / 拖拽），供各模块复用
    * ========================================================== */
   function el(tag, cls) {
     var n = document.createElement(tag);
@@ -169,12 +170,18 @@
   var DRAG_THRESHOLD = 5;  // px，超过即视为拖动
   var CLICK_MAX_MS = 600;  // 按下到抬起的最长间隔，超时视为长按不算点击
 
+  // 全局 blur 只挂一次：UI 被页面脚本破坏后 ensureUI 会重建悬浮球，若每次重建都往
+  // window 上加一个监听，长会话里监听会无上限累积，且每个都闭包持有已废弃的节点
+  var dragRelease = null;      // 当前可拖拽元素的复位函数（重建时被覆盖）
+  var dragBlurHooked = false;
+
   function makeDraggable(elem, onClick, onDrop) {
     var dragging = false, moved = false;
     var pointerId = null, pressAt = 0, pressScrollSeq = 0;
     var sx = 0, sy = 0, startLeft = 0, startTop = 0;
 
     function release() {
+      if (!dragging && pointerId === null) return; // 幂等：可被全局 blur 无条件调用
       var id = pointerId;
       dragging = false; moved = false; pointerId = null;
       elem.classList.remove("dragging");
@@ -182,6 +189,8 @@
         try { elem.releasePointerCapture(id); } catch (e) { /* ignore */ }
       }
     }
+
+    dragRelease = release;
 
     elem.addEventListener("pointerdown", function (e) {
       if (e.button !== 0 || e.isPrimary === false) return; // 只认主指针的左键
@@ -237,9 +246,12 @@
     elem.addEventListener("lostpointercapture", function () {
       if (dragging) release();
     });
-    window.addEventListener("blur", function () {
-      if (dragging) release();
-    });
+    if (!dragBlurHooked) {
+      dragBlurHooked = true;
+      window.addEventListener("blur", function () {
+        if (dragRelease) dragRelease();
+      });
+    }
 
     elem.addEventListener("contextmenu", function (e) {
       e.preventDefault();
@@ -247,8 +259,6 @@
       openPanel();
     });
   }
-
-  function clamp(v, min, max) { return Math.min(Math.max(v, min), max); }
 
   /* ---------------- Toast ---------------- */
   function buildToast(root) {

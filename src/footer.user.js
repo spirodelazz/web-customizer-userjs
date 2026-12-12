@@ -12,11 +12,19 @@
    *   refresh: function () { /* 配置变化/重建后刷新状态 *\/ },
    *   onScroll: function () {},      // 可选：页面滚动钩子
    *   onResize: function () {},      // 可选：窗口缩放钩子
-   *   renderSettings: function (box) { /* 面板里追加模块专属设置控件 *\/ }
+   *   settings: [                    // 可选：数字设置项，面板统一渲染 + 校验
+   *     { key: "yourSetting", label: "数值项：", min: 0, max: 100, step: 1 }
+   *   ],
+   *   actions: [                     // 可选：面板底部按钮，点一下执行模块自己的逻辑
+   *     { id: "reset", label: "重置位置", run: function () {} }
+   *   ],
+   *   renderSettings: function (box) { /* 面板里追加自定义控件 *\/ }
    * });
    *
    * 模块内判定是否生效：isModuleEnabledHere("yourFeature")
-   *   = 模块开关开启 && （未声明 hosts 或命中 hosts）&& 不在全局黑名单 && 不在本模块黑名单
-   * 面板的「启用开关 + 模块黑名单（仅全站模块）」区块会自动生成，无需修改面板代码。
+   *   = 模块开关开启 && 非本机地址 && （未声明 hosts 或命中 hosts）&& 不在本模块黑名单
+   * 面板的「启用开关 + 模块黑名单（仅全站模块） + 设置项 + 模块动作按钮」区块会
+   * 自动生成，无需修改面板代码。周期任务用 everyTask(fn, ms) 注册（共享一个
+   * 定时器），需要感知 DOM 变化用 onBodyMutation(fn)（共享一个观察器）。
    * ========================================================== */
 })();

@@ -19,13 +19,7 @@ args_argv = [a for a in sys.argv[1:] if not a.startswith("--")]
 URL = args_argv[0] if args_argv else "https://www.xueqiu.com/u/9089343523"
 WITH_SCRIPT = "--no-userscript" not in sys.argv
 
-US_STUBS = """
-window.GM_getValue = function (k, d) { return d; };
-window.GM_setValue = function () {};
-window.GM_registerMenuCommand = function () {};
-window.GM_info = { script: { version: "repro" } };
-window.unsafeWindow = window;
-"""
+from _harness import GM_STUBS as US_STUBS
 
 INSTRUMENT = """
 () => {

@@ -1,5 +1,5 @@
   /* ==========================================================
-   * 五、模块：雪球优化（配置命名空间 modules.xueqiuWide）
+   * 十、模块：雪球优化（配置命名空间 modules.xueqiuWide）
    * 隐藏右侧栏并拉宽正文 + 防页面自动跳顶（内嵌能力，无独立开关）
    * ----------------------------------------------------------
    * 两层策略：
@@ -18,8 +18,7 @@
   var XQ_DYN_ID = "wb-xq-wide-dyn";
 
   var xqWideCssDone = false;
-  var xqWideTimer = null;
-  var xqWideObserver = null;
+  var xqWideHooked = false;
   var xqWideScheduled = false;
   var xqCheckAt = 0;         // 上次复检时间（便宜，独立节流）
   var xqScanAt = 0;          // 上次全量扫描时间（贵，按是否命中降频）
@@ -42,12 +41,6 @@
 
   var XQ_SCAN_DEPTH = 5;     // 布局层扫描深度上限（body 往下）
   var XQ_MAX_CHILDREN = 40;  // 直接子元素多于此值即视为列表容器，不再往里扫
-
-  function isXueqiuHost() {
-    var h = location.hostname || "";
-    return h === "xueqiu.com" ||
-      (h.length > 11 && h.slice(h.length - 11) === ".xueqiu.com");
-  }
 
   function ensureXqWideCss() {
     if (!document.head) return;
@@ -272,6 +265,8 @@
   // 宽度（占满视口）时正文会一直顶到屏幕两侧——行长过长、阅读难受。这里给主栏
   // 一个版心宽度并水平居中，多出来的空间留白，而不是把字排满整屏。
   var XQ_MAX_WIDTH_DEFAULT = 1000;   // ≈ 雪球自身版心宽度，隐藏侧栏后比原 680 宽但不变形
+  var XQ_MIDDLE_MIN = 300;           // 中间栏宽度低于此值等同「拉满」（面板标签已写明）
+  var XQ_CAP_MIN = 400;              // 正文最大宽度低于此值等同「不限」
   // 被我们拉宽的两类主栏：几何兜底标记的、以及用户主页按类名放开的
   var XQ_MAIN_SEL = '[data-wb-xq-main],' +
     '[data-wb-xq-scope][class*="profiles__main__container"] > div:not([class*="profiles__side"]),' +
@@ -284,11 +279,11 @@
     var cap = parseFloat(m.maxWidth);
     if (isNaN(cap)) cap = XQ_MAX_WIDTH_DEFAULT;
     var sel = '[data-wb-xq-scope] [class*="user__col--middle"]';
-    var mid = (w > 300)
+    var mid = (w > XQ_MIDDLE_MIN)
       ? sel + '{width:' + w + 'px!important;max-width:none!important;flex:0 0 auto!important;float:none!important;}'
       : sel + '{width:auto!important;max-width:none!important;flex:1 1 auto!important;float:none!important;}';
     // cap <= 0 视为不限制（拉满），保留原行为
-    var capCss = (cap > 400)
+    var capCss = (cap > XQ_CAP_MIN)
       ? XQ_MAIN_SEL + '{max-width:' + cap + 'px!important;' +
         'margin-left:auto!important;margin-right:auto!important;}'
       : XQ_MAIN_SEL + '{max-width:none!important;}';
@@ -345,7 +340,7 @@
   }
 
   function applyXqWide() {
-    if (!isXueqiuHost() || !document.body || document.hidden) return;
+    if (!hostIs("xueqiu.com") || !document.body || document.hidden) return;
     if (!isModuleEnabledHere("xueqiuWide")) {
       // 关闭必须真还原：标记连同样式表一起撤下，否则右栏会一直隐藏到刷新页面
       xqMarkCleanup();
@@ -392,35 +387,29 @@
   }
 
   function startXqWide() {
-    // 定时器与 MutationObserver 只在雪球域名启动，其他站点零开销
-    if (!isXueqiuHost()) return;
-    if (xqWideTimer) return;
-    xqWideTimer = setInterval(function () {
+    // 调度只在雪球域名启动，其他站点零开销
+    if (!hostIs("xueqiu.com")) return;
+    if (xqWideHooked) return;
+    xqWideHooked = true;
+    everyTask(function () {
       if (!document.getElementById(HOST_ID)) return;
       // 模块关闭时整体跳过：不再每 2s 做一次全页标记清理
       if (!isModuleEnabledHere("xueqiuWide")) return;
       try { applyXqWide(); } catch (e) { /* ignore */ }
     }, 2000);
-    if (typeof MutationObserver === "function") {
-      xqWideObserver = new MutationObserver(function () {
-        if (!isModuleEnabledHere("xueqiuWide")) return;
-        // 重渲染把布局容器换掉时 data-wb-xq-scope 会跟着消失，类名规则随即失效，
-        // 右栏会露出来直到下一轮防抖（500ms）才补回来——这正是「偶尔闪一下」的来源。
-        // isConnected 是 O(1)，发现旧容器已脱离文档就当场补标记，不等防抖。
-        if (xqScopeEl && !xqScopeEl.isConnected) {
-          try {
-            ensureXqWideCss();
-            xqEnsureScope();
-          } catch (e) { /* ignore */ }
-        }
-        scheduleXqWide();
-      });
-      var attach = function () {
-        if (document.body) xqWideObserver.observe(document.body, { childList: true, subtree: true });
-      };
-      if (document.body) attach();
-      else document.addEventListener("DOMContentLoaded", attach);
-    }
+    onBodyMutation(function () {
+      if (!isModuleEnabledHere("xueqiuWide")) return;
+      // 重渲染把布局容器换掉时 data-wb-xq-scope 会跟着消失，类名规则随即失效，
+      // 右栏会露出来直到下一轮防抖（500ms）才补回来——这正是「偶尔闪一下」的来源。
+      // isConnected 是 O(1)，发现旧容器已脱离文档就当场补标记，不等防抖。
+      if (xqScopeEl && !xqScopeEl.isConnected) {
+        try {
+          ensureXqWideCss();
+          xqEnsureScope();
+        } catch (e) { /* ignore */ }
+      }
+      scheduleXqWide();
+    });
   }
 
   /* ---------------- 防页面自动跳顶（内嵌于雪球模块，随模块开关生效） ----------------
@@ -464,12 +453,15 @@
   }
 
   function guardOnScroll() {
+    // 生效判定必须排在读布局之前：scroll 事件在每个站点、每次滚动都会分发到这里，
+    // 而 documentElement.scrollHeight 是一次强制布局计算。判定放在后面，等于让
+    // 所有网站为雪球模块的一次布局读取买单——无限流页面上会和站点自身渲染抢主线程
+    if (!config || document.hidden || !isModuleEnabledHere("xueqiuWide")) return;
     var y = window.pageYOffset || document.documentElement.scrollTop || 0;
     var h = document.documentElement.scrollHeight || 0;
     if (guardBusy) { guardLastY = y; guardLastH = h; return; }
     var prevY = guardLastY, prevH = guardLastH;
     guardLastY = y; guardLastH = h;
-    if (!config || document.hidden || !isModuleEnabledHere("xueqiuWide")) return;
     if (location.href !== guardLastHref) { guardLastHref = location.href; return; }
     var dropY = prevY - y;
     if (dropY < 1200 || y > 60) return;                     // 不是「一大截直接归零」
@@ -523,24 +515,10 @@
       xqDisplayDirty = true;
       scheduleXqWide();
     },
-    renderSettings: function (box) {
-      var mk = function (text, key, min, max, step) {
-        var label = document.createElement("label");
-        label.className = "wb-setting";
-        label.textContent = text;
-        var inp = document.createElement("input");
-        inp.type = "number";
-        inp.min = String(min);
-        inp.max = String(max);
-        inp.step = String(step);
-        inp.style.cssText = "width:90px;";
-        inp.setAttribute("data-mod-setting", "xueqiuWide");
-        inp.setAttribute("data-setting-key", key);
-        label.appendChild(inp);
-        box.appendChild(label);
-      };
-      mk("中间栏宽度 (px，0=拉满)：", "middleWidth", 0, 1600, 10);
-      // 拉宽后正文的版心宽度。容器是流式宽度时，不设上限会让文字顶到屏幕两侧
-      mk("正文最大宽度 (px，0=不限)：", "maxWidth", 0, 2400, 50);
-    }
+    settings: [
+      // 拉宽后正文的版心宽度：容器是流式宽度时不设上限会让文字顶到屏幕两侧。
+      // 两个下限（300 / 400）与 updateXqDynCss 里的判定共用同一组常量
+      { key: "middleWidth", label: "中间栏宽度 (px，0=拉满，≥300 生效)：", min: 0, max: 1600, step: 10 },
+      { key: "maxWidth", label: "正文最大宽度 (px，0=不限，≥400 生效)：", min: 0, max: 2400, step: 50 }
+    ]
   });

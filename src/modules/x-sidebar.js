@@ -1,5 +1,5 @@
   /* ==========================================================
-   * 七、模块：X（推特）隐藏右侧栏（配置命名空间 modules.xSidebarHide）
+   * 十二、模块：X（推特）隐藏右侧栏（配置命名空间 modules.xSidebarHide）
    * ----------------------------------------------------------
    * X 桌面版是三栏布局：左侧导航 header[role=banner]、中间主栏
    * [data-testid="primaryColumn"]、右侧栏 [data-testid="sidebarColumn"]
@@ -15,9 +15,7 @@
 
   // x.com 与旧域名 twitter.com（含子域）
   function isXHost() {
-    var h = location.hostname || "";
-    return h === "x.com" || h.slice(-6) === ".x.com" ||
-           h === "twitter.com" || h.slice(-12) === ".twitter.com";
+    return hostIs("x.com") || hostIs("twitter.com");
   }
 
   function applyXSidebarHide() {
@@ -54,22 +52,10 @@
     icon: "🐦",
     hosts: ["x.com", "twitter.com"],
     defaults: { mainWidth: 0 }, // 主栏宽度 px；0 = 保持 X 默认
+    settings: [
+      { key: "mainWidth", label: "主栏宽度 (px，0=X 默认)：", min: 0, max: 1600, step: 10 }
+    ],
     mount: function () { applyXSidebarHide(); },
-    refresh: function () { applyXSidebarHide(); },
-    renderSettings: function (box) {
-      var label = document.createElement("label");
-      label.className = "wb-setting";
-      label.textContent = "主栏宽度 (px，0=X 默认)：";
-      var inp = document.createElement("input");
-      inp.type = "number";
-      inp.min = "0";
-      inp.max = "1600";
-      inp.step = "10";
-      inp.style.cssText = "width:90px;";
-      inp.setAttribute("data-mod-setting", "xSidebarHide");
-      inp.setAttribute("data-setting-key", "mainWidth");
-      label.appendChild(inp);
-      box.appendChild(label);
-    }
+    refresh: function () { applyXSidebarHide(); }
   });
 

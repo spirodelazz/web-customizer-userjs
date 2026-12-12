@@ -3,12 +3,7 @@ from playwright.sync_api import sync_playwright
 
 US = open(r"E:/00-PersonalSpace/Github-Repository/web-customizer-userjs/web-customizer.user.js", encoding="utf-8").read()
 
-STUB = """
-window.__store = {};
-window.GM_getValue = function (k, d) { return Object.prototype.hasOwnProperty.call(__store, k) ? __store[k] : d; };
-window.GM_setValue = function (k, v) { __store[k] = v; };
-window.GM_registerMenuCommand = function () {};
-"""
+from _harness import GM_STUBS as STUB, launch
 
 HOME = """<!doctype html><html><head><meta charset="utf-8"><style>
 *{box-sizing:border-box} body{margin:0;font:14px/1.5 sans-serif}
@@ -162,7 +157,7 @@ def check(name, ok, detail=""):
     print(("PASS " if ok else "FAIL ") + name + ("  -> " + str(detail) if detail else ""))
 
 with sync_playwright() as p:
-    browser = p.chromium.launch()
+    browser = launch(p)
     errors = []
 
     def new_page(html, url, width=1400):

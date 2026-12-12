@@ -20,13 +20,7 @@ US = (ROOT / "web-customizer.user.js").read_text(encoding="utf-8")
 PROFILE = Path("E:/00-PersonalSpace/Agent-Tools/webpool/.data/profiles") / (sys.argv[2] if len(sys.argv) > 2 else "xueqiu")
 URL = sys.argv[1] if len(sys.argv) > 1 else "https://xueqiu.com/u/5742069252"
 
-STUB = """
-window.__store = {};
-window.GM_getValue = (k, d) => Object.prototype.hasOwnProperty.call(window.__store, k)
-  ? window.__store[k] : d;
-window.GM_setValue = (k, v) => { window.__store[k] = v; };
-window.GM_registerMenuCommand = () => {};
-"""
+from _harness import GM_STUBS as STUB
 
 PROBE = """() => {
   const r = (el) => { const b = el.getBoundingClientRect();

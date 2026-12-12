@@ -1,0 +1,17 @@
+# 全仓库统一 LF 行尾。
+# web-customizer.user.js 由 build.js 逐字拼接 src/ 下的源文件，源文件的行尾会原样
+# 进入产物：只要混进一个 CRLF 文件，产物就是混合行尾，Windows 与 CI 构建出的字节
+# 也不一致（git diff 会抖）。统一 LF 后两边产物逐字节相同。
+* text=auto eol=lf
+
+# 二进制文件不做行尾转换与文本 diff
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.zip binary
+*.woff binary
+*.woff2 binary
+*.pdf binary

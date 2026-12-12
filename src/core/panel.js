@@ -1,11 +1,33 @@
   /* ==========================================================
-   * 八、设置面板（按已注册模块自动生成区块）
+   * 十三、设置面板（按已注册模块自动生成区块）
    * ========================================================== */
   function panelActionButton(act, text) {
     var b = el("button", "wb-btn");
     b.setAttribute("data-act", act);
     b.textContent = text;
     return b;
+  }
+
+  // spec = { key, label, min, max, step }，label 自带单位与括号说明
+  function settingControl(id, spec) {
+    var label = el("label", "wb-setting");
+    label.textContent = spec.label;
+    var inp = document.createElement("input");
+    inp.type = "number";
+    if (spec.min !== undefined) inp.min = String(spec.min);
+    if (spec.max !== undefined) inp.max = String(spec.max);
+    if (spec.step !== undefined) inp.step = String(spec.step);
+    inp.style.cssText = "width:90px;";
+    inp.setAttribute("data-mod-setting", id);
+    inp.setAttribute("data-setting-key", spec.key);
+    label.appendChild(inp);
+    return label;
+  }
+
+  function settingSpec(def, key) {
+    var list = def.settings || [];
+    for (var i = 0; i < list.length; i++) if (list[i].key === key) return list[i];
+    return null;
   }
 
   function buildPanel(root) {
@@ -77,10 +99,30 @@
         sec.appendChild(row);
       }
 
+      // 声明式数字设置：模块给出 spec，面板统一渲染（校验与夹取在保存时做）
+      var box = null;
+      if (def.settings && def.settings.length) {
+        box = el("div", "wb-btnrow");
+        for (var si = 0; si < def.settings.length; si++) {
+          box.appendChild(settingControl(def.id, def.settings[si]));
+        }
+      }
+      // 自定义控件的逃生口：非数字类设置（下拉、多选等）仍可用 renderSettings
       if (def.renderSettings) {
-        var box = el("div", "wb-btnrow");
+        if (!box) box = el("div", "wb-btnrow");
         try { def.renderSettings(box); } catch (e) { /* ignore */ }
-        if (box.childNodes.length) sec.appendChild(box);
+      }
+      if (box && box.childNodes.length) sec.appendChild(box);
+
+      // 模块动作（如「重置悬浮球位置」）：由模块声明，面板只负责渲染与转发，
+      // 面板本身不认识任何具体模块，新增模块无需改动这里
+      if (def.actions && def.actions.length) {
+        var actRow = el("div", "wb-btnrow");
+        for (var ai = 0; ai < def.actions.length; ai++) {
+          actRow.appendChild(panelActionButton(
+            "mod:" + def.id + ":" + def.actions[ai].id, def.actions[ai].label));
+        }
+        sec.appendChild(actRow);
       }
       body.appendChild(sec);
     });
@@ -125,13 +167,22 @@
       else if (act === "close") closePanel();
       else if (act.indexOf("add:") === 0) addHostToTextarea(moduleTa(act.slice(4)));
       else if (act.indexOf("remove:") === 0) removeHostFromTextarea(moduleTa(act.slice(4)));
-      else if (act === "reset-ball") {
-        config.modules.backToTop.btnPos = null;
-        saveConfig(); applyBallPos(); updateBallState();
-        setDirtyHint(false);
-        toast("已重置悬浮球位置");
-      }
+      else if (act.indexOf("mod:") === 0) runModuleAction(act.slice(4));
     });
+  }
+
+  // 「mod:<模块 id>:<动作 id>」→ 交给模块自己执行
+  function runModuleAction(spec) {
+    var sep = spec.indexOf(":");
+    if (sep < 0) return;
+    var id = spec.slice(0, sep), actionId = spec.slice(sep + 1);
+    var def = moduleDef(id);
+    if (!def || !def.actions) return;
+    for (var i = 0; i < def.actions.length; i++) {
+      if (def.actions[i].id !== actionId) continue;
+      try { def.actions[i].run(); } catch (e) { toast("操作失败，请刷新页面后重试"); }
+      return;
+    }
   }
 
   function moduleTa(id) {
@@ -156,15 +207,6 @@
       return !hostMatchesPattern(host, p);
     }).join("\n");
     toast("已移除，点击「保存」生效");
-  }
-
-  function parseLines(text) {
-    var seen = {}, out = [];
-    String(text || "").split(/\n+/).forEach(function (line) {
-      var t = line.trim().toLowerCase();
-      if (t && !seen[t]) { seen[t] = true; out.push(t); }
-    });
-    return out;
   }
 
   // 底部状态提示：任何控件改动即标记「未保存」，保存 / 重开后复位
@@ -214,6 +256,7 @@
 
   function saveFromPanel() {
     if (!config) return;
+    var fixed = 0; // 被修正的项数（越界夹取 / 非法输入回退）
     MODULE_DEFS.forEach(function (def) {
       var m = config.modules[def.id] || (config.modules[def.id] = {});
       var cb = panel.querySelector('input[data-mod-enable="' + def.id + '"]');
@@ -228,8 +271,21 @@
         var inp = panel.querySelector(
           '[data-mod-setting="' + def.id + '"][data-setting-key="' + k + '"]');
         if (!inp) continue;
+        var spec = settingSpec(def, k);
         var v = parseFloat(inp.value);
-        m[k] = isNaN(v) ? d[k] : v;
+        if (isNaN(v)) {
+          // 非法输入不静默改成默认值：保留当前生效值，并把控件回填成真实值
+          m[k] = (m[k] !== undefined) ? m[k] : d[k];
+          inp.value = m[k];
+          fixed++;
+          continue;
+        }
+        if (spec) {
+          if (typeof spec.min === "number" && v < spec.min) { v = spec.min; fixed++; }
+          if (typeof spec.max === "number" && v > spec.max) { v = spec.max; fixed++; }
+        }
+        m[k] = v;
+        inp.value = v; // 夹取后回填，界面不再显示一个「其实没生效」的越界值
       }
     });
     saveConfig();
@@ -238,6 +294,6 @@
       try { if (def.refresh) def.refresh(); } catch (e) { /* ignore */ }
     });
     refreshSiteStatus();
-    toast("设置已保存");
+    toast(fixed ? "已按允许范围修正 " + fixed + " 项设置" : "设置已保存");
   }
 

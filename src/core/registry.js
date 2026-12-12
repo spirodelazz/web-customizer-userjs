@@ -1,5 +1,5 @@
   /* ==========================================================
-   * 一、模块框架：注册表 + 命名空间配置 + 站点判定
+   * 二、模块框架：注册表 + 命名空间配置 + 站点判定
    * ----------------------------------------------------------
    * 每个功能模块通过 defineModule 注册，拥有：
    *   - 独立的配置命名空间 config.modules[id]（开关/黑名单/专属设置）
@@ -29,15 +29,6 @@
   var scrollSeq = 0; // 页面滚动序号：拖拽层用它判定「这次按下与抬起之间是否夹着滚动」
   var lastScrollAt = 0; // 最近一次滚动时间戳：布局改写类模块用它避开用户滚动中的页面
   var guardSelfAt = 0; // 最近一次由我们自己发起的回顶（防跳顶模块据此放行）
-
-  function sanitizeList(v) {
-    var seen = {}, out = [];
-    (Array.isArray(v) ? v : []).forEach(function (x) {
-      var t = String(x || "").trim().toLowerCase();
-      if (t && !seen[t]) { seen[t] = true; out.push(t); }
-    });
-    return out;
-  }
 
   // 归一化：确保每个已注册模块的命名空间存在且字段齐全，未知名单一律丢弃
   function normalizeConfig(saved) {
@@ -96,28 +87,15 @@
   }
 
   function saveConfig() {
+    invalidateEnabledCache(); // 配置变了，生效判定的缓存立刻作废
     try { GM_setValue(STORAGE_KEY, config); } catch (e) { /* 写入异常忽略 */ }
   }
 
-  /* ---------------- 域名匹配：example.com（含子域）/ *.example.com / * ---------------- */
-  function escapeReg(s) {
-    return s.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
-  }
-
-  function hostMatchesPattern(host, pattern) {
-    host = String(host || "").toLowerCase();
-    pattern = String(pattern || "").trim().toLowerCase();
-    if (!host || !pattern) return false;
-    if (pattern === "*") return true;
-    if (pattern.indexOf("*.") === 0) {
-      var base = pattern.slice(2);
-      return host === base || host.slice(-base.length - 1) === "." + base;
-    }
-    if (pattern.indexOf("*") !== -1) {
-      var re = new RegExp("^" + pattern.split("*").map(escapeReg).join(".*") + "$");
-      return re.test(host);
-    }
-    return host === pattern || host.slice(-pattern.length - 1) === "." + pattern;
+  /* ---------------- 站点判定 ---------------- */
+  // 域名后缀判断（含子域）。模块里不要再手写 host.slice(-N) === ".x.com"：
+  // 那种写法把域名长度硬编码成数字，改一次域名就要重新数一遍
+  function hostIs(domain) {
+    return hostMatchesPattern(location.hostname, domain);
   }
 
   function isBlacklistedHere(list) {
@@ -128,20 +106,7 @@
   // 本机/内网地址：所有功能一律禁用（本地开发页面不受脚本干扰）
   function isLocalAddress() {
     if (location.protocol === "file:") return true;
-    var h = location.hostname || "";
-    if (!h) return false;
-    if (h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]" ||
-        h.slice(-6) === ".local" || h.slice(-4) === ".lan" || h.slice(-5) === ".home" ||
-        h.slice(-4) === ".arpa") return true;
-    var m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-    if (m) {
-      var a = +m[1], b = +m[2];
-      if (a === 127 || a === 10 || a === 0 ||
-          (a === 192 && b === 168) ||
-          (a === 172 && b >= 16 && b <= 31) ||
-          (a === 169 && b === 254)) return true;
-    }
-    return false;
+    return isLocalHostname(location.hostname || "");
   }
 
   function moduleDef(id) {
@@ -153,7 +118,17 @@
 
   // 模块在本站点是否生效：模块开关 && 非本机地址 && 命中模块作用域（hosts）
   // && 不在本模块黑名单（仅回到顶部等全站模块有）
-  function isModuleEnabledHere(id) {
+  // 判定结果只取决于配置与当前 hostname，而它会被滚动事件与秒级 tick 反复调用
+  // （每模块每次一次），故按 hostname 缓存；saveConfig 时整体作废。
+  var enabledCache = Object.create(null);
+  var enabledCacheHost = null;
+
+  function invalidateEnabledCache() {
+    enabledCache = Object.create(null);
+    enabledCacheHost = null;
+  }
+
+  function computeModuleEnabled(id) {
     if (isLocalAddress()) return false;
     var m = config && config.modules[id];
     if (!m || !m.enabled) return false;
@@ -161,6 +136,19 @@
     if (def && def.hosts && !isBlacklistedHere(def.hosts)) return false;
     if (isBlacklistedHere(m.blacklist)) return false;
     return true;
+  }
+
+  function isModuleEnabledHere(id) {
+    if (!config) return false; // 配置加载前不缓存，避免把「还没读到」记成 false
+    var host = location.hostname;
+    if (enabledCacheHost !== host) {
+      enabledCache = Object.create(null);
+      enabledCacheHost = host;
+    }
+    if (Object.prototype.hasOwnProperty.call(enabledCache, id)) return enabledCache[id];
+    var on = computeModuleEnabled(id);
+    enabledCache[id] = on;
+    return on;
   }
 
   function moduleStatusHere(id) {
@@ -172,5 +160,3 @@
     if (isBlacklistedHere(m.blacklist)) return { on: false, text: "本模块黑名单" };
     return { on: true, text: "已启用" };
   }
-
-  /* ==========================================================

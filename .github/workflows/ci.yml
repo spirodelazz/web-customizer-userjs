@@ -18,5 +18,7 @@ jobs:
         run: node build.js
       - name: Check committed artifact is up to date
         run: git diff --exit-code web-customizer.user.js
+      - name: Unit tests (pure helpers)
+        run: node --test "test/**/*.test.js"
       - name: Validate userscript syntax
         run: node --check web-customizer.user.js

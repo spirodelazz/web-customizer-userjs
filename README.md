@@ -4,7 +4,7 @@
 
 **模块化的网页定制工具箱 · Tampermonkey 用户脚本**
 
-[![Version](https://img.shields.io/badge/version-2.10.0-0078D4.svg)](web-customizer.user.js)
+[![Version](https://img.shields.io/badge/version-2.11.1-0078D4.svg)](web-customizer.user.js)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Tampermonkey](https://img.shields.io/badge/requires-Tampermonkey-00485B.svg)](https://www.tampermonkey.net/)
 [![CI](https://github.com/spirodelazz/web-customizer-userjs/actions/workflows/ci.yml/badge.svg)](https://github.com/spirodelazz/web-customizer-userjs/actions/workflows/ci.yml)
@@ -32,6 +32,7 @@
 - **本机地址一律禁用**：`localhost`、`127.0.0.1`、`::1`、内网 IP（10.x / 172.16-31.x / 192.168.x / 169.254.x / 0.x）、`*.local` / `*.lan` / `*.home` / `*.arpa`、`file:` 页面上所有功能自动禁用（设置面板仍可打开）。
 - **当前网站快捷操作**：回到顶部区块内有「加入 / 移出黑名单」按钮，保存后生效。
 - **配置隔离**：按 `config.modules.<id>` 存储，模块未声明的字段自动丢弃；旧版扁平配置首次读取时自动迁移。
+- **统一调度**：站点专属模块共用同一个定时器与同一个 `body` 观察器（任务按各自周期到期才执行），标签页切后台时整体停摆、回到前台补跑；模块改用 `everyTask` / `onBodyMutation` 注册，注册按函数去重。
 - **样式隔离**：界面基于 Shadow DOM，自动适配明暗主题，不与页面样式互相污染。
 
 ## 安装
@@ -66,7 +67,7 @@
 
 ## 设置与黑名单
 
-面板内每个模块一个区块（启用开关、专属设置、当前网站状态标签）；回到顶部区块另有本模块黑名单与「加入 / 移出」按钮，站点专属模块显示作用域名。修改后点「保存」生效。模块生效判定：
+面板内每个模块一个区块（启用开关、专属设置、模块动作按钮、当前网站状态标签）；回到顶部区块另有本模块黑名单与「加入 / 移出」按钮，站点专属模块显示作用域名。修改后点「保存」生效。模块生效判定：
 
 ```text
 模块开关 && 非本机地址 && 命中模块作用域（hosts）&& 不在本模块黑名单
@@ -107,7 +108,13 @@ defineModule({
   refresh: function () { /* 配置变化后刷新状态 */ },
   onScroll: function () {},      // 可选
   onResize: function () {},      // 可选
-  renderSettings: function (box) { /* 面板里的专属设置控件 */ }
+  settings: [                    // 可选：数字设置项，面板自动渲染 + 校验
+    { key: "yourSetting", label: "数值项：", min: 0, max: 100, step: 1 }
+  ],
+  actions: [                     // 可选：面板底部按钮，执行模块自己的逻辑
+    { id: "reset", label: "重置位置", run: function () {} }
+  ],
+  renderSettings: function (box) { /* 面板里的自定义控件 */ }
 });
 ```
 
@@ -121,17 +128,26 @@ web-customizer-userjs/
 │   ├── header.user.js               UserScript 元数据 + IIFE 开头
 │   ├── footer.user.js               扩展点说明 + IIFE 结尾
 │   ├── core/
+│   │   ├── util.js                  纯函数工具（域名匹配 / 集数标识等，可被单测直接 require）
 │   │   ├── registry.js              模块注册表、配置存储与迁移、黑名单与站点判定
+│   │   ├── scheduler.js             统一调度：单定时器 + 单 body 观察器 + 可见性暂停
 │   │   ├── ui.js                    Shadow DOM、样式、通用拖拽、Toast
 │   │   ├── panel.js                 设置面板
 │   │   └── init.js                  初始化与油猴菜单
 │   └── modules/
 │       ├── back-to-top.js           回到顶部悬浮球
-│       ├── bili-random.js           B站合集/列表随机播放（合集分P + 视频列表页 + 投稿页）
+│       ├── bili-core.js             B站随机播放共享底座：按钮 / 播放器接管 / 页面注册
+│       ├── bili-pod.js              合集 / 分P 随机播放（/video/ 页）
+│       ├── bili-list.js             视频列表页随机播放（/list/<mid>）
+│       ├── bili-space.js            投稿页随机入口（space.bilibili.com）
 │       ├── xueqiu-wide.js           雪球优化：隐藏右侧栏并拉宽正文 + 防页面自动跳顶
+│       ├── xueqiu-nav.js            雪球精简左侧导航
 │       └── x-sidebar.js             X（推特）隐藏右侧栏
-├── build.js                         构建脚本：按固定顺序拼接 src/ → 产物
+├── test/                            纯函数单元测试（node --test）
+├── build.js                         构建脚本：按固定顺序拼接 src/ → 产物（含分片断言）
+├── .gitattributes                   行尾统一为 LF（产物由源文件逐字拼接，行尾必须一致）
 ├── web-customizer.user.js           构建产物（安装与分发用）
+├── diagnostic/_harness.py               诊断公共底座（GM 打桩 / 浏览器启动 / 产物注入）
 ├── diagnostic/xq-console-diagnostic.js  雪球 DOM 诊断脚本（Console 手动执行）
 ├── diagnostic/verify-xq-fixes.py        雪球模块场景验证（无头 Chromium）
 ├── diagnostic/perf-compare-xq.py        雪球模块布局读取次数对比
@@ -158,6 +174,16 @@ node build.js && node --check web-customizer.user.js
 ```
 
 CI 会重新构建并校验产物与仓库中的一致（`git diff --exit-code`），提交源码改动而未重新构建会直接失败。
+
+仓库用 `.gitattributes` 固定 LF 行尾（`* text=auto eol=lf`），`build.js` 拼接时也会逐文件把 CRLF 归一为 LF——产物只取决于内容，Windows 与 CI 构建出的字节完全相同。
+
+纯函数有单元测试，CI 同步执行：
+
+```bash
+node --test "test/**/*.test.js"
+```
+
+`build.js` 自带断言（分片存在、行尾归一、结尾换行、元数据在首行、模块 id 唯一、hosts 形态、产物可编译），违反约束会直接构建失败。诊断脚本共用 `diagnostic/_harness.py` 的 GM 打桩与产物注入，不要再各写一份。
 
 调整版本时同步更新头部 `@version` 与 [CHANGELOG.md](CHANGELOG.md)。
 

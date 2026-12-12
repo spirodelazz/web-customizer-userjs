@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页定制助手
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs
-// @version      2.10.0
+// @version      2.11.1
 // @description  网页定制化脚本工具箱（模块化架构）：每个功能模块拥有独立开关、独立作用域与专属设置，互不干扰；站点专属模块自动限定作用域名。内置「回到顶部」悬浮球、「防页面自动跳顶」滚动位置守护、B站合集/列表随机播放（当前集置顶 + 顺序跨刷新续播 + 定期整页换血防内存累积；视频列表页与投稿页「播放全部」旁注入随机按钮，打乱全量列表后按随机顺序连播）、雪球隐藏右侧栏并拉宽正文（运行时布局识别，改版不失效）、雪球精简左侧导航（去掉行情/基金/私募/我的资产/创作者中心入口）、X（推特）隐藏右侧栏（过滤搜索/订阅 Premium/新鲜事/推荐关注）。按文末扩展点可无侵入添加新模块。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
@@ -23,7 +23,137 @@
   "use strict";
 
   /* ==========================================================
-   * 一、模块框架：注册表 + 命名空间配置 + 站点判定
+   * 一、纯函数工具（不碰 DOM / location / 存储）
+   * ----------------------------------------------------------
+   * 这里只放「输入 → 输出」的判定与格式转换：域名匹配、列表归一、集数标识等。
+   * 放在单独文件的目的是可测——`node --test test/` 直接 require 本文件跑断言，
+   * 不需要浏览器与假页面。构建时它和其它分片一起拼进 IIFE，末尾的 module
+   * 导出在浏览器里恒不成立，不会产生副作用。
+   * ========================================================== */
+
+  /* ---------------- 域名匹配：example.com（含子域）/ *.example.com / * ---------------- */
+  function escapeReg(s) {
+    return s.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
+  }
+
+  function hostMatchesPattern(host, pattern) {
+    host = String(host || "").toLowerCase();
+    pattern = String(pattern || "").trim().toLowerCase();
+    if (!host || !pattern) return false;
+    if (pattern === "*") return true;
+    if (pattern.indexOf("*.") === 0) {
+      var base = pattern.slice(2);
+      return host === base || host.slice(-base.length - 1) === "." + base;
+    }
+    if (pattern.indexOf("*") !== -1) {
+      var re = new RegExp("^" + pattern.split("*").map(escapeReg).join(".*") + "$");
+      return re.test(host);
+    }
+    return host === pattern || host.slice(-pattern.length - 1) === "." + pattern;
+  }
+
+  // 本机 / 内网地址：所有功能一律禁用（本地开发页面不受脚本干扰）
+  function isLocalHostname(host) {
+    var h = String(host || "").toLowerCase();
+    if (!h) return false;
+    if (h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]" ||
+        h.slice(-6) === ".local" || h.slice(-4) === ".lan" || h.slice(-5) === ".home" ||
+        h.slice(-5) === ".arpa") return true;
+    var m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (m) {
+      var a = +m[1], b = +m[2];
+      if (a === 127 || a === 10 || a === 0 ||
+          (a === 192 && b === 168) ||
+          (a === 172 && b >= 16 && b <= 31) ||
+          (a === 169 && b === 254)) return true;
+    }
+    return false;
+  }
+
+  /* ---------------- 列表 / 文本归一 ---------------- */
+  // 数组 → 去空白、转小写、去重（黑名单存储用）
+  function sanitizeList(v) {
+    var seen = {}, out = [];
+    (Array.isArray(v) ? v : []).forEach(function (x) {
+      var t = String(x || "").trim().toLowerCase();
+      if (t && !seen[t]) { seen[t] = true; out.push(t); }
+    });
+    return out;
+  }
+
+  // 多行文本 → 同上（面板里的黑名单输入框用）
+  function parseLines(text) {
+    var seen = {}, out = [];
+    String(text || "").split(/\n+/).forEach(function (line) {
+      var t = line.trim().toLowerCase();
+      if (t && !seen[t]) { seen[t] = true; out.push(t); }
+    });
+    return out;
+  }
+
+  function clamp(v, min, max) { return Math.min(Math.max(v, min), max); }
+
+  /* ---------------- B 站集数标识 ---------------- */
+  // p 参数归一化：无 p / p=1 视为同一集（B站默认从 P1 播放）
+  function normalizeP(p) {
+    var n = parseInt(p, 10);
+    return (!n || n <= 1) ? null : String(n);
+  }
+
+  // 统一的视频标识：去掉尾斜杠，避免 /video/BVxx/ 与 /video/BVxx 不一致
+  function videoKey(pathname, p) {
+    return String(pathname || "").replace(/\/+$/, "") + (p ? "?p=" + p : "");
+  }
+
+  function videoIdFromPath(pathname) {
+    var m = String(pathname || "").match(/^\/video\/([^/?]+)/);
+    return m ? m[1] : null;
+  }
+
+  function shuffleOf(arr) {
+    var a = arr.slice();
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+
+  /* ---------------- 雪球导航文字判定 ---------------- */
+  // 文本归一：去掉空白与图标字体字形。雪球用私有区字形做图标，会混进 textContent，
+  // 不洗掉的话「\ue600 行情」永远匹配不上「行情」
+  function xqnavText(el) {
+    return String((el && el.textContent) || "")
+      .replace(/\s+/g, "")
+      .replace(/[^\u4e00-\u9fa5A-Za-z0-9]/g, "");
+  }
+
+  // 这段文字是否指的就是这个入口（容忍后面挂的未读数 / 金额）
+  function xqnavMatches(el, label, tail) {
+    var t = xqnavText(el);
+    return t.indexOf(label) === 0 && t.length <= label.length + (tail === undefined ? 12 : tail);
+  }
+
+  // 浏览器里恒为 false；Node 里 require 得到同一批函数供单测使用
+  if (typeof module === "object" && module.exports) {
+    module.exports = {
+      escapeReg: escapeReg,
+      hostMatchesPattern: hostMatchesPattern,
+      isLocalHostname: isLocalHostname,
+      sanitizeList: sanitizeList,
+      parseLines: parseLines,
+      clamp: clamp,
+      normalizeP: normalizeP,
+      videoKey: videoKey,
+      videoIdFromPath: videoIdFromPath,
+      shuffleOf: shuffleOf,
+      xqnavText: xqnavText,
+      xqnavMatches: xqnavMatches
+    };
+  }
+
+  /* ==========================================================
+   * 二、模块框架：注册表 + 命名空间配置 + 站点判定
    * ----------------------------------------------------------
    * 每个功能模块通过 defineModule 注册，拥有：
    *   - 独立的配置命名空间 config.modules[id]（开关/黑名单/专属设置）
@@ -53,15 +183,6 @@
   var scrollSeq = 0; // 页面滚动序号：拖拽层用它判定「这次按下与抬起之间是否夹着滚动」
   var lastScrollAt = 0; // 最近一次滚动时间戳：布局改写类模块用它避开用户滚动中的页面
   var guardSelfAt = 0; // 最近一次由我们自己发起的回顶（防跳顶模块据此放行）
-
-  function sanitizeList(v) {
-    var seen = {}, out = [];
-    (Array.isArray(v) ? v : []).forEach(function (x) {
-      var t = String(x || "").trim().toLowerCase();
-      if (t && !seen[t]) { seen[t] = true; out.push(t); }
-    });
-    return out;
-  }
 
   // 归一化：确保每个已注册模块的命名空间存在且字段齐全，未知名单一律丢弃
   function normalizeConfig(saved) {
@@ -120,28 +241,15 @@
   }
 
   function saveConfig() {
+    invalidateEnabledCache(); // 配置变了，生效判定的缓存立刻作废
     try { GM_setValue(STORAGE_KEY, config); } catch (e) { /* 写入异常忽略 */ }
   }
 
-  /* ---------------- 域名匹配：example.com（含子域）/ *.example.com / * ---------------- */
-  function escapeReg(s) {
-    return s.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
-  }
-
-  function hostMatchesPattern(host, pattern) {
-    host = String(host || "").toLowerCase();
-    pattern = String(pattern || "").trim().toLowerCase();
-    if (!host || !pattern) return false;
-    if (pattern === "*") return true;
-    if (pattern.indexOf("*.") === 0) {
-      var base = pattern.slice(2);
-      return host === base || host.slice(-base.length - 1) === "." + base;
-    }
-    if (pattern.indexOf("*") !== -1) {
-      var re = new RegExp("^" + pattern.split("*").map(escapeReg).join(".*") + "$");
-      return re.test(host);
-    }
-    return host === pattern || host.slice(-pattern.length - 1) === "." + pattern;
+  /* ---------------- 站点判定 ---------------- */
+  // 域名后缀判断（含子域）。模块里不要再手写 host.slice(-N) === ".x.com"：
+  // 那种写法把域名长度硬编码成数字，改一次域名就要重新数一遍
+  function hostIs(domain) {
+    return hostMatchesPattern(location.hostname, domain);
   }
 
   function isBlacklistedHere(list) {
@@ -152,20 +260,7 @@
   // 本机/内网地址：所有功能一律禁用（本地开发页面不受脚本干扰）
   function isLocalAddress() {
     if (location.protocol === "file:") return true;
-    var h = location.hostname || "";
-    if (!h) return false;
-    if (h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]" ||
-        h.slice(-6) === ".local" || h.slice(-4) === ".lan" || h.slice(-5) === ".home" ||
-        h.slice(-4) === ".arpa") return true;
-    var m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-    if (m) {
-      var a = +m[1], b = +m[2];
-      if (a === 127 || a === 10 || a === 0 ||
-          (a === 192 && b === 168) ||
-          (a === 172 && b >= 16 && b <= 31) ||
-          (a === 169 && b === 254)) return true;
-    }
-    return false;
+    return isLocalHostname(location.hostname || "");
   }
 
   function moduleDef(id) {
@@ -177,7 +272,17 @@
 
   // 模块在本站点是否生效：模块开关 && 非本机地址 && 命中模块作用域（hosts）
   // && 不在本模块黑名单（仅回到顶部等全站模块有）
-  function isModuleEnabledHere(id) {
+  // 判定结果只取决于配置与当前 hostname，而它会被滚动事件与秒级 tick 反复调用
+  // （每模块每次一次），故按 hostname 缓存；saveConfig 时整体作废。
+  var enabledCache = Object.create(null);
+  var enabledCacheHost = null;
+
+  function invalidateEnabledCache() {
+    enabledCache = Object.create(null);
+    enabledCacheHost = null;
+  }
+
+  function computeModuleEnabled(id) {
     if (isLocalAddress()) return false;
     var m = config && config.modules[id];
     if (!m || !m.enabled) return false;
@@ -185,6 +290,19 @@
     if (def && def.hosts && !isBlacklistedHere(def.hosts)) return false;
     if (isBlacklistedHere(m.blacklist)) return false;
     return true;
+  }
+
+  function isModuleEnabledHere(id) {
+    if (!config) return false; // 配置加载前不缓存，避免把「还没读到」记成 false
+    var host = location.hostname;
+    if (enabledCacheHost !== host) {
+      enabledCache = Object.create(null);
+      enabledCacheHost = host;
+    }
+    if (Object.prototype.hasOwnProperty.call(enabledCache, id)) return enabledCache[id];
+    var on = computeModuleEnabled(id);
+    enabledCache[id] = on;
+    return on;
   }
 
   function moduleStatusHere(id) {
@@ -196,9 +314,74 @@
     if (isBlacklistedHere(m.blacklist)) return { on: false, text: "本模块黑名单" };
     return { on: true, text: "已启用" };
   }
+  /* ==========================================================
+   * 三、统一调度：一个定时器 + 一个 DOM 观察器（供各模块注册）
+   * ----------------------------------------------------------
+   * 站点专属模块原先各自 setInterval + new MutationObserver 观察 body：
+   * 三个模块就是三个定时器、两个全量观察器，各自唤醒、各自排队，页面越复杂
+   * 空转越贵。这里收敛成：
+   *   - 单个粗粒度 tick（500ms），任务按自己声明的周期判定是否到期
+   *   - 单个 body 观察器，回调只把「有变化」转告订阅者，防抖仍由模块自己做
+   *   - 标签页隐藏时整体停摆，回到前台立刻补跑一轮（不等下一个周期）
+   * 注册是幂等的：ensureUI 重建 UI 会重新 mount，重复注册不会叠加任务。
+   * ========================================================== */
+  var SCHED_TICK_MS = 500;   // 粗粒度 tick：任务周期都是 1s 以上，500ms 足够准
+  var schedTasks = [];       // [{ fn, every, lastAt }]
+  var schedTimer = null;
+  var schedVisHooked = false;
+  var bodySubs = [];         // 订阅 body 变更的函数（各自负责防抖）
+  var bodyObs = null;
+
+  function startSchedTick() {
+    if (schedTimer) return;
+    schedTimer = setInterval(function () {
+      if (document.hidden) return; // 后台标签不跑任何周期任务
+      var now = Date.now();
+      for (var i = 0; i < schedTasks.length; i++) {
+        var t = schedTasks[i];
+        if (now - t.lastAt < t.every) continue;
+        t.lastAt = now;
+        try { t.fn(); } catch (e) { /* 单个任务异常不影响其它任务 */ }
+      }
+    }, SCHED_TICK_MS);
+    if (!schedVisHooked) {
+      schedVisHooked = true;
+      document.addEventListener("visibilitychange", function () {
+        if (document.hidden) return;
+        for (var i = 0; i < schedTasks.length; i++) schedTasks[i].lastAt = 0; // 回前台补跑
+      });
+    }
+  }
+
+  // 注册周期任务：同一函数只注册一次（mount 可能被 ensureUI 重复触发）
+  function everyTask(fn, ms) {
+    for (var i = 0; i < schedTasks.length; i++) {
+      if (schedTasks[i].fn === fn) { schedTasks[i].every = ms; startSchedTick(); return; }
+    }
+    schedTasks.push({ fn: fn, every: ms, lastAt: 0 });
+    startSchedTick();
+  }
+
+  // 订阅 body 子树变更：同一函数只订阅一次；隐藏时不派发
+  function onBodyMutation(fn) {
+    for (var i = 0; i < bodySubs.length; i++) if (bodySubs[i] === fn) return;
+    bodySubs.push(fn);
+    if (bodyObs) return;
+    bodyObs = new MutationObserver(function () {
+      if (document.hidden) return;
+      for (var j = 0; j < bodySubs.length; j++) {
+        try { bodySubs[j](); } catch (e) { /* ignore */ }
+      }
+    });
+    var attach = function () {
+      if (document.body) bodyObs.observe(document.body, { childList: true, subtree: true });
+    };
+    if (document.body) attach();
+    else document.addEventListener("DOMContentLoaded", attach);
+  }
 
   /* ==========================================================
-   * 二、共享基础设施（Shadow DOM / Toast / 拖拽），供各模块复用
+   * 四、共享基础设施（Shadow DOM / Toast / 拖拽），供各模块复用
    * ========================================================== */
   function el(tag, cls) {
     var n = document.createElement(tag);
@@ -369,12 +552,18 @@
   var DRAG_THRESHOLD = 5;  // px，超过即视为拖动
   var CLICK_MAX_MS = 600;  // 按下到抬起的最长间隔，超时视为长按不算点击
 
+  // 全局 blur 只挂一次：UI 被页面脚本破坏后 ensureUI 会重建悬浮球，若每次重建都往
+  // window 上加一个监听，长会话里监听会无上限累积，且每个都闭包持有已废弃的节点
+  var dragRelease = null;      // 当前可拖拽元素的复位函数（重建时被覆盖）
+  var dragBlurHooked = false;
+
   function makeDraggable(elem, onClick, onDrop) {
     var dragging = false, moved = false;
     var pointerId = null, pressAt = 0, pressScrollSeq = 0;
     var sx = 0, sy = 0, startLeft = 0, startTop = 0;
 
     function release() {
+      if (!dragging && pointerId === null) return; // 幂等：可被全局 blur 无条件调用
       var id = pointerId;
       dragging = false; moved = false; pointerId = null;
       elem.classList.remove("dragging");
@@ -382,6 +571,8 @@
         try { elem.releasePointerCapture(id); } catch (e) { /* ignore */ }
       }
     }
+
+    dragRelease = release;
 
     elem.addEventListener("pointerdown", function (e) {
       if (e.button !== 0 || e.isPrimary === false) return; // 只认主指针的左键
@@ -437,9 +628,12 @@
     elem.addEventListener("lostpointercapture", function () {
       if (dragging) release();
     });
-    window.addEventListener("blur", function () {
-      if (dragging) release();
-    });
+    if (!dragBlurHooked) {
+      dragBlurHooked = true;
+      window.addEventListener("blur", function () {
+        if (dragRelease) dragRelease();
+      });
+    }
 
     elem.addEventListener("contextmenu", function (e) {
       e.preventDefault();
@@ -447,8 +641,6 @@
       openPanel();
     });
   }
-
-  function clamp(v, min, max) { return Math.min(Math.max(v, min), max); }
 
   /* ---------------- Toast ---------------- */
   function buildToast(root) {
@@ -465,7 +657,7 @@
   }
 
   /* ==========================================================
-   * 三、模块：回到顶部悬浮球（配置命名空间 modules.backToTop）
+   * 五、模块：回到顶部悬浮球（配置命名空间 modules.backToTop）
    * ========================================================== */
   function buildBall(root) {
     ball = el("div");
@@ -528,8 +720,19 @@
     var max = Math.max(1, doc.scrollHeight - window.innerHeight);
     var p = clamp(y / max, 0, 1);
     ringBar.style.strokeDashoffset = String(RING_LEN * (1 - p));
-    var show = isModuleEnabledHere("backToTop") && y > (config.modules.backToTop.showThreshold || 200);
-    ball.classList.toggle("visible", show);
+    var m = (config && config.modules && config.modules.backToTop) || {};
+    // 用显式数值判断而不是 `|| 200`：阈值 0（始终显示）是合法配置，不能被当成空值
+    var th = (typeof m.showThreshold === "number" && isFinite(m.showThreshold)) ? m.showThreshold : 200;
+    ball.classList.toggle("visible", isModuleEnabledHere("backToTop") && y > th);
+  }
+
+  // 模块动作：面板只按声明渲染按钮，重置逻辑留在本模块内（面板不感知具体模块）
+  function resetBallPos() {
+    config.modules.backToTop.btnPos = null;
+    saveConfig();
+    applyBallPos();
+    updateBallState();
+    toast("已重置悬浮球位置");
   }
 
   defineModule({
@@ -541,13 +744,162 @@
     refresh: function () { applyBallPos(); updateBallState(); },
     onScroll: function () { ballOnScroll(); },
     onResize: function () { applyBallPos(); },
-    renderSettings: function (box) {
-      box.appendChild(panelActionButton("reset-ball", "重置悬浮球位置"));
-    }
+    actions: [
+      { id: "resetPos", label: "重置悬浮球位置", run: resetBallPos }
+    ]
   });
 
   /* ==========================================================
-   * 四、模块：B站合集随机播放（配置命名空间 modules.biliRandom）
+   * 六、B站随机播放：共享底座（配置命名空间 modules.biliRandom）
+   * ----------------------------------------------------------
+   * 合集/分P 页、/list/ 列表页、投稿页三个场景共用：
+   *   - 随机播放按钮的创建（createShuffleButton）
+   *   - 播放器 next/prev 的接管（patchPlayerNav）
+   *   - video ended 的接管（hookVideoEnded）
+   *   - 页面注册与调度（registerBiliPage + hookBiliRoute）
+   * 各场景文件只提供「匹配条件 + 路由刷新 + 秒级 tick」三个入口。
+   * ========================================================== */
+  var ICON_SHUFFLE = '<path fill="currentColor" d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/>';
+  var BILI_SHUFFLE_HASH = "#wb-shuffle";
+
+  function isBiliHost() {
+    return location.hostname === "www.bilibili.com" || location.hostname === "space.bilibili.com";
+  }
+
+  // 从地址取 UP 主 mid：/list/<mid>（列表播放页）或 /<mid>/（投稿页）
+  function listMid() {
+    var m = location.pathname.match(/^\/list\/(\d+)/);
+    if (m) return m[1];
+    m = location.pathname.match(/^\/(\d+)\//);
+    return m ? m[1] : null;
+  }
+
+  /* ---------------- 随机播放按钮 ---------------- */
+  // 合集页与列表页外观一致：textClass 供状态更新（「随机中」）定位，
+  // isActive 决定 hover 时是否还变色（激活态保持高亮）
+  function createShuffleButton(opts) {
+    var btn = document.createElement("div");
+    btn.id = opts.id;
+    if (opts.className) btn.className = opts.className;
+    if (opts.title) btn.title = opts.title;
+    btn.innerHTML =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" style="width:' +
+      (opts.iconSize || 14) + "px;height:" + (opts.iconSize || 14) + 'px;">' + ICON_SHUFFLE + "</svg>" +
+      '<span class="' + opts.textClass + '" style="margin-left:3px;">随机播放</span>';
+    btn.style.cssText =
+      "display:inline-flex;align-items:center;cursor:pointer;color:#61666d;font-size:12px;" +
+      "padding:0 6px;height:24px;line-height:24px;user-select:none;-webkit-user-select:none;" +
+      "border-radius:" + (opts.radius || 0) + "px;margin-left:" + (opts.marginLeft || 0) + "px;";
+    btn.addEventListener("mouseenter", function () {
+      if (!(opts.isActive && opts.isActive())) btn.style.color = "#00a1d6";
+    });
+    btn.addEventListener("mouseleave", function () {
+      btn.style.color = (opts.isActive && opts.isActive()) ? "#00a1d6" : "#61666d";
+    });
+    btn.addEventListener("click", function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      opts.onClick();
+    });
+    return btn;
+  }
+
+  /* ---------------- 播放器接管 ---------------- */
+  // 覆写 window.player.next/prev：三处页面共用同一套「打标记 + 被页面重置后补挂」
+  // 机制，只有接管逻辑不同。nextFn(orig, self, args) 的返回值就是 player.next() 的
+  // 返回值：接管方自行决定何时回退原生实现（调用 orig.apply(self, args)）。
+  // tag 区分挂点（Pod / List / Space），避免互相覆盖对方的标记。
+  function patchPlayerNav(tag, nextFn, prevFn) {
+    var p = null;
+    try { p = unsafeWindow.player; } catch (e) { return; }
+    if (!p || typeof p.next !== "function") return;
+    var kHooked = "__wb" + tag + "Hooked",
+        kNext = "__wb" + tag + "Next",
+        kPrev = "__wb" + tag + "Prev",
+        kOrigNext = "__wb" + tag + "OrigNext",
+        kOrigPrev = "__wb" + tag + "OrigPrev";
+    if (p[kHooked]) {
+      if (p.next !== p[kNext]) p.next = p[kNext]; // 被页面重置过则补挂
+      if (p.prev !== p[kPrev]) p.prev = p[kPrev];
+      return;
+    }
+    p[kOrigNext] = typeof p.next === "function" ? p.next : null;
+    p[kOrigPrev] = typeof p.prev === "function" ? p.prev : null;
+    p[kNext] = function () { return nextFn(p[kOrigNext], p, arguments); };
+    p[kPrev] = function () { return prevFn(p[kOrigPrev], p, arguments); };
+    p.next = p[kNext];
+    p.prev = p[kPrev];
+    p[kHooked] = true;
+  }
+
+  // 自动连播兜底：给当前 video 挂 ended 监听。flag 用 dataset 打标（video 元素
+  // 被站点替换后新元素会重新挂），capture 由列表页使用（要先于页面自身逻辑）
+  function hookVideoEnded(flag, handler, capture) {
+    var v = document.querySelector("video");
+    if (!v || v.dataset[flag]) return;
+    v.dataset[flag] = "1";
+    v.addEventListener("ended", handler, !!capture);
+  }
+
+  /* ---------------- 页面注册与调度 ---------------- */
+  var BILI_PAGES = []; // [{ match, onRoute, onTick }]，由各场景文件在加载时注册
+
+  function registerBiliPage(page) {
+    BILI_PAGES.push(page);
+  }
+
+  // 页面类型互斥（/video/ 与 /list/ 不同路径、投稿页不同域名），命中一个即止
+  function biliDispatch(kind) {
+    for (var i = 0; i < BILI_PAGES.length; i++) {
+      var pg = BILI_PAGES[i];
+      if (!pg.match()) continue;
+      if (kind === "route" && pg.onRoute) pg.onRoute();
+      if (kind === "tick" && pg.onTick) pg.onTick();
+      return;
+    }
+  }
+
+  function onRouteRefresh() { biliDispatch("route"); }
+
+  // B站是 SPA：路由变化时刷新 UI（仅 B 站页面挂钩），定时器兜底重挂
+  function hookBiliRoute() {
+    if (hookBiliRoute.done) return; // mount 可能被 ensureUI 再次触发，防重复挂钩
+    hookBiliRoute.done = true;
+    if (!isBiliHost()) return;
+    if (location.hostname === "www.bilibili.com") try {
+      ["pushState", "replaceState"].forEach(function (name) {
+        var orig = history[name];
+        if (typeof orig !== "function") return;
+        history[name] = function () {
+          var ret = orig.apply(this, arguments);
+          try { onRouteRefresh(); } catch (e) { /* ignore */ }
+          return ret;
+        };
+      });
+      window.addEventListener("popstate", onRouteRefresh);
+    } catch (e) { /* 页面限制改写 history 时忽略 */ }
+
+    // 每秒只做廉价检查（按钮重挂/播放器钩子/ended 钩子），走共享调度器；
+    // 各场景的昂贵扫描在各自的 onTick 里自行降频，且后台标签完全跳过
+    everyTask(function () {
+      if (!document.getElementById(HOST_ID)) return;
+      biliDispatch("tick");
+    }, 1000);
+    onRouteRefresh();
+  }
+
+  defineModule({
+    id: "biliRandom",
+    label: "B站合集 / 列表随机播放",
+    icon: "🎲",
+    hosts: ["www.bilibili.com", "space.bilibili.com"],
+    defaults: {},
+    mount: function () { hookBiliRoute(); },
+    refresh: function () { onRouteRefresh(); }
+  });
+
+  /* ==========================================================
+   * 七、B站合集 / 分P 随机播放（/video/ 页，modules.biliRandom 场景一）
    * ----------------------------------------------------------
    * 参考 Chrome 扩展 BilibiliPlaylistController 的合作式交互模型：
    *   - 数据层：维护合集「当前播放顺序」数组，一键随机打乱（当前视频置顶）
@@ -568,26 +920,10 @@
            document.querySelector(".video-sections");
   }
 
-  // p 参数归一化：无 p / p=1 视为同一集（B站默认从 P1 播放）
-  function normalizeP(p) {
-    var n = parseInt(p, 10);
-    return (!n || n <= 1) ? null : String(n);
-  }
-
-  // 统一的视频标识：去掉尾斜杠，避免 /video/BVxx/ 与 /video/BVxx 不一致
-  function videoKey(pathname, p) {
-    return String(pathname || "").replace(/\/+$/, "") + (p ? "?p=" + p : "");
-  }
-
   function currentVideoKey() {
     var p = null;
     try { p = normalizeP(new URLSearchParams(location.search).get("p")); } catch (e) { /* ignore */ }
     return videoKey(location.pathname, p);
-  }
-
-  function videoIdFromPath(pathname) {
-    var m = String(pathname || "").match(/^\/video\/([^/?]+)/);
-    return m ? m[1] : null;
   }
 
   function addEpisode(out, id, p, title) {
@@ -686,7 +1022,6 @@
 
   /* ---------------- 播放顺序数据层 ---------------- */
   var biliOrder = null;          // 当前播放顺序
-  var biliOriginalOrder = null;  // 合集原始顺序（记录用）
   var biliOrderSig = null;       // 合集指纹（选集 key 排序串），用于识别合集切换
   var orderMode = "original";    // "original" | "custom"（用户点过随机后为 custom）
   var BILI_SESSION_KEY = "wb_bili_shuffle_session_v1"; // 随机顺序会话存储（sessionStorage，标签页隔离）
@@ -730,7 +1065,6 @@
     var sig = eps.map(function (e) { return e.key; }).sort().join("|");
     if (biliOrderSig === sig) return;
     biliOrderSig = sig;
-    biliOriginalOrder = eps.slice();
     biliOrder = eps.slice();
     orderMode = "original";
     var saved = loadBiliSession();
@@ -749,15 +1083,6 @@
         clearBiliSession();
       }
     }
-  }
-
-  function shuffleOf(arr) {
-    var a = arr.slice();
-    for (var i = a.length - 1; i > 0; i--) {
-      var j = Math.floor(Math.random() * (i + 1));
-      var t = a[i]; a[i] = a[j]; a[j] = t;
-    }
-    return a;
   }
 
   function ensureOrderReady() {
@@ -788,7 +1113,6 @@
       : "顺序已打乱（当前视频置顶，侧栏列表暂无法重排），播完后按新顺序连播");
   }
 
-  // 把合集侧栏的滚动位置复位到顶部（当前视频条目已置顶在首位）
   // 把合集列表滚动位置复位到顶部（当前视频条目已置顶在首位）。
   // 旧实现只从 .video-pod 向上找，但 B 站真实滚动容器常是 pod 的内部子元素
   // （如 .video-pod__list，pod 自身是 overflow:hidden 外壳）而漏找。
@@ -811,30 +1135,6 @@
     }
   }
 
-  /* ---------------- 合集头部：随机播放 单按钮 ---------------- */
-  var ICON_SHUFFLE = '<path fill="currentColor" d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/>';
-
-  function createPodButton() {
-    var btn = document.createElement("div");
-    btn.id = "wb-shuffle-btn";
-    btn.className = "view-mode wb-shuffle-btn";
-    btn.title = "随机打乱合集播放顺序（当前视频置顶，播完后按新顺序连播）";
-    btn.innerHTML =
-      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" style="width:16px;height:16px;">' + ICON_SHUFFLE + "</svg>" +
-      '<span style="margin-left:3px;">随机播放</span>';
-    btn.style.cssText =
-      "display:inline-flex;align-items:center;cursor:pointer;color:#61666d;font-size:12px;" +
-      "padding:0 6px;height:24px;user-select:none;-webkit-user-select:none;";
-    btn.addEventListener("mouseenter", function () { btn.style.color = "#00a1d6"; });
-    btn.addEventListener("mouseleave", function () { btn.style.color = "#61666d"; });
-    btn.addEventListener("click", function (e) {
-      e.preventDefault();
-      e.stopPropagation();
-      biliShuffleAct();
-    });
-    return btn;
-  }
-
   // 在合集头部注入「随机播放」按钮（B站改版重渲染后由定时任务自动重建）
   function ensurePodButtons() {
     if (!isBiliVideoPage()) return;
@@ -852,8 +1152,15 @@
 
     var header = pod.querySelector(".video-pod__header .header-top .left") ||
                  pod.querySelector(".video-pod__header") || pod;
-    var btn = createPodButton();
-    btn.style.marginLeft = "10px";
+    var btn = createShuffleButton({
+      id: "wb-shuffle-btn",
+      className: "view-mode wb-shuffle-btn",
+      title: "随机打乱合集播放顺序（当前视频置顶，播完后按新顺序连播）",
+      iconSize: 16,
+      textClass: "wb-shuffle-text",
+      marginLeft: 10,
+      onClick: biliShuffleAct
+    });
     if (header === pod) {
       // 找不到头部容器时，插入到选集列表顶部
       var wrap = document.createElement("div");
@@ -890,7 +1197,10 @@
     return out;
   }
 
-  // 把侧栏 DOM 顺序同步为指定顺序（appendChild 重排）
+  // 把侧栏 DOM 顺序同步为指定顺序。
+  // 用 DocumentFragment 一次性插入：逐条 appendChild 会让列表在整个重排过程中
+  // 反复经历「少一条 → 多一条」的树变更，几百集的合集上会明显拖慢且让站点的
+  // MutationObserver 反复触发；先攒进片段再整体挂上去，只有一次可见变更。
   function reorderPodDOM(order) {
     var items = getPodItems();
     if (items.length < 2) return false;
@@ -902,11 +1212,15 @@
       byKey[it.key] = it.el;
       if (!byId[it.id]) byId[it.id] = it.el;
     });
+    var frag = document.createDocumentFragment();
     var moved = 0;
     order.forEach(function (ep) {
       var node = byKey[ep.key] || byId[ep.id];
-      if (node) { list.appendChild(node); moved++; }
+      if (!node) return;
+      frag.appendChild(node); // 从原位置摘下来，暂存到片段里
+      moved++;
     });
+    if (moved) list.appendChild(frag); // 一次挂载，顺序即 order
     return moved >= 2;
   }
 
@@ -988,35 +1302,43 @@
 
   // 覆写 window.player.next/prev（播放器实例重建后由定时任务自动重挂）
   function overrideBiliPlayerNav() {
-    var p = null;
-    try { p = unsafeWindow.player; } catch (e) { return; }
-    if (!p) return;
-    if (p.__wbNavHooked) {
-      if (p.next !== p.__wbNavNext) p.next = p.__wbNavNext; // 被页面重置过则补挂
-      if (p.prev !== p.__wbNavPrev) p.prev = p.__wbNavPrev;
-      return;
-    }
-    p.__wbOrigNext = typeof p.next === "function" ? p.next : null;
-    p.__wbOrigPrev = typeof p.prev === "function" ? p.prev : null;
-    p.__wbNavNext = function () { return biliNavigate("next", p.__wbOrigNext, p, arguments); };
-    p.__wbNavPrev = function () { return biliNavigate("prev", p.__wbOrigPrev, p, arguments); };
-    p.next = p.__wbNavNext;
-    p.prev = p.__wbNavPrev;
-    p.__wbNavHooked = true;
+    patchPlayerNav("Pod",
+      function (orig, self, args) { return biliNavigate("next", orig, self, args); },
+      function (orig, self, args) { return biliNavigate("prev", orig, self, args); });
   }
 
   // 自动连播兜底：视频播放结束时按自定义顺序继续（仅 custom 模式生效）
   function hookBiliVideoEnded() {
-    var v = document.querySelector("video");
-    if (!v || v.dataset.wbEndedHooked) return;
-    v.dataset.wbEndedHooked = "1";
-    v.addEventListener("ended", function () {
+    hookVideoEnded("wbEndedHooked", function () {
       if (orderMode === "custom") biliNavigate("next", null, null, null);
     });
   }
 
+  /* ---------------- 注册到 B 站调度 ---------------- */
+  var biliLastFullScan = 0;      // 上次全量选集扫描时间（扫描降频，避免长挂机时 GC/CPU 压力累积）
+  var BILI_FULL_SCAN_MS = 5000;  // 全量扫描最小间隔；换集/路由变化时由路由刷新立即补扫
+
+  registerBiliPage({
+    match: isBiliVideoPage,
+    onRoute: function () {
+      refreshBiliOrder();
+      biliLastFullScan = Date.now();
+      ensurePodButtons();
+      overrideBiliPlayerNav();
+    },
+    onTick: function () {
+      ensurePodButtons();
+      overrideBiliPlayerNav();
+      hookBiliVideoEnded();
+      if (!document.hidden && Date.now() - biliLastFullScan >= BILI_FULL_SCAN_MS) {
+        biliLastFullScan = Date.now();
+        refreshBiliOrder();
+      }
+    }
+  });
+
   /* ==========================================================
-   * 四·B、视频列表播放页（/list/<mid>）随机播放
+   * 八、B站视频列表播放页随机播放（/list/<mid>，modules.biliRandom 场景二）
    * ----------------------------------------------------------
    * 列表播放页右侧「UP主的全部视频」面板，B 站只提供 顺序/倒序 两种顺序，
    * 没有随机。这里在面板头部（顺序播放图标右侧）注入「随机播放」：
@@ -1024,30 +1346,17 @@
    *     打乱后写入 sessionStorage；结果另存 localStorage 缓存，二次点击秒开
    *   - 播放层：当前集置顶并作为起点，接管 video.ended 与 player.next/prev，
    *     按打乱后的顺序整页跳转续播（列表页切换视频只有 URL 一条可靠通路）
-   *   - 投稿页（space.bilibili.com/<mid>/upload/video）「播放全部」旁注入同名
-   *     按钮：随机取一张卡片，带 #wb-shuffle 跳到列表页由上面的流程接管
    * ========================================================== */
   var BILI_LIST_STATE_KEY = "wb_bili_list_shuffle_v1";  // 播放顺序会话状态（sessionStorage）
   var BILI_LIST_CACHE_PREFIX = "wb_bili_list_cache_v1_"; // 全量列表缓存（localStorage，按 mid 分键）
   var BILI_LIST_CACHE_TTL = 12 * 3600 * 1000;            // 缓存有效期 12 小时
+  var BILI_LIST_CACHE_MAX = 10;                          // 同时保留的份数上限，超出按时间淘汰
   var BILI_LIST_PS = 40;          // 接口单页上限（>40 报 -400）
   var BILI_LIST_MAX_PAGES = 120;  // 最多 4800 条，防异常接口把循环拖死
   var BILI_LIST_GAP_MS = 40;      // 翻页间隔，避免高频请求触发风控
-  var BILI_SHUFFLE_HASH = "#wb-shuffle";
 
   function isBiliListPage() {
     return location.hostname === "www.bilibili.com" && /^\/list\/\d+/.test(location.pathname);
-  }
-
-  function isBiliSpaceUploadPage() {
-    return location.hostname === "space.bilibili.com" && /^\/\d+\/(upload\/video|video)/.test(location.pathname);
-  }
-
-  function listMid() {
-    var m = location.pathname.match(/^\/list\/(\d+)/);
-    if (m) return m[1];
-    m = location.pathname.match(/^\/(\d+)\//);
-    return m ? m[1] : null;
   }
 
   // 当前正在播放的集：面板条目的 active 标记最准（B 站就地切集时不改 URL），
@@ -1081,20 +1390,56 @@
     try { sessionStorage.removeItem(BILI_LIST_STATE_KEY); } catch (e) { /* ignore */ }
   }
 
-  function loadListCache(mid) {
+  // 缓存是「每个 UP 主一个键」，单份最大约 50KB（4800 个 bvid）。TTL 只表示
+  // 「不再使用」，不清掉的话每换一个 UP 主就永久多占一份，攒够几十个会把 5MB
+  // 配额吃满，之后连 sessionStorage 的随机顺序都可能写不进去。所以写入前按
+  // 「过期 + 份数上限」主动淘汰；配额真满时再退一步只保留当前这份。
+  function pruneListCache(keepMid, keepCount) {
+    var limit = (typeof keepCount === "number") ? keepCount : BILI_LIST_CACHE_MAX - 1;
     try {
-      var c = JSON.parse(localStorage.getItem(BILI_LIST_CACHE_PREFIX + mid) || "null");
+      var entries = [];
+      for (var i = 0; i < localStorage.length; i++) {
+        var key = localStorage.key(i);
+        if (!key || key.indexOf(BILI_LIST_CACHE_PREFIX) !== 0) continue;
+        if (key === BILI_LIST_CACHE_PREFIX + keepMid) continue; // 本次要写的那份不动
+        var at = 0;
+        try { at = (JSON.parse(localStorage.getItem(key)) || {}).at || 0; } catch (e) { at = 0; }
+        entries.push({ key: key, at: at });
+      }
+      entries.sort(function (a, b) { return a.at - b.at; }); // 旧 → 新
+      var kept = 0;
+      for (var j = entries.length - 1; j >= 0; j--) {
+        if (kept >= limit || Date.now() - entries[j].at > BILI_LIST_CACHE_TTL) {
+          localStorage.removeItem(entries[j].key);
+        } else {
+          kept++;
+        }
+      }
+    } catch (e) { /* 隐私模式 / 存储被禁用时忽略 */ }
+  }
+
+  function loadListCache(mid) {
+    var key = BILI_LIST_CACHE_PREFIX + mid;
+    try {
+      var c = JSON.parse(localStorage.getItem(key) || "null");
       if (!c || !Array.isArray(c.items) || c.items.length < 2) return null;
-      if (Date.now() - (c.at || 0) > BILI_LIST_CACHE_TTL) return null;
+      if (Date.now() - (c.at || 0) > BILI_LIST_CACHE_TTL) {
+        try { localStorage.removeItem(key); } catch (e2) { /* ignore */ } // 顺手清掉过期项
+        return null;
+      }
       return c.items;
     } catch (e) { return null; }
   }
 
   function saveListCache(mid, items) {
+    var key = BILI_LIST_CACHE_PREFIX + mid;
+    var payload = JSON.stringify({ at: Date.now(), items: items });
+    pruneListCache(mid);
+    try { localStorage.setItem(key, payload); return; } catch (e) { /* 配额不足：清到只剩当前再试一次 */ }
     try {
-      localStorage.setItem(BILI_LIST_CACHE_PREFIX + mid,
-        JSON.stringify({ at: Date.now(), items: items }));
-    } catch (e) { /* 配额满时只影响下次速度 */ }
+      pruneListCache(mid, 0);
+      localStorage.setItem(key, payload);
+    } catch (e2) { /* 仍然失败只影响下次读取速度，不影响播放 */ }
   }
 
   // 拉一页列表：返回 { mediaList, hasMore, nextOffset }
@@ -1214,36 +1559,21 @@
 
   // 播放器「下一集 / 上一集」按键：随机启用时改走打乱顺序
   function hookListPlayerNav() {
-    var p = null;
-    try { p = unsafeWindow.player; } catch (e) { return; }
-    if (!p || typeof p.next !== "function") return;
-    if (p.__wbListNav) {
-      if (p.next !== p.__wbListNext) p.next = p.__wbListNext;
-      if (p.prev !== p.__wbListPrev) p.prev = p.__wbListPrev;
-      return;
-    }
-    p.__wbListOrigNext = p.next;
-    p.__wbListOrigPrev = typeof p.prev === "function" ? p.prev : null;
-    p.__wbListNext = function () {
-      if (listNavigate(listNeighbor(1))) return;
-      return p.__wbListOrigNext ? p.__wbListOrigNext.apply(p, arguments) : undefined;
-    };
-    p.__wbListPrev = function () {
-      if (listNavigate(listNeighbor(-1))) return;
-      return p.__wbListOrigPrev ? p.__wbListOrigPrev.apply(p, arguments) : undefined;
-    };
-    p.next = p.__wbListNext;
-    p.prev = p.__wbListPrev;
-    p.__wbListNav = true;
+    patchPlayerNav("List",
+      function (orig, self, args) {
+        if (listNavigate(listNeighbor(1))) return undefined;
+        return orig ? orig.apply(self, args) : undefined;
+      },
+      function (orig, self, args) {
+        if (listNavigate(listNeighbor(-1))) return undefined;
+        return orig ? orig.apply(self, args) : undefined;
+      });
   }
 
   // 自动连播：播完时接管（捕获阶段先于页面自身的「顺序播下一集」）
   function hookListVideoEnded() {
-    var v = document.querySelector("video");
-    if (!v || v.__wbListEnded) return;
-    v.__wbListEnded = true;
-    v.addEventListener("ended", function () {
-      if (listNavigate(listNeighbor(1))) return;
+    hookVideoEnded("wbListEnded", function () {
+      listNavigate(listNeighbor(1));
     }, true);
   }
 
@@ -1266,27 +1596,6 @@
     if (txt) txt.textContent = on ? "随机中" : "随机播放";
   }
 
-  function createListShuffleButton(onClick, marginLeft) {
-    var btn = document.createElement("div");
-    btn.id = "wb-list-shuffle-btn";
-    btn.innerHTML =
-      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" style="width:14px;height:14px;">' +
-      ICON_SHUFFLE + "</svg>" +
-      '<span class="wb-list-shuffle-text" style="margin-left:3px;">随机播放</span>';
-    btn.style.cssText =
-      "display:inline-flex;align-items:center;cursor:pointer;color:#61666d;font-size:12px;" +
-      "padding:0 6px;height:24px;line-height:24px;border-radius:4px;margin-left:" + (marginLeft || 0) + "px;" +
-      "user-select:none;-webkit-user-select:none;";
-    btn.addEventListener("mouseenter", function () { if (!listButtonActive()) btn.style.color = "#00a1d6"; });
-    btn.addEventListener("mouseleave", function () { btn.style.color = listButtonActive() ? "#00a1d6" : "#61666d"; });
-    btn.addEventListener("click", function (e) {
-      e.preventDefault();
-      e.stopPropagation();
-      onClick();
-    });
-    return btn;
-  }
-
   // 列表播放页：按钮插在面板头部「顺序播放」图标之后（该行右侧留白处）
   function ensureListButton() {
     if (!isBiliListPage()) return;
@@ -1298,11 +1607,56 @@
     }
     if (old && old.parentNode === hdr) { updateListButton(); return; }
     if (old && old.parentNode) old.parentNode.removeChild(old);
-    var btn = createListShuffleButton(listShuffleAct, 4);
+    var btn = createShuffleButton({
+      id: "wb-list-shuffle-btn",
+      textClass: "wb-list-shuffle-text",
+      radius: 4,
+      marginLeft: 4,
+      isActive: listButtonActive,
+      onClick: listShuffleAct
+    });
     var playOrder = hdr.querySelector(".list-playorder-btn");
     if (playOrder && playOrder.parentNode === hdr) hdr.insertBefore(btn, playOrder.nextSibling);
     else hdr.appendChild(btn);
     updateListButton();
+  }
+
+  // 从投稿页带 #wb-shuffle 过来时自动进入随机（当前集就是随机起点）
+  var listHashHandled = false;
+  function handleShuffleHash() {
+    if (listHashHandled || !isBiliListPage()) return;
+    if (location.hash.indexOf("wb-shuffle") === -1) return;
+    listHashHandled = true;
+    try { history.replaceState(null, "", location.pathname + location.search); } catch (e) { /* ignore */ }
+    if (loadListState()) { updateListButton(); return; }
+    listShuffleAct();
+  }
+
+  function listTick() {
+    if (!isBiliListPage()) return;
+    ensureListButton();
+    hookListPlayerNav();
+    hookListVideoEnded();
+    handleShuffleHash();
+    var st = loadListState();
+    if (st && st.mid !== listMid()) { clearListState(); updateListButton(); }
+  }
+
+  registerBiliPage({
+    match: isBiliListPage,
+    onRoute: listTick,
+    onTick: listTick
+  });
+
+  /* ==========================================================
+   * 九、B站投稿页随机入口（space.bilibili.com/<mid>/upload/video，
+   *     modules.biliRandom 场景三）
+   * ----------------------------------------------------------
+   * 投稿页「播放全部」旁注入「随机播放」：随机取当前页一张卡片，带
+   * #wb-shuffle 跳到 /list/ 列表页，由列表页的流程接管（见 bili-list.js）。
+   * ========================================================== */
+  function isBiliSpaceUploadPage() {
+    return location.hostname === "space.bilibili.com" && /^\/\d+\/(upload\/video|video)/.test(location.pathname);
   }
 
   // 投稿页：「随机播放」插在「播放全部」后面；随机取一张卡片带去列表页
@@ -1334,99 +1688,25 @@
     if (!playAll || !playAll.parentNode) return;
     if (old && old.parentNode === bar) return;
     if (old && old.parentNode) old.parentNode.removeChild(old);
-    var btn = createListShuffleButton(spaceShuffleAct, 8);
+    var btn = createShuffleButton({
+      id: "wb-list-shuffle-btn",
+      textClass: "wb-list-shuffle-text",
+      radius: 4,
+      marginLeft: 8,
+      onClick: spaceShuffleAct
+    });
     btn.title = "从当前页随机挑一集开始，之后按打乱顺序连播整个列表";
     bar.insertBefore(btn, playAll.nextSibling);
   }
 
-  // 从投稿页带 #wb-shuffle 过来时自动进入随机（当前集就是随机起点）
-  var listHashHandled = false;
-  function handleShuffleHash() {
-    if (listHashHandled || !isBiliListPage()) return;
-    if (location.hash.indexOf("wb-shuffle") === -1) return;
-    listHashHandled = true;
-    try { history.replaceState(null, "", location.pathname + location.search); } catch (e) { /* ignore */ }
-    if (loadListState()) { updateListButton(); return; }
-    listShuffleAct();
-  }
-
-  function listTick() {
-    if (!isBiliListPage()) return;
-    ensureListButton();
-    hookListPlayerNav();
-    hookListVideoEnded();
-    handleShuffleHash();
-    var st = loadListState();
-    if (st && st.mid !== listMid()) { clearListState(); updateListButton(); }
-  }
-
-  /* ---------------- 路由/定时驱动 ---------------- */
-  var biliRouteHooked = false;
-  var biliLastFullScan = 0;      // 上次全量选集扫描时间（扫描降频，避免长挂机时 GC/CPU 压力累积）
-  var BILI_FULL_SCAN_MS = 5000;  // 全量扫描最小间隔；换集/路由变化时由 onRouteRefresh 立即补扫
-
-  function onRouteRefresh() {
-    if (isBiliListPage()) { listTick(); return; }
-    if (isBiliSpaceUploadPage()) { ensureSpaceButton(); return; }
-    if (!isBiliVideoPage()) return;
-    refreshBiliOrder();
-    biliLastFullScan = Date.now();
-    ensurePodButtons();
-    overrideBiliPlayerNav();
-  }
-
-  // B站是 SPA：路由变化时刷新 UI（仅 B 站页面挂钩），定时器兜底重挂
-  function hookBiliRoute() {
-    if (biliRouteHooked) return; // mount 可能被 ensureUI 再次触发，防重复挂钩
-    biliRouteHooked = true;
-    if (location.hostname !== "www.bilibili.com" && location.hostname !== "space.bilibili.com") return;
-    if (location.hostname === "www.bilibili.com") try {
-      ["pushState", "replaceState"].forEach(function (name) {
-        var orig = history[name];
-        if (typeof orig !== "function") return;
-        history[name] = function () {
-          var ret = orig.apply(this, arguments);
-          try { onRouteRefresh(); } catch (e) { /* ignore */ }
-          return ret;
-        };
-      });
-      window.addEventListener("popstate", onRouteRefresh);
-    } catch (e) { /* 页面限制改写 history 时忽略 */ }
-
-    // 每秒只做廉价检查（按钮重挂/播放器钩子/ended 钩子）；
-    // 全量选集扫描降频至 5s 一次，且后台标签完全跳过（长挂机防崩关键）
-    function tick() {
-      if (!document.getElementById(HOST_ID)) return;
-      if (isBiliVideoPage()) {
-        ensurePodButtons();
-        overrideBiliPlayerNav();
-        hookBiliVideoEnded();
-        if (!document.hidden && Date.now() - biliLastFullScan >= BILI_FULL_SCAN_MS) {
-          biliLastFullScan = Date.now();
-          refreshBiliOrder();
-        }
-      } else if (isBiliListPage()) {
-        listTick();
-      } else if (isBiliSpaceUploadPage()) {
-        ensureSpaceButton();
-      }
-    }
-    setInterval(tick, 1000);
-    onRouteRefresh();
-  }
-
-  defineModule({
-    id: "biliRandom",
-    label: "B站合集 / 列表随机播放",
-    icon: "🎲",
-    hosts: ["www.bilibili.com", "space.bilibili.com"],
-    defaults: {},
-    mount: function () { hookBiliRoute(); },
-    refresh: function () { onRouteRefresh(); }
+  registerBiliPage({
+    match: isBiliSpaceUploadPage,
+    onRoute: ensureSpaceButton,
+    onTick: ensureSpaceButton
   });
 
   /* ==========================================================
-   * 五、模块：雪球优化（配置命名空间 modules.xueqiuWide）
+   * 十、模块：雪球优化（配置命名空间 modules.xueqiuWide）
    * 隐藏右侧栏并拉宽正文 + 防页面自动跳顶（内嵌能力，无独立开关）
    * ----------------------------------------------------------
    * 两层策略：
@@ -1445,8 +1725,7 @@
   var XQ_DYN_ID = "wb-xq-wide-dyn";
 
   var xqWideCssDone = false;
-  var xqWideTimer = null;
-  var xqWideObserver = null;
+  var xqWideHooked = false;
   var xqWideScheduled = false;
   var xqCheckAt = 0;         // 上次复检时间（便宜，独立节流）
   var xqScanAt = 0;          // 上次全量扫描时间（贵，按是否命中降频）
@@ -1469,12 +1748,6 @@
 
   var XQ_SCAN_DEPTH = 5;     // 布局层扫描深度上限（body 往下）
   var XQ_MAX_CHILDREN = 40;  // 直接子元素多于此值即视为列表容器，不再往里扫
-
-  function isXueqiuHost() {
-    var h = location.hostname || "";
-    return h === "xueqiu.com" ||
-      (h.length > 11 && h.slice(h.length - 11) === ".xueqiu.com");
-  }
 
   function ensureXqWideCss() {
     if (!document.head) return;
@@ -1699,6 +1972,8 @@
   // 宽度（占满视口）时正文会一直顶到屏幕两侧——行长过长、阅读难受。这里给主栏
   // 一个版心宽度并水平居中，多出来的空间留白，而不是把字排满整屏。
   var XQ_MAX_WIDTH_DEFAULT = 1000;   // ≈ 雪球自身版心宽度，隐藏侧栏后比原 680 宽但不变形
+  var XQ_MIDDLE_MIN = 300;           // 中间栏宽度低于此值等同「拉满」（面板标签已写明）
+  var XQ_CAP_MIN = 400;              // 正文最大宽度低于此值等同「不限」
   // 被我们拉宽的两类主栏：几何兜底标记的、以及用户主页按类名放开的
   var XQ_MAIN_SEL = '[data-wb-xq-main],' +
     '[data-wb-xq-scope][class*="profiles__main__container"] > div:not([class*="profiles__side"]),' +
@@ -1711,11 +1986,11 @@
     var cap = parseFloat(m.maxWidth);
     if (isNaN(cap)) cap = XQ_MAX_WIDTH_DEFAULT;
     var sel = '[data-wb-xq-scope] [class*="user__col--middle"]';
-    var mid = (w > 300)
+    var mid = (w > XQ_MIDDLE_MIN)
       ? sel + '{width:' + w + 'px!important;max-width:none!important;flex:0 0 auto!important;float:none!important;}'
       : sel + '{width:auto!important;max-width:none!important;flex:1 1 auto!important;float:none!important;}';
     // cap <= 0 视为不限制（拉满），保留原行为
-    var capCss = (cap > 400)
+    var capCss = (cap > XQ_CAP_MIN)
       ? XQ_MAIN_SEL + '{max-width:' + cap + 'px!important;' +
         'margin-left:auto!important;margin-right:auto!important;}'
       : XQ_MAIN_SEL + '{max-width:none!important;}';
@@ -1772,7 +2047,7 @@
   }
 
   function applyXqWide() {
-    if (!isXueqiuHost() || !document.body || document.hidden) return;
+    if (!hostIs("xueqiu.com") || !document.body || document.hidden) return;
     if (!isModuleEnabledHere("xueqiuWide")) {
       // 关闭必须真还原：标记连同样式表一起撤下，否则右栏会一直隐藏到刷新页面
       xqMarkCleanup();
@@ -1819,35 +2094,29 @@
   }
 
   function startXqWide() {
-    // 定时器与 MutationObserver 只在雪球域名启动，其他站点零开销
-    if (!isXueqiuHost()) return;
-    if (xqWideTimer) return;
-    xqWideTimer = setInterval(function () {
+    // 调度只在雪球域名启动，其他站点零开销
+    if (!hostIs("xueqiu.com")) return;
+    if (xqWideHooked) return;
+    xqWideHooked = true;
+    everyTask(function () {
       if (!document.getElementById(HOST_ID)) return;
       // 模块关闭时整体跳过：不再每 2s 做一次全页标记清理
       if (!isModuleEnabledHere("xueqiuWide")) return;
       try { applyXqWide(); } catch (e) { /* ignore */ }
     }, 2000);
-    if (typeof MutationObserver === "function") {
-      xqWideObserver = new MutationObserver(function () {
-        if (!isModuleEnabledHere("xueqiuWide")) return;
-        // 重渲染把布局容器换掉时 data-wb-xq-scope 会跟着消失，类名规则随即失效，
-        // 右栏会露出来直到下一轮防抖（500ms）才补回来——这正是「偶尔闪一下」的来源。
-        // isConnected 是 O(1)，发现旧容器已脱离文档就当场补标记，不等防抖。
-        if (xqScopeEl && !xqScopeEl.isConnected) {
-          try {
-            ensureXqWideCss();
-            xqEnsureScope();
-          } catch (e) { /* ignore */ }
-        }
-        scheduleXqWide();
-      });
-      var attach = function () {
-        if (document.body) xqWideObserver.observe(document.body, { childList: true, subtree: true });
-      };
-      if (document.body) attach();
-      else document.addEventListener("DOMContentLoaded", attach);
-    }
+    onBodyMutation(function () {
+      if (!isModuleEnabledHere("xueqiuWide")) return;
+      // 重渲染把布局容器换掉时 data-wb-xq-scope 会跟着消失，类名规则随即失效，
+      // 右栏会露出来直到下一轮防抖（500ms）才补回来——这正是「偶尔闪一下」的来源。
+      // isConnected 是 O(1)，发现旧容器已脱离文档就当场补标记，不等防抖。
+      if (xqScopeEl && !xqScopeEl.isConnected) {
+        try {
+          ensureXqWideCss();
+          xqEnsureScope();
+        } catch (e) { /* ignore */ }
+      }
+      scheduleXqWide();
+    });
   }
 
   /* ---------------- 防页面自动跳顶（内嵌于雪球模块，随模块开关生效） ----------------
@@ -1891,12 +2160,15 @@
   }
 
   function guardOnScroll() {
+    // 生效判定必须排在读布局之前：scroll 事件在每个站点、每次滚动都会分发到这里，
+    // 而 documentElement.scrollHeight 是一次强制布局计算。判定放在后面，等于让
+    // 所有网站为雪球模块的一次布局读取买单——无限流页面上会和站点自身渲染抢主线程
+    if (!config || document.hidden || !isModuleEnabledHere("xueqiuWide")) return;
     var y = window.pageYOffset || document.documentElement.scrollTop || 0;
     var h = document.documentElement.scrollHeight || 0;
     if (guardBusy) { guardLastY = y; guardLastH = h; return; }
     var prevY = guardLastY, prevH = guardLastH;
     guardLastY = y; guardLastH = h;
-    if (!config || document.hidden || !isModuleEnabledHere("xueqiuWide")) return;
     if (location.href !== guardLastHref) { guardLastHref = location.href; return; }
     var dropY = prevY - y;
     if (dropY < 1200 || y > 60) return;                     // 不是「一大截直接归零」
@@ -1950,29 +2222,15 @@
       xqDisplayDirty = true;
       scheduleXqWide();
     },
-    renderSettings: function (box) {
-      var mk = function (text, key, min, max, step) {
-        var label = document.createElement("label");
-        label.className = "wb-setting";
-        label.textContent = text;
-        var inp = document.createElement("input");
-        inp.type = "number";
-        inp.min = String(min);
-        inp.max = String(max);
-        inp.step = String(step);
-        inp.style.cssText = "width:90px;";
-        inp.setAttribute("data-mod-setting", "xueqiuWide");
-        inp.setAttribute("data-setting-key", key);
-        label.appendChild(inp);
-        box.appendChild(label);
-      };
-      mk("中间栏宽度 (px，0=拉满)：", "middleWidth", 0, 1600, 10);
-      // 拉宽后正文的版心宽度。容器是流式宽度时，不设上限会让文字顶到屏幕两侧
-      mk("正文最大宽度 (px，0=不限)：", "maxWidth", 0, 2400, 50);
-    }
+    settings: [
+      // 拉宽后正文的版心宽度：容器是流式宽度时不设上限会让文字顶到屏幕两侧。
+      // 两个下限（300 / 400）与 updateXqDynCss 里的判定共用同一组常量
+      { key: "middleWidth", label: "中间栏宽度 (px，0=拉满，≥300 生效)：", min: 0, max: 1600, step: 10 },
+      { key: "maxWidth", label: "正文最大宽度 (px，0=不限，≥400 生效)：", min: 0, max: 2400, step: 50 }
+    ]
   });
   /* ==========================================================
-   * 六、模块：雪球精简左侧导航（配置命名空间 modules.xueqiuNav）
+   * 十一、模块：雪球精简左侧导航（配置命名空间 modules.xueqiuNav）
    * 隐藏左侧导航里的「行情 / 基金 / 私募 / 我的资产 / 创作者中心」入口
    * ----------------------------------------------------------
    * 为什么不写成一条按类名的 CSS：这些入口属于登录版左侧导航，类名是 CSS
@@ -2001,32 +2259,17 @@
   var XQNAV_COL_MAX_W = 360;  // 导航列宽度上限
   var XQNAV_COL_MIN_W = 60;
   var XQNAV_COL_MIN_H = 120;  // 竖向列表才够高，太矮的多半是弹层里的零散链接
+  var XQNAV_UP = 6;           // 命中文本后向上收集祖先的层数上限
+  var XQNAV_TEXT_MAX = 32;    // 超过这个长度不可能是导航入口文字，直接跳过
+  var XQNAV_MAX_TEXT_NODES = 20000; // 单次扫描的文本节点上限，防异常长页面拖死
 
   var xqnavBox = null;      // 最近一次确认的导航列（站点重渲染会换节点，用 isConnected 判活）
-  var xqnavTimer = null;
-  var xqnavObserver = null;
+  var xqnavHooked = false;
   var xqnavScheduled = false;
+  var xqnavFindMiss = 0;    // 连续没找到导航列的次数（用于退避）
+  var xqnavNextFindAt = 0;  // 下一次允许整页查找的时间点
 
-  function isXueqiuHostForNav() {
-    var h = location.hostname || "";
-    return h === "xueqiu.com" ||
-      (h.length > 11 && h.slice(h.length - 11) === ".xueqiu.com");
-  }
-
-  // 文本归一：去掉空白与图标字体字形。雪球用私有区字形做图标，会混进 textContent，
-  // 不洗掉的话「\ue600 行情」永远匹配不上「行情」
-  function xqnavText(el) {
-    return String((el && el.textContent) || "")
-      .replace(/\s+/g, "")
-      .replace(/[^\u4e00-\u9fa5A-Za-z0-9]/g, "");
-  }
-
-  // 这段文字是否指的就是这个入口（容忍后面挂的未读数 / 金额）
-  function xqnavMatches(el, label) {
-    var t = xqnavText(el);
-    return t.indexOf(label) === 0 && t.length <= label.length + XQNAV_TAIL;
-  }
-
+  // 文本归一与「这段文字是不是这个入口」的判定在 core/util.js（可在 Node 里单测）
   // 只保留最内层：外层包装的文字和子孙相同，隐藏它等于隐藏整个导航列
   function xqnavInnermost(el) {
     var t = xqnavText(el);
@@ -2036,11 +2279,51 @@
     return true;
   }
 
+  // 一次性扫出「文本命中这些标签」的元素候选。
+  // 旧实现是对整页每个 a/button/span/div/… 逐个读 textContent——读的是整棵子树，
+  // 信息流页上等于几千次字符串拼接 × 3 个标签，每 3 秒一轮。改成走文本节点：
+  // 只读短文本节点（导航文字都很短），命中后才往上收有限几层，代价与「这段文字
+  // 出现几次」成正比，而不是与元素总数成正比。
+  function xqnavScanText(root, labels) {
+    var hits = {};
+    for (var i = 0; i < labels.length; i++) hits[labels[i]] = [];
+    var push = function (label, el) {
+      if (el && hits[label].indexOf(el) < 0) hits[label].push(el);
+    };
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    var node, seen = 0;
+    while ((node = walker.nextNode())) {
+      if (++seen > XQNAV_MAX_TEXT_NODES) break;
+      var t = xqnavText(node);
+      if (!t || t.length > XQNAV_TEXT_MAX) continue;
+      for (var k = 0; k < labels.length; k++) {
+        var label = labels[k];
+        // 整段文本就是标签，或只是标签的一段（文字被拆在多个子节点里）
+        if (t.indexOf(label) !== 0 && label.indexOf(t) !== 0) continue;
+        var el = node.parentElement, hops = 0;
+        // 往上收：图标、未读数、金额包在外层时祖先的整段文字仍匹配标签；
+        // 文字被拆成多个子节点时（「我的」「消息」两个 span），只有祖先把两段拼
+        // 起来才匹配，所以这里逐层判断而不是只看直接父级
+        while (el && hops <= XQNAV_UP) {
+          if (xqnavMatches(el, label, XQNAV_TAIL)) push(label, el);
+          el = el.parentElement;
+          hops++;
+        }
+      }
+    }
+    return hits;
+  }
+
   function xqnavLeaves(root, label) {
+    // 只保留最内层：外层包装的文字和子孙相同，隐藏它等于隐藏整个导航列
+    var all = xqnavScanText(root, [label])[label];
     var out = [];
-    var all = root.querySelectorAll("*");
     for (var i = 0; i < all.length; i++) {
-      if (xqnavMatches(all[i], label) && xqnavInnermost(all[i])) out.push(all[i]);
+      var hasInner = false;
+      for (var j = 0; j < all.length; j++) {
+        if (all[j] !== all[i] && all[i].contains(all[j])) { hasInner = true; break; }
+      }
+      if (!hasInner && xqnavInnermost(all[i])) out.push(all[i]);
     }
     return out;
   }
@@ -2056,22 +2339,19 @@
 
   // 找导航列：锚点标签的最近公共祖先 + 几何校验
   function xqnavFindBox() {
-    var cands = document.querySelectorAll("a,button,span,div,li,p,em,i");
+    var hits = xqnavScanText(document.body, XQNAV_ANCHOR);
     var leaves = [];
     for (var k = 0; k < XQNAV_ANCHOR.length; k++) {
       var label = XQNAV_ANCHOR[k];
-      var hits = [];
-      for (var i = 0; i < cands.length; i++) {
-        if (xqnavMatches(cands[i], label)) hits.push(cands[i]);
-      }
+      var list = hits[label];
       // 同一段文字会命中外层包装，取最内层那个（不包含其他同标签命中项）
       var pick = null;
-      for (var a = 0; a < hits.length; a++) {
+      for (var a = 0; a < list.length; a++) {
         var hasInner = false;
-        for (var b = 0; b < hits.length; b++) {
-          if (hits[b] !== hits[a] && hits[a].contains(hits[b])) { hasInner = true; break; }
+        for (var b = 0; b < list.length; b++) {
+          if (list[b] !== list[a] && list[a].contains(list[b])) { hasInner = true; break; }
         }
-        if (!hasInner && xqnavInnermost(hits[a])) { pick = hits[a]; break; }
+        if (!hasInner && xqnavInnermost(list[a])) { pick = list[a]; break; }
       }
       if (pick) leaves.push(pick);
     }
@@ -2100,7 +2380,7 @@
   // 从命中的文字往上找行：文字仍等于该标签、且高度仍在单行范围内的最外层祖先
   function xqnavRow(leaf, box, label) {
     var row = leaf, n = leaf.parentElement;
-    while (n && n !== box && xqnavMatches(n, label)) {
+    while (n && n !== box && xqnavMatches(n, label, XQNAV_TAIL)) {
       if (n.getBoundingClientRect().height > XQNAV_ROW_H) break;
       row = n;
       n = n.parentElement;
@@ -2108,15 +2388,30 @@
     return row;
   }
 
-  function xqnavApply() {
-    if (!isXueqiuHostForNav() || !document.body || document.hidden) return;
+  // urgent：本轮由 DOM 变化 / 配置变化触发（有真实信号），可以越过退避窗口；
+  // 周期任务没有信号，连续找不到时按 3→6→12→15s 退避，避免在未登录的页面上
+  // 每 3 秒整页扫一次
+  function xqnavApply(urgent) {
+    if (!hostIs("xueqiu.com") || !document.body || document.hidden) return;
     if (!isModuleEnabledHere("xueqiuNav")) {
       xqnavRestore();
       return;
     }
     xqnavEnsureCss();
-    if (!xqnavBox || !xqnavBox.isConnected) xqnavBox = xqnavFindBox();
-    if (!xqnavBox) return;
+    if (!xqnavBox || !xqnavBox.isConnected) {
+      var now = Date.now();
+      if (now < xqnavNextFindAt) return; // 退避窗口内不整页扫
+      xqnavBox = xqnavFindBox();
+      if (!xqnavBox) {
+        xqnavFindMiss = Math.min(xqnavFindMiss + 1, 4);
+        xqnavNextFindAt = now + (urgent
+          ? 1000                                                // 有信号：最多 1s 后再试
+          : Math.min(15000, 3000 * Math.pow(2, xqnavFindMiss - 1)));
+        return;
+      }
+      xqnavFindMiss = 0;
+      xqnavNextFindAt = 0;
+    }
     for (var i = 0; i < XQNAV_HIDE.length; i++) {
       var label = XQNAV_HIDE[i];
       var leaves = xqnavLeaves(xqnavBox, label);
@@ -2136,6 +2431,8 @@
     var style = document.getElementById(XQNAV_STYLE_ID);
     if (style && style.parentNode) style.parentNode.removeChild(style);
     xqnavBox = null;
+    xqnavFindMiss = 0;
+    xqnavNextFindAt = 0; // 重新启用时立刻可以查
   }
 
   function xqnavSchedule() {
@@ -2144,34 +2441,28 @@
     setTimeout(function () {
       xqnavScheduled = false;
       if (typeof requestAnimationFrame === "function") {
-        requestAnimationFrame(function () { try { xqnavApply(); } catch (e) { /* ignore */ } });
+        requestAnimationFrame(function () { try { xqnavApply(true); } catch (e) { /* ignore */ } });
       } else {
-        try { xqnavApply(); } catch (e) { /* ignore */ }
+        try { xqnavApply(true); } catch (e) { /* ignore */ }
       }
     }, 400);
   }
 
   function startXqNav() {
-    if (!isXueqiuHostForNav()) return;
-    if (xqnavTimer) return;
-    // 换页后导航常在路由切换的几百毫秒后才渲染出来，定时器兜住这种「没有
+    if (!hostIs("xueqiu.com")) return;
+    if (xqnavHooked) return;
+    xqnavHooked = true;
+    // 换页后导航常在路由切换的几百毫秒后才渲染出来，周期任务兜住这种「没有
     // 明显 DOM 变动信号」的补渲染
-    xqnavTimer = setInterval(function () {
+    everyTask(function () {
       if (!document.getElementById(HOST_ID)) return;
       if (!isModuleEnabledHere("xueqiuNav")) return;
       try { xqnavApply(); } catch (e) { /* ignore */ }
     }, 3000);
-    if (typeof MutationObserver === "function") {
-      xqnavObserver = new MutationObserver(function () {
-        if (!isModuleEnabledHere("xueqiuNav")) return;
-        xqnavSchedule();
-      });
-      var attach = function () {
-        if (document.body) xqnavObserver.observe(document.body, { childList: true, subtree: true });
-      };
-      if (document.body) attach();
-      else document.addEventListener("DOMContentLoaded", attach);
-    }
+    onBodyMutation(function () {
+      if (!isModuleEnabledHere("xueqiuNav")) return;
+      xqnavSchedule();
+    });
   }
 
   defineModule({
@@ -2181,12 +2472,16 @@
     hosts: ["xueqiu.com"],
     defaults: {},
     mount: function () {
-      startXqNav(); xqnavApply();
+      startXqNav(); xqnavApply(true);
     },
-    refresh: function () { xqnavApply(); }
+    refresh: function () {
+      xqnavFindMiss = 0;
+      xqnavNextFindAt = 0;
+      xqnavApply(true);
+    }
   });
   /* ==========================================================
-   * 七、模块：X（推特）隐藏右侧栏（配置命名空间 modules.xSidebarHide）
+   * 十二、模块：X（推特）隐藏右侧栏（配置命名空间 modules.xSidebarHide）
    * ----------------------------------------------------------
    * X 桌面版是三栏布局：左侧导航 header[role=banner]、中间主栏
    * [data-testid="primaryColumn"]、右侧栏 [data-testid="sidebarColumn"]
@@ -2202,9 +2497,7 @@
 
   // x.com 与旧域名 twitter.com（含子域）
   function isXHost() {
-    var h = location.hostname || "";
-    return h === "x.com" || h.slice(-6) === ".x.com" ||
-           h === "twitter.com" || h.slice(-12) === ".twitter.com";
+    return hostIs("x.com") || hostIs("twitter.com");
   }
 
   function applyXSidebarHide() {
@@ -2241,33 +2534,43 @@
     icon: "🐦",
     hosts: ["x.com", "twitter.com"],
     defaults: { mainWidth: 0 }, // 主栏宽度 px；0 = 保持 X 默认
+    settings: [
+      { key: "mainWidth", label: "主栏宽度 (px，0=X 默认)：", min: 0, max: 1600, step: 10 }
+    ],
     mount: function () { applyXSidebarHide(); },
-    refresh: function () { applyXSidebarHide(); },
-    renderSettings: function (box) {
-      var label = document.createElement("label");
-      label.className = "wb-setting";
-      label.textContent = "主栏宽度 (px，0=X 默认)：";
-      var inp = document.createElement("input");
-      inp.type = "number";
-      inp.min = "0";
-      inp.max = "1600";
-      inp.step = "10";
-      inp.style.cssText = "width:90px;";
-      inp.setAttribute("data-mod-setting", "xSidebarHide");
-      inp.setAttribute("data-setting-key", "mainWidth");
-      label.appendChild(inp);
-      box.appendChild(label);
-    }
+    refresh: function () { applyXSidebarHide(); }
   });
 
   /* ==========================================================
-   * 八、设置面板（按已注册模块自动生成区块）
+   * 十三、设置面板（按已注册模块自动生成区块）
    * ========================================================== */
   function panelActionButton(act, text) {
     var b = el("button", "wb-btn");
     b.setAttribute("data-act", act);
     b.textContent = text;
     return b;
+  }
+
+  // spec = { key, label, min, max, step }，label 自带单位与括号说明
+  function settingControl(id, spec) {
+    var label = el("label", "wb-setting");
+    label.textContent = spec.label;
+    var inp = document.createElement("input");
+    inp.type = "number";
+    if (spec.min !== undefined) inp.min = String(spec.min);
+    if (spec.max !== undefined) inp.max = String(spec.max);
+    if (spec.step !== undefined) inp.step = String(spec.step);
+    inp.style.cssText = "width:90px;";
+    inp.setAttribute("data-mod-setting", id);
+    inp.setAttribute("data-setting-key", spec.key);
+    label.appendChild(inp);
+    return label;
+  }
+
+  function settingSpec(def, key) {
+    var list = def.settings || [];
+    for (var i = 0; i < list.length; i++) if (list[i].key === key) return list[i];
+    return null;
   }
 
   function buildPanel(root) {
@@ -2339,10 +2642,30 @@
         sec.appendChild(row);
       }
 
+      // 声明式数字设置：模块给出 spec，面板统一渲染（校验与夹取在保存时做）
+      var box = null;
+      if (def.settings && def.settings.length) {
+        box = el("div", "wb-btnrow");
+        for (var si = 0; si < def.settings.length; si++) {
+          box.appendChild(settingControl(def.id, def.settings[si]));
+        }
+      }
+      // 自定义控件的逃生口：非数字类设置（下拉、多选等）仍可用 renderSettings
       if (def.renderSettings) {
-        var box = el("div", "wb-btnrow");
+        if (!box) box = el("div", "wb-btnrow");
         try { def.renderSettings(box); } catch (e) { /* ignore */ }
-        if (box.childNodes.length) sec.appendChild(box);
+      }
+      if (box && box.childNodes.length) sec.appendChild(box);
+
+      // 模块动作（如「重置悬浮球位置」）：由模块声明，面板只负责渲染与转发，
+      // 面板本身不认识任何具体模块，新增模块无需改动这里
+      if (def.actions && def.actions.length) {
+        var actRow = el("div", "wb-btnrow");
+        for (var ai = 0; ai < def.actions.length; ai++) {
+          actRow.appendChild(panelActionButton(
+            "mod:" + def.id + ":" + def.actions[ai].id, def.actions[ai].label));
+        }
+        sec.appendChild(actRow);
       }
       body.appendChild(sec);
     });
@@ -2387,13 +2710,22 @@
       else if (act === "close") closePanel();
       else if (act.indexOf("add:") === 0) addHostToTextarea(moduleTa(act.slice(4)));
       else if (act.indexOf("remove:") === 0) removeHostFromTextarea(moduleTa(act.slice(4)));
-      else if (act === "reset-ball") {
-        config.modules.backToTop.btnPos = null;
-        saveConfig(); applyBallPos(); updateBallState();
-        setDirtyHint(false);
-        toast("已重置悬浮球位置");
-      }
+      else if (act.indexOf("mod:") === 0) runModuleAction(act.slice(4));
     });
+  }
+
+  // 「mod:<模块 id>:<动作 id>」→ 交给模块自己执行
+  function runModuleAction(spec) {
+    var sep = spec.indexOf(":");
+    if (sep < 0) return;
+    var id = spec.slice(0, sep), actionId = spec.slice(sep + 1);
+    var def = moduleDef(id);
+    if (!def || !def.actions) return;
+    for (var i = 0; i < def.actions.length; i++) {
+      if (def.actions[i].id !== actionId) continue;
+      try { def.actions[i].run(); } catch (e) { toast("操作失败，请刷新页面后重试"); }
+      return;
+    }
   }
 
   function moduleTa(id) {
@@ -2418,15 +2750,6 @@
       return !hostMatchesPattern(host, p);
     }).join("\n");
     toast("已移除，点击「保存」生效");
-  }
-
-  function parseLines(text) {
-    var seen = {}, out = [];
-    String(text || "").split(/\n+/).forEach(function (line) {
-      var t = line.trim().toLowerCase();
-      if (t && !seen[t]) { seen[t] = true; out.push(t); }
-    });
-    return out;
   }
 
   // 底部状态提示：任何控件改动即标记「未保存」，保存 / 重开后复位
@@ -2476,6 +2799,7 @@
 
   function saveFromPanel() {
     if (!config) return;
+    var fixed = 0; // 被修正的项数（越界夹取 / 非法输入回退）
     MODULE_DEFS.forEach(function (def) {
       var m = config.modules[def.id] || (config.modules[def.id] = {});
       var cb = panel.querySelector('input[data-mod-enable="' + def.id + '"]');
@@ -2490,8 +2814,21 @@
         var inp = panel.querySelector(
           '[data-mod-setting="' + def.id + '"][data-setting-key="' + k + '"]');
         if (!inp) continue;
+        var spec = settingSpec(def, k);
         var v = parseFloat(inp.value);
-        m[k] = isNaN(v) ? d[k] : v;
+        if (isNaN(v)) {
+          // 非法输入不静默改成默认值：保留当前生效值，并把控件回填成真实值
+          m[k] = (m[k] !== undefined) ? m[k] : d[k];
+          inp.value = m[k];
+          fixed++;
+          continue;
+        }
+        if (spec) {
+          if (typeof spec.min === "number" && v < spec.min) { v = spec.min; fixed++; }
+          if (typeof spec.max === "number" && v > spec.max) { v = spec.max; fixed++; }
+        }
+        m[k] = v;
+        inp.value = v; // 夹取后回填，界面不再显示一个「其实没生效」的越界值
       }
     });
     saveConfig();
@@ -2500,11 +2837,11 @@
       try { if (def.refresh) def.refresh(); } catch (e) { /* ignore */ }
     });
     refreshSiteStatus();
-    toast("设置已保存");
+    toast(fixed ? "已按允许范围修正 " + fixed + " 项设置" : "设置已保存");
   }
 
   /* ==========================================================
-   * 九、初始化
+   * 十四、初始化
    * ========================================================== */
   function init() {
     try {
@@ -2555,11 +2892,19 @@
    *   refresh: function () { /* 配置变化/重建后刷新状态 *\/ },
    *   onScroll: function () {},      // 可选：页面滚动钩子
    *   onResize: function () {},      // 可选：窗口缩放钩子
-   *   renderSettings: function (box) { /* 面板里追加模块专属设置控件 *\/ }
+   *   settings: [                    // 可选：数字设置项，面板统一渲染 + 校验
+   *     { key: "yourSetting", label: "数值项：", min: 0, max: 100, step: 1 }
+   *   ],
+   *   actions: [                     // 可选：面板底部按钮，点一下执行模块自己的逻辑
+   *     { id: "reset", label: "重置位置", run: function () {} }
+   *   ],
+   *   renderSettings: function (box) { /* 面板里追加自定义控件 *\/ }
    * });
    *
    * 模块内判定是否生效：isModuleEnabledHere("yourFeature")
-   *   = 模块开关开启 && （未声明 hosts 或命中 hosts）&& 不在全局黑名单 && 不在本模块黑名单
-   * 面板的「启用开关 + 模块黑名单（仅全站模块）」区块会自动生成，无需修改面板代码。
+   *   = 模块开关开启 && 非本机地址 && （未声明 hosts 或命中 hosts）&& 不在本模块黑名单
+   * 面板的「启用开关 + 模块黑名单（仅全站模块） + 设置项 + 模块动作按钮」区块会
+   * 自动生成，无需修改面板代码。周期任务用 everyTask(fn, ms) 注册（共享一个
+   * 定时器），需要感知 DOM 变化用 onBodyMutation(fn)（共享一个观察器）。
    * ========================================================== */
 })();

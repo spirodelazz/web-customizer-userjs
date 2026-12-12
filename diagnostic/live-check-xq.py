@@ -14,12 +14,7 @@ from playwright.sync_api import sync_playwright
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 US = (ROOT / "web-customizer.user.js").read_text(encoding="utf-8")
 
-STUB = (
-    "window.__store={};"
-    "window.GM_getValue=(k,d)=>Object.prototype.hasOwnProperty.call(__store,k)?__store[k]:d;"
-    "window.GM_setValue=(k,v)=>{__store[k]=v;};"
-    "window.GM_registerMenuCommand=()=>{};"
-)
+from _harness import GM_STUBS as STUB, launch  # noqa: E402  （统一打桩）
 
 DEFAULT_URLS = [
     "https://xueqiu.com/5124430882/414827075",  # 帖子详情页
@@ -45,7 +40,7 @@ JS = """() => {
 def main(urls):
     fails = 0
     with sync_playwright() as p:
-        browser = p.chromium.launch()
+        browser = launch(p)
         for url in urls:
             ctx = browser.new_context(
                 viewport={"width": 1400, "height": 900}, locale="zh-CN",

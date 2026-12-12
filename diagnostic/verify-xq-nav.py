@@ -15,12 +15,7 @@ US = open(
     encoding="utf-8",
 ).read()
 
-STUB = """
-window.__store = {};
-window.GM_getValue = function (k, d) { return Object.prototype.hasOwnProperty.call(__store, k) ? __store[k] : d; };
-window.GM_setValue = function (k, v) { __store[k] = v; };
-window.GM_registerMenuCommand = function () {};
-"""
+from _harness import GM_STUBS as STUB, launch
 
 # 登录态个人页：左侧 180px 导航 + 右侧主内容列（主内容列顶部有与导航同名的「自选/基金/私募」标签）
 NAV = """<!doctype html><html><head><meta charset="utf-8"><style>
@@ -111,7 +106,7 @@ def vis(pg, label, root="#navcol"):
 
 
 with sync_playwright() as p:
-    browser = p.chromium.launch()
+    browser = launch(p)
     errors = []
 
     def new_page(html, url, width=1400):

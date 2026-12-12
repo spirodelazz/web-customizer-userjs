@@ -20,17 +20,7 @@ US_PATH = ROOT / "web-customizer.user.js"
 URL = sys.argv[1] if len(sys.argv) > 1 else \
     "https://www.bilibili.com/list/3493093607213343?sort_field=pubtime&bvid=BV1H8sd64E7b"
 
-STUBS = """
-window.__store = {};
-window.GM_getValue = (k, d) => Object.prototype.hasOwnProperty.call(window.__store, k)
-  ? window.__store[k] : d;
-window.GM_setValue = (k, v) => { window.__store[k] = v; };
-window.GM_registerMenuCommand = () => {};
-window.GM_addStyle = (css) => { const s = document.createElement('style');
-  s.textContent = css; document.head.appendChild(s); return s; };
-window.GM_info = { script: { version: 'test' } };
-window.unsafeWindow = window;
-"""
+from _harness import GM_STUBS as STUBS
 
 
 def main() -> None:

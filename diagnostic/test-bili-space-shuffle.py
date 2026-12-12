@@ -16,8 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 US_PATH = ROOT / "web-customizer.user.js"
 SPACE = sys.argv[1] if len(sys.argv) > 1 else "https://space.bilibili.com/3493093607213343/upload/video"
 
-STUBS = open(ROOT / "diagnostic" / "test-bili-list-shuffle.py", encoding="utf-8").read() \
-    .split('STUBS = """')[1].split('"""')[0]
+from _harness import GM_STUBS as STUBS  # noqa: E402  （统一打桩，不再解析别的脚本的源码）
 
 
 def main() -> None:
