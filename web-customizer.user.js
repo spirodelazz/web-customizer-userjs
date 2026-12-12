@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页定制助手
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs
-// @version      2.11.1
+// @version      2.11.2
 // @description  网页定制化脚本工具箱（模块化架构）：每个功能模块拥有独立开关、独立作用域与专属设置，互不干扰；站点专属模块自动限定作用域名。内置「回到顶部」悬浮球、「防页面自动跳顶」滚动位置守护、B站合集/列表随机播放（当前集置顶 + 顺序跨刷新续播 + 定期整页换血防内存累积；视频列表页与投稿页「播放全部」旁注入随机按钮，打乱全量列表后按随机顺序连播）、雪球隐藏右侧栏并拉宽正文（运行时布局识别，改版不失效）、雪球精简左侧导航（去掉行情/基金/私募/我的资产/创作者中心入口）、X（推特）隐藏右侧栏（过滤搜索/订阅 Premium/新鲜事/推荐关注）。按文末扩展点可无侵入添加新模块。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
@@ -789,6 +789,9 @@
     btn.style.cssText =
       "display:inline-flex;align-items:center;cursor:pointer;color:#61666d;font-size:12px;" +
       "padding:0 6px;height:24px;line-height:24px;user-select:none;-webkit-user-select:none;" +
+      // nowrap + 不可收缩：B站合集头部 .left 是可收缩 flex 项，标题一长会把按钮
+      // 压成竖排换行；这两条保证按钮永远完整显示，挤压由标题的省略号承担
+      "white-space:nowrap;flex-shrink:0;" +
       "border-radius:" + (opts.radius || 0) + "px;margin-left:" + (opts.marginLeft || 0) + "px;";
     btn.addEventListener("mouseenter", function () {
       if (!(opts.isActive && opts.isActive())) btn.style.color = "#00a1d6";
@@ -1146,19 +1149,26 @@
       if (staleBar && staleBar.parentNode) staleBar.parentNode.removeChild(staleBar);
       return;
     }
-    if (pod.querySelector(".wb-shuffle-btn")) return; // 已注入
+    // 注入位置优先级：header-top 右侧控件区（展开/收起按钮左边，不与标题抢宽度，
+    // 标题再长也只是自身省略）→ 左侧标题区 → 整个 pod 顶部兜底
+    var top = pod.querySelector(".video-pod__header .header-top");
+    var right = top ? top.querySelector(".right") : null;
+    var left = top ? top.querySelector(".left") : null;
+    var header = right || left || pod.querySelector(".video-pod__header") || pod;
+
+    var existing = pod.querySelector(".wb-shuffle-btn");
+    if (existing && existing.parentNode === header) return; // 已注入在目标位置
+    if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
     if (old && old.parentNode) old.parentNode.removeChild(old); // 清理游离的旧按钮
     if (staleBar && staleBar.parentNode) staleBar.parentNode.removeChild(staleBar);
 
-    var header = pod.querySelector(".video-pod__header .header-top .left") ||
-                 pod.querySelector(".video-pod__header") || pod;
     var btn = createShuffleButton({
       id: "wb-shuffle-btn",
       className: "view-mode wb-shuffle-btn",
       title: "随机打乱合集播放顺序（当前视频置顶，播完后按新顺序连播）",
       iconSize: 16,
       textClass: "wb-shuffle-text",
-      marginLeft: 10,
+      marginLeft: right ? 4 : 10,
       onClick: biliShuffleAct
     });
     if (header === pod) {
@@ -1167,6 +1177,10 @@
       wrap.style.cssText = "padding:4px 8px;";
       wrap.appendChild(btn);
       pod.insertBefore(wrap, pod.firstChild);
+    } else if (header === right) {
+      var expand = header.querySelector(".pod-expand-btn");
+      if (expand && expand.parentNode === header) header.insertBefore(btn, expand);
+      else header.appendChild(btn);
     } else {
       header.appendChild(btn);
     }

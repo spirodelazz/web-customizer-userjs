@@ -38,6 +38,9 @@
     btn.style.cssText =
       "display:inline-flex;align-items:center;cursor:pointer;color:#61666d;font-size:12px;" +
       "padding:0 6px;height:24px;line-height:24px;user-select:none;-webkit-user-select:none;" +
+      // nowrap + 不可收缩：B站合集头部 .left 是可收缩 flex 项，标题一长会把按钮
+      // 压成竖排换行；这两条保证按钮永远完整显示，挤压由标题的省略号承担
+      "white-space:nowrap;flex-shrink:0;" +
       "border-radius:" + (opts.radius || 0) + "px;margin-left:" + (opts.marginLeft || 0) + "px;";
     btn.addEventListener("mouseenter", function () {
       if (!(opts.isActive && opts.isActive())) btn.style.color = "#00a1d6";

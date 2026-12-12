@@ -246,19 +246,26 @@
       if (staleBar && staleBar.parentNode) staleBar.parentNode.removeChild(staleBar);
       return;
     }
-    if (pod.querySelector(".wb-shuffle-btn")) return; // 已注入
+    // 注入位置优先级：header-top 右侧控件区（展开/收起按钮左边，不与标题抢宽度，
+    // 标题再长也只是自身省略）→ 左侧标题区 → 整个 pod 顶部兜底
+    var top = pod.querySelector(".video-pod__header .header-top");
+    var right = top ? top.querySelector(".right") : null;
+    var left = top ? top.querySelector(".left") : null;
+    var header = right || left || pod.querySelector(".video-pod__header") || pod;
+
+    var existing = pod.querySelector(".wb-shuffle-btn");
+    if (existing && existing.parentNode === header) return; // 已注入在目标位置
+    if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
     if (old && old.parentNode) old.parentNode.removeChild(old); // 清理游离的旧按钮
     if (staleBar && staleBar.parentNode) staleBar.parentNode.removeChild(staleBar);
 
-    var header = pod.querySelector(".video-pod__header .header-top .left") ||
-                 pod.querySelector(".video-pod__header") || pod;
     var btn = createShuffleButton({
       id: "wb-shuffle-btn",
       className: "view-mode wb-shuffle-btn",
       title: "随机打乱合集播放顺序（当前视频置顶，播完后按新顺序连播）",
       iconSize: 16,
       textClass: "wb-shuffle-text",
-      marginLeft: 10,
+      marginLeft: right ? 4 : 10,
       onClick: biliShuffleAct
     });
     if (header === pod) {
@@ -267,6 +274,10 @@
       wrap.style.cssText = "padding:4px 8px;";
       wrap.appendChild(btn);
       pod.insertBefore(wrap, pod.firstChild);
+    } else if (header === right) {
+      var expand = header.querySelector(".pod-expand-btn");
+      if (expand && expand.parentNode === header) header.insertBefore(btn, expand);
+      else header.appendChild(btn);
     } else {
       header.appendChild(btn);
     }
