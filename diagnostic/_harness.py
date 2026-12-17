@@ -37,12 +37,17 @@ GM_STUBS = r"""
 
 # 首次安装时的配置（各脚本可按需改字段后预置）
 DEFAULT_CONFIG = {
+    "schema": 2,
+    "debug": False,
+    "theme": "auto",
     "modules": {
         "backToTop": {"enabled": True, "blacklist": [], "showThreshold": 200, "btnPos": None},
         "biliRandom": {"enabled": True},
-        "xueqiuWide": {"enabled": True, "middleWidth": 0, "maxWidth": 1000},
+        "xueqiuWide": {"enabled": True, "middleWidth": 0, "maxWidth": 1000,
+                       "jumpGuard": True, "minJump": 1200, "quietMs": 800},
         "xueqiuNav": {"enabled": True},
         "xSidebarHide": {"enabled": True, "mainWidth": 0},
+        "zhihuWide": {"enabled": True, "contentWidth": 900, "hideSideNav": True, "cardStyle": True}
     }
 }
 

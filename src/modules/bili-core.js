@@ -1,11 +1,11 @@
   /* ==========================================================
-   * 六、B站随机播放：共享底座（配置命名空间 modules.biliRandom）
+   * 八、B站随机播放：共享底座（配置命名空间 modules.biliRandom）
    * ----------------------------------------------------------
    * 合集/分P 页、/list/ 列表页、投稿页三个场景共用：
    *   - 随机播放按钮的创建（createShuffleButton）
    *   - 播放器 next/prev 的接管（patchPlayerNav）
    *   - video ended 的接管（hookVideoEnded）
-   *   - 页面注册与调度（registerBiliPage + hookBiliRoute）
+   *   - 页面注册与调度（registerBiliPage + activateBiliRoute）
    * 各场景文件只提供「匹配条件 + 路由刷新 + 秒级 tick」三个入口。
    * ========================================================== */
   var ICON_SHUFFLE = '<path fill="currentColor" d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/>';
@@ -82,6 +82,30 @@
     p.next = p[kNext];
     p.prev = p[kPrev];
     p[kHooked] = true;
+    wbDebug("biliRandom", "接管 player.next / prev", { tag: tag });
+  }
+
+  // 停用时撤回 player.next/prev 接管：只恢复仍是本模块挂上的方法，
+  // 不覆盖页面后来自己替换过的实现
+  function unpatchPlayerNav(tag) {
+    var p = null;
+    try { p = unsafeWindow.player; } catch (e) { return; }
+    if (!p) return;
+    var kHooked = "__wb" + tag + "Hooked",
+        kNext = "__wb" + tag + "Next",
+        kPrev = "__wb" + tag + "Prev",
+        kOrigNext = "__wb" + tag + "OrigNext",
+        kOrigPrev = "__wb" + tag + "OrigPrev";
+    if (!p[kHooked]) return;
+    if (p.next === p[kNext] && typeof p[kOrigNext] === "function") p.next = p[kOrigNext];
+    if (p.prev === p[kPrev] && typeof p[kOrigPrev] === "function") p.prev = p[kOrigPrev];
+    p[kHooked] = false;
+    wbDebug("biliRandom", "恢复 player.next / prev", { tag: tag });
+  }
+
+  function unpatchAllPlayerNav() {
+    unpatchPlayerNav("Pod");
+    unpatchPlayerNav("List");
   }
 
   // 自动连播兜底：给当前 video 挂 ended 监听。flag 用 dataset 打标（video 元素
@@ -113,31 +137,64 @@
 
   function onRouteRefresh() { biliDispatch("route"); }
 
-  // B站是 SPA：路由变化时刷新 UI（仅 B 站页面挂钩），定时器兜底重挂
-  function hookBiliRoute() {
-    if (hookBiliRoute.done) return; // mount 可能被 ensureUI 再次触发，防重复挂钩
-    hookBiliRoute.done = true;
-    if (!isBiliHost()) return;
-    if (location.hostname === "www.bilibili.com") try {
-      ["pushState", "replaceState"].forEach(function (name) {
-        var orig = history[name];
-        if (typeof orig !== "function") return;
-        history[name] = function () {
-          var ret = orig.apply(this, arguments);
-          try { onRouteRefresh(); } catch (e) { /* ignore */ }
-          return ret;
-        };
-      });
-      window.addEventListener("popstate", onRouteRefresh);
-    } catch (e) { /* 页面限制改写 history 时忽略 */ }
+  // 移除本模块注入的所有随机播放按钮（停用时立即撤回，不等页面重渲染）
+  function removeBiliButtons() {
+    var ids = ["wb-shuffle-btn", "wb-list-shuffle-btn", "wb-playlist-controls"];
+    for (var i = 0; i < ids.length; i++) {
+      var el = document.getElementById(ids[i]);
+      if (el && el.parentNode) el.parentNode.removeChild(el);
+    }
+    var extra = document.querySelectorAll(".wb-shuffle-btn");
+    for (var j = 0; j < extra.length; j++) {
+      if (extra[j].parentNode) extra[j].parentNode.removeChild(extra[j]);
+    }
+  }
+
+  // 激活：挂路由监听 + 周期任务并立即渲染；返回清理函数，停用时恢复 history
+  // 原方法、撤掉 popstate 监听与定时任务、移除注入按钮
+  function activateBiliRoute() {
+    if (!isBiliHost()) return null;
+    var cleanups = [];
+    if (location.hostname === "www.bilibili.com") {
+      try {
+        ["pushState", "replaceState"].forEach(function (name) {
+          var orig = history[name];
+          if (typeof orig !== "function") return;
+          var patched = function () {
+            var ret = orig.apply(this, arguments);
+            try { onRouteRefresh(); } catch (e) { /* ignore */ }
+            return ret;
+          };
+          history[name] = patched;
+          cleanups.push(function () {
+            // 只恢复仍是我们挂上的版本；页面自己改写过的则不动
+            if (history[name] === patched) history[name] = orig;
+          });
+        });
+      } catch (e) { /* 页面限制改写 history 时忽略 */ }
+      var onPop = function () { try { onRouteRefresh(); } catch (e) { /* ignore */ } };
+      window.addEventListener("popstate", onPop);
+      cleanups.push(function () { window.removeEventListener("popstate", onPop); });
+    }
 
     // 每秒只做廉价检查（按钮重挂/播放器钩子/ended 钩子），走共享调度器；
     // 各场景的昂贵扫描在各自的 onTick 里自行降频，且后台标签完全跳过
-    everyTask(function () {
+    cleanups.push(everyTask(function () {
       if (!document.getElementById(HOST_ID)) return;
       biliDispatch("tick");
-    }, 1000);
+    }, 1000));
     onRouteRefresh();
+    wbDebug("biliRandom", "激活 B 站路由监听与秒级检查", { host: location.hostname });
+
+    return function () {
+      for (var i = cleanups.length - 1; i >= 0; i--) {
+        try { cleanups[i](); } catch (e) { /* ignore */ }
+      }
+      try {
+        unpatchAllPlayerNav();
+        removeBiliButtons();
+      } catch (e) { /* ignore */ }
+    };
   }
 
   defineModule({
@@ -146,7 +203,7 @@
     icon: "🎲",
     hosts: ["www.bilibili.com", "space.bilibili.com"],
     defaults: {},
-    mount: function () { hookBiliRoute(); },
+    activate: activateBiliRoute,
     refresh: function () { onRouteRefresh(); }
   });
 

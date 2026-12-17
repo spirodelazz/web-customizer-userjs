@@ -1,35 +1,89 @@
 #!/usr/bin/env node
-// 按固定顺序拼接 src/ 源文件，生成 web-customizer.user.js。
+// 按固定顺序拼接 src/ 源文件，生成聚合版与各平台专版 userscript：
+//   web-customizer.user.js            聚合版：全部模块
+//   web-customizer-zhihu.user.js      知乎专版：zhihuWide
+//   web-customizer-xueqiu.user.js     雪球专版：xueqiuWide + xueqiuNav
+//   web-customizer-bilibili.user.js   B站专版：biliRandom
+//   web-customizer-x.user.js          X 专版：xSidebarHide
 // 所有源文件共享同一个 IIFE 作用域（无模块系统），构建只做文本拼接：
-// 改了 src/ 之后运行 `node build.js` 重新生成产物，产物需一并提交。
-// 拼接前后做一遍断言（元数据位置、分片自洽、模块 id 唯一、hosts 形态、语法），
-// 把「以前只靠人工纪律」的几个约束变成构建失败。
+// 改了 src/ 之后运行 `node build.js` 重新生成全部产物，产物需一并提交。
+// 拼接前后做一遍断言（元数据位置、分片自洽、顶层声明不重名、样式表 id 不重复、
+// 模块 id 唯一且与目标清单一致、hosts 形态、模块声明自检、版本与 README/CHANGELOG
+// 一致、诊断底座默认配置与模块 defaults 一致、语法），把「以前只靠人工纪律」的
+// 约束变成构建失败。
 "use strict";
 
 var fs = require("fs");
 var path = require("path");
+var vm = require("vm");
 
 var ROOT = __dirname;
-var OUT = path.join(ROOT, "web-customizer.user.js");
 
-// 顺序即作用域声明顺序；框架/基建在前，模块居中，面板与初始化收尾
-var PARTS = [
-  "src/header.user.js",
+// 所有变体共用的框架分片（顺序即作用域声明顺序）
+var CORE_PARTS = [
   "src/core/util.js",
   "src/core/registry.js",
   "src/core/scheduler.js",
-  "src/core/ui.js",
-  "src/modules/back-to-top.js",
-  "src/modules/bili-core.js",
-  "src/modules/bili-pod.js",
-  "src/modules/bili-list.js",
-  "src/modules/bili-space.js",
-  "src/modules/xueqiu-wide.js",
-  "src/modules/xueqiu-nav.js",
-  "src/modules/x-sidebar.js",
-  "src/core/panel.js",
-  "src/core/init.js",
-  "src/footer.user.js"
+  "src/core/layout-geometry.js",
+  "src/core/styles.js",
+  "src/core/ui.js"
+];
+var TAIL_PARTS = ["src/core/panel.js", "src/core/init.js", "src/footer.user.js"];
+
+// 构建目标清单：每个目标声明产物、头部元数据分片、专属模块分片与应注册的模块 id。
+// 平台专版只包含对应平台模块（不含全站回到顶部），@match 由头部文件限定平台域名。
+var TARGETS = [
+  {
+    id: "all",
+    out: "web-customizer.user.js",
+    header: "src/header.user.js",
+    parts: [
+      "src/modules/back-to-top.js",
+      "src/modules/bili-core.js",
+      "src/modules/bili-pod.js",
+      "src/modules/bili-list.js",
+      "src/modules/bili-space.js",
+      "src/modules/xueqiu-wide.js",
+      "src/modules/xueqiu-nav.js",
+      "src/modules/x-sidebar.js",
+      "src/modules/zhihu-wide.js"
+    ],
+    modules: ["backToTop", "biliRandom", "xueqiuWide", "xueqiuNav", "xSidebarHide", "zhihuWide"]
+  },
+  {
+    id: "zhihu",
+    out: "web-customizer-zhihu.user.js",
+    header: "src/header-zhihu.user.js",
+    parts: ["src/modules/zhihu-wide.js"],
+    modules: ["zhihuWide"]
+  },
+  {
+    id: "xueqiu",
+    out: "web-customizer-xueqiu.user.js",
+    header: "src/header-xueqiu.user.js",
+    // 雪球导航复用雪球优化里声明的忽略区域常量，必须排在后面
+    parts: ["src/modules/xueqiu-wide.js", "src/modules/xueqiu-nav.js"],
+    modules: ["xueqiuWide", "xueqiuNav"]
+  },
+  {
+    id: "bilibili",
+    out: "web-customizer-bilibili.user.js",
+    header: "src/header-bilibili.user.js",
+    parts: [
+      "src/modules/bili-core.js",
+      "src/modules/bili-pod.js",
+      "src/modules/bili-list.js",
+      "src/modules/bili-space.js"
+    ],
+    modules: ["biliRandom"]
+  },
+  {
+    id: "x",
+    out: "web-customizer-x.user.js",
+    header: "src/header-x.user.js",
+    parts: ["src/modules/x-sidebar.js"],
+    modules: ["xSidebarHide"]
+  }
 ];
 
 function fail(msg) {
@@ -37,7 +91,7 @@ function fail(msg) {
   process.exit(1);
 }
 
-var texts = PARTS.map(function (rel) {
+function readPart(rel) {
   var abs = path.join(ROOT, rel);
   if (!fs.existsSync(abs)) fail("缺少分片：" + rel);
   // 行尾归一：编辑器在 Windows 上可能把某个源文件写成 CRLF，混进产物就是混合
@@ -46,44 +100,290 @@ var texts = PARTS.map(function (rel) {
   if (src.indexOf("\r") !== -1) fail(rel + " 里还有孤立的 CR 字符");
   if (!/\n$/.test(src)) fail(rel + " 结尾没有换行（拼接时会和下一个分片粘成一行）");
   return src;
-});
-
-// 元数据必须严格从第一行开始，否则 Tampermonkey 不识别
-if (texts[0].indexOf("// ==UserScript==") !== 0) {
-  fail("第一个分片必须以 // ==UserScript== 开头");
 }
 
-var out = texts.join("");
+function assemble(target) {
+  var rels = [target.header].concat(CORE_PARTS, target.parts, TAIL_PARTS);
+  var texts = rels.map(readPart);
+  if (texts[0].indexOf("// ==UserScript==") !== 0) {
+    fail(target.out + "：第一个分片必须以 // ==UserScript== 开头");
+  }
+  return { rels: rels, texts: texts, code: texts.join("") };
+}
 
-// 模块 id 唯一：重复会互相覆盖配置命名空间
-var ids = [];
-var idRe = /defineModule\(\{\s*id:\s*"([A-Za-z0-9_]+)"/g;
-var m;
-while ((m = idRe.exec(out))) ids.push(m[1]);
-if (!ids.length) fail("没有解析到任何 defineModule({ id: ... })");
-ids.forEach(function (id) {
-  if (ids.indexOf(id) !== ids.lastIndexOf(id)) fail("模块 id 重复：" + id);
-});
+// 元数据自查：脚本名非空、下载 / 更新地址指向自己的产物文件、声明了 @match
+function checkHeader(target, header) {
+  if (!/^\/\/ @name\s+\S+/m.test(header)) fail(target.out + "：缺少 @name");
+  if (!/^\/\/ @match\s+\S+/m.test(header)) fail(target.out + "：缺少 @match");
+  var urlRe = new RegExp("^// @(?:downloadURL|updateURL)\\s+\\S+/" +
+    target.out.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*$", "m");
+  if (!urlRe.test(header)) {
+    fail(target.out + "：@downloadURL / @updateURL 必须指向 " + target.out);
+  }
+}
+
+// 模块 id 唯一，且与目标清单一一对应（防止平台专版误带其它平台模块）
+var MODULE_ID_RE = /defineModule\(\{\s*id:\s*"([A-Za-z0-9_]+)"/g;
+function parseModuleIds(code) {
+  var ids = [];
+  var re = new RegExp(MODULE_ID_RE.source, "g");
+  var m;
+  while ((m = re.exec(code))) ids.push(m[1]);
+  return ids;
+}
+function checkModuleManifest(target, code) {
+  var ids = parseModuleIds(code);
+  if (!ids.length) fail(target.out + "：没有解析到任何 defineModule({ id: ... })");
+  ids.forEach(function (id) {
+    if (ids.indexOf(id) !== ids.lastIndexOf(id)) fail(target.out + "：模块 id 重复：" + id);
+  });
+  var expected = target.modules.slice().sort();
+  var actual = ids.slice().sort();
+  if (expected.join(",") !== actual.join(",")) {
+    fail(target.out + "：模块清单不一致（期望 " + expected.join(", ") +
+      "，实际 " + actual.join(", ") + "）");
+  }
+}
 
 // hosts 必须是域名形态：拼错比不写更糟（模块在真实站点静默永不生效）
-var hostRe = /hosts:\s*\[([^\]]*)\]/g;
-var hostOk = /^(\*|(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+)$/i;
-while ((m = hostRe.exec(out))) {
-  m[1].split(",").forEach(function (raw) {
-    var h = raw.trim().replace(/^["']|["']$/g, "").trim();
-    if (!h) fail("hosts 里有空项");
-    if (!hostOk.test(h)) fail("hosts 项不是合法域名：" + h);
-  });
+function checkHosts(target, code) {
+  var hostRe = /hosts:\s*\[([^\]]*)\]/g;
+  var hostOk = /^(\*|(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+)$/i;
+  var m;
+  while ((m = hostRe.exec(code))) {
+    m[1].split(",").forEach(function (raw) {
+      var h = raw.trim().replace(/^["']|["']$/g, "").trim();
+      if (!h) fail(target.out + "：hosts 里有空项");
+      if (!hostOk.test(h)) fail(target.out + "：hosts 项不是合法域名：" + h);
+    });
+  }
 }
 
 // 编译一遍：语法错误在这里就暴露，不用等 CI 的 node --check
-try {
-  new Function(out);
-} catch (e) {
-  fail("产物语法错误：" + e.message);
+function checkSyntax(target, code) {
+  try {
+    new Function(code);
+  } catch (e) {
+    fail(target.out + "：产物语法错误：" + e.message);
+  }
 }
 
-fs.writeFileSync(OUT, out);
-console.log("build: wrote " + path.relative(process.cwd(), OUT) +
-  " (" + out.length + " chars from " + PARTS.length + " parts, " +
-  ids.length + " modules: " + ids.join(", ") + ")");
+// 顶层声明不重名：所有分片共享同一个 IIFE 作用域，重复的 function / var 会静默覆盖。
+// 源文件顶层声明统一两空格缩进（嵌套声明缩进更深），按此收集并查重。
+function checkTopLevelDeclarations(target, rels, texts) {
+  var seen = Object.create(null);
+  for (var i = 0; i < texts.length; i++) {
+    var re = /^  (?:function|var)\s+([A-Za-z_$][\w$]*)/gm;
+    var m;
+    while ((m = re.exec(texts[i]))) {
+      var name = m[1];
+      if (seen[name]) fail(target.out + "：顶层声明重名：" + name + "（" + seen[name] + " 与 " + rels[i] + "）");
+      seen[name] = rels[i];
+    }
+  }
+}
+
+// 注入页面的样式表 id 不重复（重复会导致一张样式被另一模块的清理逻辑误删）
+function checkStyleIds(target, code) {
+  var re = /\bvar\s+([A-Za-z0-9_]*(?:STYLE|DYN)_ID)\s*=\s*"([^"]+)"/g;
+  var seen = Object.create(null);
+  var count = 0;
+  var m;
+  while ((m = re.exec(code))) {
+    count++;
+    if (seen[m[2]]) fail(target.out + "：样式表 id 重复：" + m[2] + "（" + seen[m[2]] + " 与 " + m[1] + "）");
+    seen[m[2]] = m[1];
+  }
+  if (!count) fail(target.out + "：没有解析到任何样式表 id 声明");
+  var host = code.match(/\bvar HOST_ID\s*=\s*"([^"]+)"/);
+  if (host && seen[host[1]]) fail(target.out + "：样式表 id 与宿主 id 冲突：" + host[1]);
+}
+
+// 模块声明自检：在隔离上下文里执行产物（不触碰真实页面 / 存储），用 util.js 的
+// validateModuleSpecs 校验每个模块的 settings 与 defaults 对应关系及控件类型
+function checkModuleSpecs(target, code) {
+  var probe = code.replace(/\}\)\(\);\s*$/, function () {
+    return "  globalThis.__wbDefs = MODULE_DEFS;\n" +
+      "  globalThis.__wbValidate = validateModuleSpecs;\n})();\n";
+  });
+  if (probe === code) fail(target.out + "：产物结尾不是预期的 IIFE 收尾，无法执行模块声明自检");
+  var sandbox = {
+    console: { log: function () {}, debug: function () {}, warn: function () {}, error: function () {} },
+    document: {
+      readyState: "loading",
+      addEventListener: function () {},
+      getElementById: function () { return null; }
+    },
+    location: { hostname: "", protocol: "https:", href: "" },
+    GM_getValue: function (k, d) { return d; },
+    GM_setValue: function () {},
+    GM_registerMenuCommand: function () {},
+    GM_info: { script: { version: "build" } },
+    setTimeout: setTimeout, clearTimeout: clearTimeout,
+    setInterval: setInterval, clearInterval: clearInterval,
+    requestAnimationFrame: function () {}
+  };
+  sandbox.window = sandbox;
+  try {
+    vm.runInNewContext(probe, sandbox, { filename: target.out });
+  } catch (e) {
+    fail(target.out + "：模块声明自检执行失败：" + e.message);
+  }
+  var defs = sandbox.__wbDefs;
+  if (!Array.isArray(defs) || !defs.length) fail(target.out + "：模块声明自检没有拿到任何模块定义");
+  var errs = sandbox.__wbValidate(defs);
+  if (errs.length) fail(target.out + "：模块声明校验失败：\n  - " + errs.join("\n  - "));
+  return defs;
+}
+
+// 版本号全书一致：各目标 header @version 彼此相同，且与 README 徽章、CHANGELOG 首条一致
+function checkVersionConsistency(headers) {
+  var version = null;
+  headers.forEach(function (item) {
+    var vm = item.text.match(/^\/\/ @version\s+(\S+)/m);
+    if (!vm) fail(item.out + "：缺少 @version");
+    if (version === null) version = vm[1];
+    else if (vm[1] !== version) {
+      fail("版本不一致：" + item.out + " @version=" + vm[1] + "，其它产物=" + version);
+    }
+  });
+  var readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+  var badge = readme.match(/badge\/version-(.+?)-[0-9a-fA-F]{6}\.svg/);
+  if (!badge) fail("README.md 缺少版本徽章（badge/version-X-xxxxxx.svg）");
+  if (badge[1] !== version) fail("版本不一致：@version=" + version + "，README 徽章=" + badge[1]);
+  var changelog = fs.readFileSync(path.join(ROOT, "CHANGELOG.md"), "utf8");
+  var first = changelog.match(/^## \[([^\]]+)\]/m);
+  if (!first) fail("CHANGELOG.md 没有版本条目");
+  if (first[1] !== version) fail("版本不一致：@version=" + version + "，CHANGELOG 首条=" + first[1]);
+  return version;
+}
+
+// 脚本名唯一：聚合版与平台专版需能被 Tampermonkey 区分成独立脚本
+function checkUniqueNames(headers) {
+  var seen = Object.create(null);
+  headers.forEach(function (item) {
+    var m = item.text.match(/^\/\/ @name\s+(.+?)\s*$/m);
+    var name = m ? m[1] : "";
+    if (seen[name]) fail("脚本名重复：" + name + "（" + seen[name] + " 与 " + item.out + "）");
+    seen[name] = item.out;
+  });
+}
+
+// 诊断底座 diagnostic/_harness.py 的 DEFAULT_CONFIG 与构建产物的模块默认值一致：
+// 不一致时本地浏览器冒烟测到的是另一份默认配置，可能掩盖真实安装问题
+function sameValue(a, b) {
+  if (a === b) return true;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return false;
+    for (var i = 0; i < a.length; i++) if (!sameValue(a[i], b[i])) return false;
+    return true;
+  }
+  if (a && b && typeof a === "object" && typeof b === "object") {
+    var ak = Object.keys(a), bk = Object.keys(b);
+    if (ak.length !== bk.length) return false;
+    for (var j = 0; j < ak.length; j++) {
+      if (!Object.prototype.hasOwnProperty.call(b, ak[j])) return false;
+      if (!sameValue(a[ak[j]], b[ak[j]])) return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+function readHarnessDefaults() {
+  var file = path.join(ROOT, "diagnostic", "_harness.py");
+  if (!fs.existsSync(file)) fail("缺少 diagnostic/_harness.py");
+  var src = fs.readFileSync(file, "utf8");
+  var key = "DEFAULT_CONFIG = ";
+  var idx = src.indexOf(key);
+  if (idx < 0) fail("diagnostic/_harness.py 缺少 DEFAULT_CONFIG");
+  var start = src.indexOf("{", idx + key.length);
+  if (start < 0) fail("diagnostic/_harness.py DEFAULT_CONFIG 缺少对象字面量");
+  var depth = 0, end = -1;
+  for (var k = start; k < src.length; k++) {
+    if (src[k] === "{") depth++;
+    else if (src[k] === "}") {
+      depth--;
+      if (depth === 0) { end = k; break; }
+    }
+  }
+  if (end < 0) fail("diagnostic/_harness.py DEFAULT_CONFIG 括号不匹配");
+  var literal = src.slice(start, end + 1)
+    .replace(/\bTrue\b/g, "true")
+    .replace(/\bFalse\b/g, "false")
+    .replace(/\bNone\b/g, "null");
+  try {
+    return JSON.parse(literal);
+  } catch (e) {
+    fail("diagnostic/_harness.py DEFAULT_CONFIG 解析失败：" + e.message);
+  }
+}
+
+var HARNESS_DEFAULTS = null;
+function checkHarnessDefaults(target, defs) {
+  if (!HARNESS_DEFAULTS) HARNESS_DEFAULTS = readHarnessDefaults();
+  var modules = HARNESS_DEFAULTS && HARNESS_DEFAULTS.modules;
+  if (!modules || typeof modules !== "object") {
+    fail("diagnostic/_harness.py DEFAULT_CONFIG 缺少 modules");
+  }
+  defs.forEach(function (def) {
+    if (!Object.prototype.hasOwnProperty.call(modules, def.id)) {
+      fail(target.out + "：diagnostic/_harness.py DEFAULT_CONFIG 缺少模块：" + def.id);
+    }
+    var saved = modules[def.id] || {};
+    var defaults = def.defaults || {};
+    Object.keys(defaults).forEach(function (key) {
+      if (!Object.prototype.hasOwnProperty.call(saved, key)) {
+        fail(target.out + "：diagnostic/_harness.py DEFAULT_CONFIG." + def.id + " 缺少默认字段：" + key);
+      }
+      if (!sameValue(saved[key], defaults[key])) {
+        fail(target.out + "：diagnostic/_harness.py DEFAULT_CONFIG." + def.id + "." + key +
+          " 与模块默认值不一致（" + JSON.stringify(saved[key]) + " vs " +
+          JSON.stringify(defaults[key]) + "）");
+      }
+    });
+    Object.keys(saved).forEach(function (key) {
+      if (key === "enabled" || key === "blacklist") return; // 运行配置字段，不属于模块 defaults
+      if (!Object.prototype.hasOwnProperty.call(defaults, key)) {
+        fail(target.out + "：diagnostic/_harness.py DEFAULT_CONFIG." + def.id + " 有模块未声明的字段：" + key);
+      }
+    });
+  });
+  Object.keys(modules).forEach(function (id) {
+    var found = false;
+    for (var i = 0; i < defs.length; i++) if (defs[i].id === id) { found = true; break; }
+    // 平台专版只注册子集，DEFAULT_CONFIG 里有其它平台的模块是预期的
+    if (!found && target.id === "all") {
+      fail(target.out + "：diagnostic/_harness.py DEFAULT_CONFIG 有未注册模块：" + id);
+    }
+  });
+}
+
+// 构建全部目标
+var headers = [];
+var outputs = [];
+TARGETS.forEach(function (target) {
+  var bundle = assemble(target);
+  var headerText = bundle.texts[0];
+  headers.push({ out: target.out, text: headerText });
+  checkHeader(target, headerText);
+  checkModuleManifest(target, bundle.code);
+  checkHosts(target, bundle.code);
+  checkSyntax(target, bundle.code);
+  checkTopLevelDeclarations(target, bundle.rels, bundle.texts);
+  checkStyleIds(target, bundle.code);
+  var defs = checkModuleSpecs(target, bundle.code);
+  checkHarnessDefaults(target, defs);
+  outputs.push({ target: target, code: bundle.code });
+});
+checkUniqueNames(headers);
+var version = checkVersionConsistency(headers);
+
+outputs.forEach(function (item) {
+  fs.writeFileSync(path.join(ROOT, item.target.out), item.code);
+});
+console.log("build: v" + version + " wrote " + outputs.length + " userscripts:\n" +
+  outputs.map(function (item) {
+    return "  - " + item.target.out + " (" + item.code.length + " chars, " +
+      item.target.modules.length + " modules: " + item.target.modules.join(", ") + ")";
+  }).join("\n"));

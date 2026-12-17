@@ -1,0 +1,259 @@
+"""界面偏好浏览器冒烟回归（`npm run test:browser`）。
+
+覆盖：
+- 主题：auto 跟随页面背景亮度（浅色 / 深色站点），手动 light / dark 覆盖
+- 键盘焦点：面板按钮 :focus-visible 可见轮廓
+- 调试开关：面板保存后立即生效，生命周期与几何日志按前缀输出，关闭后静默
+使用无头浏览器 + 本地夹具，不依赖线上页面，也不进入 CI。
+"""
+import copy
+import json
+import sys
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _harness import DEFAULT_CONFIG, GM_STUBS, US_PATH, launch
+
+with open(US_PATH, encoding="utf-8") as f:
+    SCRIPT = f.read()
+
+INSTRUMENT = r"""
+window.__gmMenu = {};
+window.GM_registerMenuCommand = function (n, fn) { window.__gmMenu[n] = fn; };
+window.__debugLogs = [];
+(function () {
+  var orig = console.debug;
+  console.debug = function () {
+    var parts = [];
+    for (var i = 0; i < arguments.length; i++) {
+      var a = arguments[i];
+      parts.push(typeof a === "string" ? a : (function () {
+        try { return JSON.stringify(a); } catch (e) { return String(a); }
+      })());
+    }
+    window.__debugLogs.push(parts.join(" "));
+    return orig.apply(console, arguments);
+  };
+})();
+"""
+
+LIGHT_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;background:#ffffff;color:#111111;font:14px/1.5 sans-serif}
+</style></head><body><div id="content">浅色普通页面</div></body></html>"""
+
+DARK_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;background:#111111;color:#eeeeee;font:14px/1.5 sans-serif}
+</style></head><body><div id="content">深色普通页面</div></body></html>"""
+
+ZH_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;font:14px/1.5 sans-serif}
+.css-layout{display:flex;align-items:flex-start}
+.css-main{width:900px;min-height:700px;background:#fff}
+.css-side{width:300px;min-height:650px;background:#eee}
+</style></head><body>
+<div class="css-layout"><div class="css-main">主栏</div><div class="css-side">右侧栏</div></div>
+</body></html>"""
+
+results = []
+errors = []
+
+
+def check(name, ok, detail=""):
+    results.append((name, bool(ok), detail))
+    print(("PASS " if ok else "FAIL ") + name + ("  -> " + str(detail) if detail else ""))
+
+
+def open_page(browser, host, html, cfg):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    ctx.add_init_script(GM_STUBS)
+    ctx.add_init_script(INSTRUMENT)
+    ctx.add_init_script(
+        "window.__store = window.__store || {};"
+        "window.__store['wb_web_customizer_config_v2'] = %s;" % json.dumps(cfg, ensure_ascii=False)
+    )
+
+    def handle(route):
+        if route.request.url.endswith("/us.js"):
+            route.fulfill(status=200, content_type="application/javascript; charset=utf-8", body=SCRIPT)
+        else:
+            route.fulfill(status=200, content_type="text/html; charset=utf-8", body=html)
+
+    ctx.route("https://%s/**" % host, handle)
+    pg = ctx.new_page()
+    pg.on("pageerror", lambda e: errors.append("%s: %s" % (host, e)))
+    pg.goto("https://%s/" % host, wait_until="load")
+    pg.add_script_tag(url="https://%s/us.js" % host)
+    pg.wait_for_function("() => !!document.getElementById('wb-customizer-shadow-host')")
+    pg.wait_for_timeout(150)
+    return ctx, pg
+
+
+def open_panel(pg):
+    pg.evaluate("window.__gmMenu['⚙️ 设置 / 管理黑名单']()")
+    pg.wait_for_timeout(120)
+
+
+def panel_state(pg):
+    return pg.evaluate("""() => {
+      const host = document.getElementById('wb-customizer-shadow-host');
+      const root = host.shadowRoot;
+      const panel = root.querySelector('.wb-panel');
+      const sel = root.querySelector('[data-role="theme-select"]');
+      const dbg = root.querySelector('[data-role="debug-toggle"]');
+      return {
+        theme: host.getAttribute('data-wb-theme'),
+        colorScheme: host.style.colorScheme,
+        panelBg: panel ? getComputedStyle(panel).backgroundColor : null,
+        panelFg: panel ? getComputedStyle(panel).color : null,
+        themeSelect: sel ? sel.value : null,
+        debugChecked: dbg ? dbg.checked : null
+      };
+    }""")
+
+
+def set_panel_and_save(pg, theme=None, debug=None, mod_enable=None):
+    pg.evaluate("""([theme, debug, mod]) => {
+      const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
+      const sel = root.querySelector('[data-role="theme-select"]');
+      if (theme !== null && sel) sel.value = theme;
+      const dbg = root.querySelector('[data-role="debug-toggle"]');
+      if (debug !== null && dbg) dbg.checked = debug;
+      if (mod) {
+        const cb = root.querySelector('input[data-mod-enable="' + mod[0] + '"]');
+        if (cb) cb.checked = mod[1];
+      }
+      root.querySelector('button[data-act="save"]').click();
+    }""", [theme, debug, mod_enable])
+    pg.wait_for_timeout(200)
+
+
+with sync_playwright() as p:
+    browser = launch(p)
+    try:
+        # ---------- A: 浅色页面：自动主题、键盘焦点、调试开关、手动深色 ----------
+        try:
+            ctx, pg = open_page(browser, "example.com", LIGHT_HTML, copy.deepcopy(DEFAULT_CONFIG))
+            st = panel_state(pg)
+            check("A1 浅色页面 auto 解析为浅色并写到宿主",
+                  st["theme"] == "light" and st["colorScheme"] == "light", st)
+
+            open_panel(pg)
+            st = panel_state(pg)
+            check("A2 面板显示 auto 主题 / 调试未勾选 / 浅色背景",
+                  st["themeSelect"] == "auto" and st["debugChecked"] is False
+                  and st["panelBg"] == "rgb(255, 255, 255)", st)
+
+            # 键盘 Tab 进入 Shadow DOM 面板，首个可聚焦按钮应有可见焦点轮廓
+            focus = None
+            for _ in range(12):
+                pg.keyboard.press("Tab")
+                info = pg.evaluate("""() => {
+                  const host = document.getElementById('wb-customizer-shadow-host');
+                  const ae = host.shadowRoot.activeElement;
+                  if (!ae) return null;
+                  const cs = getComputedStyle(ae);
+                  return {
+                    tag: ae.tagName,
+                    act: ae.getAttribute('data-act') || ae.getAttribute('data-role') || '',
+                    outlineStyle: cs.outlineStyle,
+                    outlineWidth: cs.outlineWidth
+                  };
+                }""")
+                if info and info["outlineStyle"] not in ("none", "") and info["outlineWidth"] not in ("0px", ""):
+                    focus = info
+                    break
+            check("A3 键盘 Tab 聚焦的面板按钮有 :focus-visible 轮廓",
+                  bool(focus) and focus["outlineStyle"] == "solid"
+                  and focus["outlineWidth"] == "2px", focus)
+
+            # 打开调试日志并保存：立即写配置，wbDebug 立刻开始输出
+            set_panel_and_save(pg, debug=True)
+            st = panel_state(pg)
+            saved = pg.evaluate("window.__store['wb_web_customizer_config_v2']")
+            logs = pg.evaluate("window.__debugLogs")
+            check("A4 打开调试日志并保存：写入配置且保存动作立即记日志",
+                  st["debugChecked"] is True and saved["debug"] is True
+                  and any("设置已保存" in s for s in logs), {"saved": saved["debug"], "logs": logs[:4]})
+
+            # 停用回到顶部：生命周期输出「停用模块 backToTop」
+            pg.evaluate("window.__debugLogs.length = 0")
+            set_panel_and_save(pg, mod_enable=("backToTop", False))
+            logs = pg.evaluate("window.__debugLogs")
+            check("A5 调试开启时停用模块输出生命周期日志",
+                  any("停用模块 backToTop" in s for s in logs), logs[:5])
+
+            # 关闭调试后再启用模块：不再有调试输出
+            set_panel_and_save(pg, debug=False)
+            pg.evaluate("window.__debugLogs.length = 0")
+            set_panel_and_save(pg, mod_enable=("backToTop", True))
+            logs = pg.evaluate("window.__debugLogs")
+            saved = pg.evaluate("window.__store['wb_web_customizer_config_v2']")
+            check("A6 关闭调试日志后保存 / 模块激活均静默",
+                  saved["debug"] is False and logs == [], logs)
+
+            # 手动切深色：立即覆盖到已打开的面板
+            set_panel_and_save(pg, theme="dark")
+            st = panel_state(pg)
+            saved = pg.evaluate("window.__store['wb_web_customizer_config_v2']")
+            check("A7 手动选择深色主题：宿主属性与面板配色同步切换",
+                  st["theme"] == "dark" and st["colorScheme"] == "dark"
+                  and st["panelBg"] == "rgb(17, 24, 39)" and st["panelFg"] == "rgb(229, 231, 235)"
+                  and saved["theme"] == "dark", st)
+
+            set_panel_and_save(pg, theme="light")
+            st = panel_state(pg)
+            check("A8 手动切回浅色主题生效",
+                  st["theme"] == "light" and st["panelBg"] == "rgb(255, 255, 255)", st)
+            ctx.close()
+        except Exception as e:  # noqa: BLE001
+            check("A 浅色页面界面偏好", False, repr(e))
+
+        # ---------- B: 深色页面 auto 跟随页面；手动浅色覆盖 ----------
+        try:
+            ctx, pg = open_page(browser, "dark.example.com", DARK_HTML, copy.deepcopy(DEFAULT_CONFIG))
+            st = panel_state(pg)
+            check("B1 深色页面 auto 跟随页面背景解析为深色",
+                  st["theme"] == "dark" and st["colorScheme"] == "dark", st)
+
+            open_panel(pg)
+            st = panel_state(pg)
+            check("B2 深色页面打开面板：auto 保持深色且面板底色为深色",
+                  st["themeSelect"] == "auto" and st["panelBg"] == "rgb(17, 24, 39)", st)
+
+            set_panel_and_save(pg, theme="light")
+            st = panel_state(pg)
+            saved = pg.evaluate("window.__store['wb_web_customizer_config_v2']")
+            check("B3 深色页面手动选择浅色主题：覆盖自动判定",
+                  st["theme"] == "light" and st["panelBg"] == "rgb(255, 255, 255)"
+                  and saved["theme"] == "light", st)
+            ctx.close()
+        except Exception as e:  # noqa: BLE001
+            check("B 深色页面主题", False, repr(e))
+
+        # ---------- C: 调试开启时，知乎模块激活与共享几何命中输出日志 ----------
+        try:
+            cfg = copy.deepcopy(DEFAULT_CONFIG)
+            cfg["debug"] = True
+            ctx, pg = open_page(browser, "www.zhihu.com", ZH_HTML, cfg)
+            pg.wait_for_function("""() => {
+              const s = document.querySelector('.css-side');
+              return s && getComputedStyle(s).display === 'none';
+            }""")
+            logs = pg.evaluate("window.__debugLogs")
+            check("C1 调试开启时输出模块激活日志",
+                  any("激活模块 zhihuWide" in s for s in logs), logs[:5])
+            check("C2 调试开启时输出共享几何配对日志",
+                  any("几何配对命中" in s for s in logs), logs[:5])
+            ctx.close()
+        except Exception as e:  # noqa: BLE001
+            check("C 调试日志", False, repr(e))
+
+        check("D1 无未捕获页面异常", len(errors) == 0, errors[:3])
+    finally:
+        browser.close()
+
+fails = [r for r in results if not r[1]]
+print("\n%d/%d passed" % (len(results) - len(fails), len(results)))
+sys.exit(1 if fails else 0)

@@ -69,6 +69,23 @@
 
   function clamp(v, min, max) { return Math.min(Math.max(v, min), max); }
 
+  // 旧版黑名单迁移用：hosts 作用域与黑名单任一条目有交集即视为命中。
+  // 双向匹配（作用域在条目内，或条目是作用域的子域名），例如 hosts ["zhihu.com"]
+  // 命中黑名单 "www.zhihu.com"；站点专属模块没有可编辑黑名单，旧配置里对该站点的
+  // 拉黑按「关闭该模块」回收。
+  function hostListHitsPatterns(hosts, patterns) {
+    var list = sanitizeList(patterns);
+    if (!Array.isArray(hosts) || !hosts.length || !list.length) return false;
+    for (var i = 0; i < hosts.length; i++) {
+      for (var j = 0; j < list.length; j++) {
+        if (hostMatchesPattern(hosts[i], list[j]) || hostMatchesPattern(list[j], hosts[i])) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   /* ---------------- B 站集数标识 ---------------- */
   // p 参数归一化：无 p / p=1 视为同一集（B站默认从 P1 播放）
   function normalizeP(p) {
@@ -110,6 +127,149 @@
     return t.indexOf(label) === 0 && t.length <= label.length + (tail === undefined ? 12 : tail);
   }
 
+  /* ---------------- 模块设置配置校验 ---------------- */
+  function findSettingSpec(def, key) {
+    var list = (def && def.settings) || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].key === key) return list[i];
+    }
+    return null;
+  }
+
+  // 布尔值兼容解析：布尔 / 0 / 1 / "true" / "false" 等；无法识别返回 null。
+  // 旧版开关与布尔设置可能存成 0/1 或字符串，加载时统一经这里转换。
+  function parseBoolCompat(raw) {
+    if (typeof raw === "boolean") return raw;
+    if (raw === 1 || raw === 0) return raw === 1;
+    if (typeof raw === "string") {
+      var s = raw.trim().toLowerCase();
+      if (s === "1" || s === "true") return true;
+      if (s === "0" || s === "false") return false;
+    }
+    return null;
+  }
+
+  // 悬浮球位置归一：仅接受 { left, top } 且两个坐标能转成有限数字（容忍旧版字符串数字）。
+  // 旧配置里缺失、结构不符或损坏的位置返回 null，由调用方回退默认位置，避免 NaNpx 让球定位失效。
+  function sanitizeBallPos(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    function num(v) {
+      if (typeof v === "number") return isFinite(v) ? v : null;
+      if (typeof v === "string" && v.trim() !== "") {
+        var n = Number(v);
+        return isFinite(n) ? n : null;
+      }
+      return null;
+    }
+    var left = num(raw.left), top = num(raw.top);
+    if (left === null || top === null) return null;
+    return { left: left, top: top };
+  }
+
+  // 按设置声明校验单个值：非法输入回退 fallback；数字越界夹取到 [min, max]。
+  // spec.type：number（默认）/ boolean（存 true/false，兼容旧版 0/1 存储）/ select（限定 options）。
+  // 返回 { value, fixed }：fixed 表示该值不是原样生效（面板据此提示已修正项数）。
+  function normalizeSettingValue(spec, raw, fallback) {
+    if (raw === undefined || raw === null) return { value: fallback, fixed: false };
+    if (typeof raw === "string" && raw.trim() === "") return { value: fallback, fixed: true };
+    var type = (spec && spec.type) || "number";
+    if (type === "boolean") {
+      var b = parseBoolCompat(raw);
+      if (b === null) return { value: !!fallback, fixed: true };
+      return { value: b, fixed: false };
+    }
+    if (type === "select") {
+      var opts = (spec && spec.options) || [];
+      for (var i = 0; i < opts.length; i++) {
+        if (String(opts[i].value) === String(raw)) return { value: opts[i].value, fixed: false };
+      }
+      return { value: fallback, fixed: true };
+    }
+    var v = (typeof raw === "number") ? raw : parseFloat(raw);
+    if (typeof v !== "number" || !isFinite(v)) return { value: fallback, fixed: true };
+    var fixed = false;
+    if (spec) {
+      if (typeof spec.min === "number" && v < spec.min) { v = spec.min; fixed = true; }
+      if (typeof spec.max === "number" && v > spec.max) { v = spec.max; fixed = true; }
+    }
+    return { value: v, fixed: fixed };
+  }
+
+  // 模块声明自检：settings 的 key 必须落在 defaults 里，类型与控件配置自洽。
+  // 构建时与单测共用（返回错误文案数组，空数组表示通过）。
+  function validateModuleSpecs(defs) {
+    var errs = [];
+    var seenIds = {};
+    var has = Object.prototype.hasOwnProperty;
+    (Array.isArray(defs) ? defs : []).forEach(function (def) {
+      var id = def && def.id;
+      if (typeof id !== "string" || !/^[A-Za-z0-9_]+$/.test(id)) {
+        errs.push("模块 id 非法：" + String(id));
+        return;
+      }
+      if (seenIds[id]) errs.push("模块 id 重复：" + id);
+      seenIds[id] = true;
+      var defaults = (def.defaults && typeof def.defaults === "object") ? def.defaults : {};
+      var settings = def.settings === undefined ? [] : def.settings;
+      if (!Array.isArray(settings)) { errs.push(id + ".settings 必须是数组"); return; }
+      var seenKeys = {};
+      settings.forEach(function (spec) {
+        if (!spec || typeof spec.key !== "string" || !spec.key) {
+          errs.push(id + " 有缺少 key 的设置项");
+          return;
+        }
+        var tag = id + "." + spec.key;
+        if (seenKeys[spec.key]) errs.push(tag + " 重复声明");
+        seenKeys[spec.key] = true;
+        if (!has.call(defaults, spec.key)) errs.push(tag + " 不在 defaults 中");
+        if (typeof spec.label !== "string" || !spec.label) errs.push(tag + " 缺少 label");
+        var type = spec.type || "number";
+        if (type === "number") {
+          if (typeof spec.min !== "number" || typeof spec.max !== "number") {
+            errs.push(tag + " 数字设置必须声明 min / max");
+          } else if (spec.min > spec.max) {
+            errs.push(tag + " min 不能大于 max");
+          }
+          if (spec.step !== undefined && !(typeof spec.step === "number" && spec.step > 0)) {
+            errs.push(tag + " step 必须为正数");
+          }
+          if (has.call(defaults, spec.key) && typeof defaults[spec.key] !== "number") {
+            errs.push(tag + " 默认值应为数字");
+          }
+        } else if (type === "boolean") {
+          if (has.call(defaults, spec.key) && typeof defaults[spec.key] !== "boolean") {
+            errs.push(tag + " 默认值应为 true / false");
+          }
+        } else if (type === "select") {
+          var opts = spec.options;
+          if (!Array.isArray(opts) || !opts.length) {
+            errs.push(tag + " 下拉设置必须声明 options");
+          } else {
+            var vals = {};
+            var ok = true;
+            opts.forEach(function (o) {
+              if (!o || typeof o.label !== "string" || !o.label) {
+                errs.push(tag + " option 缺少 label"); ok = false; return;
+              }
+              if (o.value === undefined || o.value === null) {
+                errs.push(tag + " option 缺少 value"); ok = false; return;
+              }
+              var k = String(o.value);
+              if (vals[k]) { errs.push(tag + " option 值重复：" + k); ok = false; }
+              vals[k] = true;
+            });
+            if (ok && has.call(defaults, spec.key) && !vals[String(defaults[spec.key])]) {
+              errs.push(tag + " 默认值不在 options 中");
+            }
+          }
+        } else {
+          errs.push(tag + " 未知设置类型：" + type);
+        }
+      });
+    });
+    return errs;
+  }
+
   // 浏览器里恒为 false；Node 里 require 得到同一批函数供单测使用
   if (typeof module === "object" && module.exports) {
     module.exports = {
@@ -119,12 +279,18 @@
       sanitizeList: sanitizeList,
       parseLines: parseLines,
       clamp: clamp,
+      hostListHitsPatterns: hostListHitsPatterns,
+      parseBoolCompat: parseBoolCompat,
+      sanitizeBallPos: sanitizeBallPos,
       normalizeP: normalizeP,
       videoKey: videoKey,
       videoIdFromPath: videoIdFromPath,
       shuffleOf: shuffleOf,
       xqnavText: xqnavText,
-      xqnavMatches: xqnavMatches
+      xqnavMatches: xqnavMatches,
+      findSettingSpec: findSettingSpec,
+      normalizeSettingValue: normalizeSettingValue,
+      validateModuleSpecs: validateModuleSpecs
     };
   }
 

@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         网页定制助手
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs
-// @version      2.11.2
-// @description  网页定制化脚本工具箱（模块化架构）：每个功能模块拥有独立开关、独立作用域与专属设置，互不干扰；站点专属模块自动限定作用域名。内置「回到顶部」悬浮球、「防页面自动跳顶」滚动位置守护、B站合集/列表随机播放（当前集置顶 + 顺序跨刷新续播 + 定期整页换血防内存累积；视频列表页与投稿页「播放全部」旁注入随机按钮，打乱全量列表后按随机顺序连播）、雪球隐藏右侧栏并拉宽正文（运行时布局识别，改版不失效）、雪球精简左侧导航（去掉行情/基金/私募/我的资产/创作者中心入口）、X（推特）隐藏右侧栏（过滤搜索/订阅 Premium/新鲜事/推荐关注）。按文末扩展点可无侵入添加新模块。
+// @version      2.24.0
+// @description  网页定制助手（聚合版）：模块化开关与专属设置，内置回到顶部悬浮球、防页面自动跳顶、B站合集/列表随机播放、雪球优化与精简导航、X 隐藏右侧栏、知乎隐藏左右侧栏 / 自定义宽度 / 卡片式排版。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
 // @supportURL   https://github.com/spirodelazz/web-customizer-userjs/issues
@@ -93,6 +93,23 @@
 
   function clamp(v, min, max) { return Math.min(Math.max(v, min), max); }
 
+  // 旧版黑名单迁移用：hosts 作用域与黑名单任一条目有交集即视为命中。
+  // 双向匹配（作用域在条目内，或条目是作用域的子域名），例如 hosts ["zhihu.com"]
+  // 命中黑名单 "www.zhihu.com"；站点专属模块没有可编辑黑名单，旧配置里对该站点的
+  // 拉黑按「关闭该模块」回收。
+  function hostListHitsPatterns(hosts, patterns) {
+    var list = sanitizeList(patterns);
+    if (!Array.isArray(hosts) || !hosts.length || !list.length) return false;
+    for (var i = 0; i < hosts.length; i++) {
+      for (var j = 0; j < list.length; j++) {
+        if (hostMatchesPattern(hosts[i], list[j]) || hostMatchesPattern(list[j], hosts[i])) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   /* ---------------- B 站集数标识 ---------------- */
   // p 参数归一化：无 p / p=1 视为同一集（B站默认从 P1 播放）
   function normalizeP(p) {
@@ -134,6 +151,149 @@
     return t.indexOf(label) === 0 && t.length <= label.length + (tail === undefined ? 12 : tail);
   }
 
+  /* ---------------- 模块设置配置校验 ---------------- */
+  function findSettingSpec(def, key) {
+    var list = (def && def.settings) || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].key === key) return list[i];
+    }
+    return null;
+  }
+
+  // 布尔值兼容解析：布尔 / 0 / 1 / "true" / "false" 等；无法识别返回 null。
+  // 旧版开关与布尔设置可能存成 0/1 或字符串，加载时统一经这里转换。
+  function parseBoolCompat(raw) {
+    if (typeof raw === "boolean") return raw;
+    if (raw === 1 || raw === 0) return raw === 1;
+    if (typeof raw === "string") {
+      var s = raw.trim().toLowerCase();
+      if (s === "1" || s === "true") return true;
+      if (s === "0" || s === "false") return false;
+    }
+    return null;
+  }
+
+  // 悬浮球位置归一：仅接受 { left, top } 且两个坐标能转成有限数字（容忍旧版字符串数字）。
+  // 旧配置里缺失、结构不符或损坏的位置返回 null，由调用方回退默认位置，避免 NaNpx 让球定位失效。
+  function sanitizeBallPos(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    function num(v) {
+      if (typeof v === "number") return isFinite(v) ? v : null;
+      if (typeof v === "string" && v.trim() !== "") {
+        var n = Number(v);
+        return isFinite(n) ? n : null;
+      }
+      return null;
+    }
+    var left = num(raw.left), top = num(raw.top);
+    if (left === null || top === null) return null;
+    return { left: left, top: top };
+  }
+
+  // 按设置声明校验单个值：非法输入回退 fallback；数字越界夹取到 [min, max]。
+  // spec.type：number（默认）/ boolean（存 true/false，兼容旧版 0/1 存储）/ select（限定 options）。
+  // 返回 { value, fixed }：fixed 表示该值不是原样生效（面板据此提示已修正项数）。
+  function normalizeSettingValue(spec, raw, fallback) {
+    if (raw === undefined || raw === null) return { value: fallback, fixed: false };
+    if (typeof raw === "string" && raw.trim() === "") return { value: fallback, fixed: true };
+    var type = (spec && spec.type) || "number";
+    if (type === "boolean") {
+      var b = parseBoolCompat(raw);
+      if (b === null) return { value: !!fallback, fixed: true };
+      return { value: b, fixed: false };
+    }
+    if (type === "select") {
+      var opts = (spec && spec.options) || [];
+      for (var i = 0; i < opts.length; i++) {
+        if (String(opts[i].value) === String(raw)) return { value: opts[i].value, fixed: false };
+      }
+      return { value: fallback, fixed: true };
+    }
+    var v = (typeof raw === "number") ? raw : parseFloat(raw);
+    if (typeof v !== "number" || !isFinite(v)) return { value: fallback, fixed: true };
+    var fixed = false;
+    if (spec) {
+      if (typeof spec.min === "number" && v < spec.min) { v = spec.min; fixed = true; }
+      if (typeof spec.max === "number" && v > spec.max) { v = spec.max; fixed = true; }
+    }
+    return { value: v, fixed: fixed };
+  }
+
+  // 模块声明自检：settings 的 key 必须落在 defaults 里，类型与控件配置自洽。
+  // 构建时与单测共用（返回错误文案数组，空数组表示通过）。
+  function validateModuleSpecs(defs) {
+    var errs = [];
+    var seenIds = {};
+    var has = Object.prototype.hasOwnProperty;
+    (Array.isArray(defs) ? defs : []).forEach(function (def) {
+      var id = def && def.id;
+      if (typeof id !== "string" || !/^[A-Za-z0-9_]+$/.test(id)) {
+        errs.push("模块 id 非法：" + String(id));
+        return;
+      }
+      if (seenIds[id]) errs.push("模块 id 重复：" + id);
+      seenIds[id] = true;
+      var defaults = (def.defaults && typeof def.defaults === "object") ? def.defaults : {};
+      var settings = def.settings === undefined ? [] : def.settings;
+      if (!Array.isArray(settings)) { errs.push(id + ".settings 必须是数组"); return; }
+      var seenKeys = {};
+      settings.forEach(function (spec) {
+        if (!spec || typeof spec.key !== "string" || !spec.key) {
+          errs.push(id + " 有缺少 key 的设置项");
+          return;
+        }
+        var tag = id + "." + spec.key;
+        if (seenKeys[spec.key]) errs.push(tag + " 重复声明");
+        seenKeys[spec.key] = true;
+        if (!has.call(defaults, spec.key)) errs.push(tag + " 不在 defaults 中");
+        if (typeof spec.label !== "string" || !spec.label) errs.push(tag + " 缺少 label");
+        var type = spec.type || "number";
+        if (type === "number") {
+          if (typeof spec.min !== "number" || typeof spec.max !== "number") {
+            errs.push(tag + " 数字设置必须声明 min / max");
+          } else if (spec.min > spec.max) {
+            errs.push(tag + " min 不能大于 max");
+          }
+          if (spec.step !== undefined && !(typeof spec.step === "number" && spec.step > 0)) {
+            errs.push(tag + " step 必须为正数");
+          }
+          if (has.call(defaults, spec.key) && typeof defaults[spec.key] !== "number") {
+            errs.push(tag + " 默认值应为数字");
+          }
+        } else if (type === "boolean") {
+          if (has.call(defaults, spec.key) && typeof defaults[spec.key] !== "boolean") {
+            errs.push(tag + " 默认值应为 true / false");
+          }
+        } else if (type === "select") {
+          var opts = spec.options;
+          if (!Array.isArray(opts) || !opts.length) {
+            errs.push(tag + " 下拉设置必须声明 options");
+          } else {
+            var vals = {};
+            var ok = true;
+            opts.forEach(function (o) {
+              if (!o || typeof o.label !== "string" || !o.label) {
+                errs.push(tag + " option 缺少 label"); ok = false; return;
+              }
+              if (o.value === undefined || o.value === null) {
+                errs.push(tag + " option 缺少 value"); ok = false; return;
+              }
+              var k = String(o.value);
+              if (vals[k]) { errs.push(tag + " option 值重复：" + k); ok = false; }
+              vals[k] = true;
+            });
+            if (ok && has.call(defaults, spec.key) && !vals[String(defaults[spec.key])]) {
+              errs.push(tag + " 默认值不在 options 中");
+            }
+          }
+        } else {
+          errs.push(tag + " 未知设置类型：" + type);
+        }
+      });
+    });
+    return errs;
+  }
+
   // 浏览器里恒为 false；Node 里 require 得到同一批函数供单测使用
   if (typeof module === "object" && module.exports) {
     module.exports = {
@@ -143,12 +303,18 @@
       sanitizeList: sanitizeList,
       parseLines: parseLines,
       clamp: clamp,
+      hostListHitsPatterns: hostListHitsPatterns,
+      parseBoolCompat: parseBoolCompat,
+      sanitizeBallPos: sanitizeBallPos,
       normalizeP: normalizeP,
       videoKey: videoKey,
       videoIdFromPath: videoIdFromPath,
       shuffleOf: shuffleOf,
       xqnavText: xqnavText,
-      xqnavMatches: xqnavMatches
+      xqnavMatches: xqnavMatches,
+      findSettingSpec: findSettingSpec,
+      normalizeSettingValue: normalizeSettingValue,
+      validateModuleSpecs: validateModuleSpecs
     };
   }
 
@@ -172,6 +338,7 @@
 
   var STORAGE_KEY = "wb_web_customizer_config_v2";                   // 当前使用的存储键（v2 模块化结构）
   var LEGACY_KEYS = ["wb_web_customizer_config_v1", "wb_backtop_config_v1"]; // 历史存储键，首次读取时自动迁移
+  var CONFIG_SCHEMA = 2; // 配置结构修订号：低于它的旧配置做一次性迁移（如知乎默认宽度 800→900）
   var BALL_SIZE = 44;
   var RING_RADIUS = 20;
   var RING_LEN = 2 * Math.PI * RING_RADIUS;
@@ -184,22 +351,86 @@
   var lastScrollAt = 0; // 最近一次滚动时间戳：布局改写类模块用它避开用户滚动中的页面
   var guardSelfAt = 0; // 最近一次由我们自己发起的回顶（防跳顶模块据此放行）
 
-  // 归一化：确保每个已注册模块的命名空间存在且字段齐全，未知名单一律丢弃
+  // 调试日志：仅在配置 debug=true 时输出到 Console，默认完全静默。
+  // tag 用模块 id 或 "lifecycle" / "ui"，便于在 Console 里按前缀过滤。
+  function wbDebug(tag, msg, data) {
+    if (!config || !config.debug) return;
+    try {
+      if (data === undefined) console.debug("[网页定制助手][" + tag + "] " + msg);
+      else console.debug("[网页定制助手][" + tag + "] " + msg, data);
+    } catch (e) { /* 无 console 时忽略 */ }
+  }
+
+  // 旧版兼容：站点专属模块没有模块黑名单，旧配置里对作用域站点的拉黑按「关闭该模块」回收
+  function legacyHostsDisabled(def, patterns) {
+    return !!(def && def.hosts && hostListHitsPatterns(def.hosts, patterns));
+  }
+
+  // 归一化：确保每个已注册模块的命名空间存在且字段齐全，未知名单一律丢弃。
+  // 同时回收早期版本的遗留字段：全局黑名单、站点专属模块的旧黑名单、独立 scrollGuard 模块。
   function normalizeConfig(saved) {
     saved = saved && typeof saved === "object" ? saved : {};
-    var out = { modules: {} };
+    var legacyGlobal = sanitizeList(saved.globalBlacklist);
+    var legacyGuard = (saved.modules && saved.modules.scrollGuard &&
+      typeof saved.modules.scrollGuard === "object") ? saved.modules.scrollGuard : null;
+    var upgrading = saved.schema !== CONFIG_SCHEMA;
+    var out = {
+      schema: CONFIG_SCHEMA,
+      debug: saved.debug === true,
+      theme: (saved.theme === "light" || saved.theme === "dark" || saved.theme === "auto")
+        ? saved.theme : "auto",
+      modules: {}
+    };
     MODULE_DEFS.forEach(function (def) {
       var s = (saved.modules && saved.modules[def.id] && typeof saved.modules[def.id] === "object")
         ? saved.modules[def.id] : {};
+      // 2.7 起防跳顶内嵌进 xueqiuWide：旧 scrollGuard 开关 / 阈值并入，已有新键优先
+      if (def.id === "xueqiuWide" && legacyGuard) {
+        var copied = {};
+        for (var sk in s) if (Object.prototype.hasOwnProperty.call(s, sk)) copied[sk] = s[sk];
+        s = copied;
+        if (s.jumpGuard === undefined) {
+          var sgOn = parseBoolCompat(legacyGuard.enabled);
+          if (sgOn === false || legacyHostsDisabled(def, legacyGuard.blacklist)) s.jumpGuard = false;
+        }
+        if (s.minJump === undefined && legacyGuard.minJump !== undefined) s.minJump = legacyGuard.minJump;
+        if (s.quietMs === undefined && legacyGuard.quietMs !== undefined) s.quietMs = legacyGuard.quietMs;
+      }
       // 只保留模块声明过的设置键（历史遗留字段如 dicePos 迁移后自动丢弃）；
-      // hosts 模块不设黑名单，历史遗留条目一并丢弃
-      var m = { enabled: typeof s.enabled === "boolean" ? s.enabled : true };
-      if (!def.hosts) m.blacklist = sanitizeList(s.blacklist);
+      // 开关兼容旧版 0/1 / 字符串布尔值，无法识别或缺失时默认启用
+      var enabled = parseBoolCompat(s.enabled);
+      var m = { enabled: enabled === null ? true : enabled };
+      if (def.hosts) {
+        // 旧版全局 / 模块黑名单命中作用域站点：等价关闭本模块
+        if (legacyHostsDisabled(def, legacyGlobal) || legacyHostsDisabled(def, s.blacklist)) {
+          m.enabled = false;
+        }
+      } else {
+        // 全站模块：旧版全局黑名单并入本模块黑名单
+        m.blacklist = sanitizeList((Array.isArray(s.blacklist) ? s.blacklist : []).concat(legacyGlobal));
+      }
       var d = def.defaults || {};
       for (var mk in d) {
         if (!Object.prototype.hasOwnProperty.call(d, mk)) continue;
-        m[mk] = (s[mk] !== undefined) ? s[mk] : d[mk];
+        var spec = findSettingSpec(def, mk);
+        // 声明了 settings spec 的数值项在读入时就按 min/max 夹取；其余字段保持原值
+        if (spec) {
+          m[mk] = normalizeSettingValue(spec, s[mk], d[mk]).value;
+        } else if (typeof d[mk] === "number") {
+          // 未在面板声明的数字字段（如 showThreshold）：同样归一到有限数字，
+          // 旧版存的字符串数字、null 或非法值不会在运行时退化
+          var nv = (typeof s[mk] === "number") ? s[mk] : parseFloat(s[mk]);
+          m[mk] = (typeof nv === "number" && isFinite(nv)) ? nv : d[mk];
+        } else {
+          m[mk] = (s[mk] !== undefined) ? s[mk] : d[mk];
+        }
       }
+      // 悬浮球位置：只保留合法坐标，旧配置里的缺失 / 损坏值回退默认位置
+      if (def.id === "backToTop" && Object.prototype.hasOwnProperty.call(d, "btnPos")) {
+        m.btnPos = sanitizeBallPos(s.btnPos);
+      }
+      // 旧版默认 800 迁移到新默认 900（仅首次升级执行；升级后再设 800 不受影响）
+      if (upgrading && def.id === "zhihuWide" && m.contentWidth === 800) m.contentWidth = 900;
       out.modules[def.id] = m;
     });
     return out;
@@ -209,32 +440,113 @@
   function migrateLegacy(o) {
     o = o && typeof o === "object" ? o : {};
     var f = o.features || {};
+    // 阈值 0 是合法配置（始终显示悬浮球），不能用 `|| 200` 会把它改回 200
+    var thRaw = o.showThreshold;
+    var th = 200;
+    if (thRaw !== undefined && thRaw !== null && thRaw !== "") {
+      var n = (typeof thRaw === "number") ? thRaw : parseFloat(thRaw);
+      if (typeof n === "number" && isFinite(n)) th = n;
+    }
+    // v1 开关兼容 0/1 / 字符串布尔；缺失或其他值默认启用
+    function feat(v) {
+      var b = parseBoolCompat(v);
+      return b === null ? true : b;
+    }
     return normalizeConfig({
+      theme: o.theme,
+      debug: o.debug,
+      // v1 的全局黑名单与模块黑名单一并回收（由 normalizeConfig 按模块分流）
+      globalBlacklist: o.blacklist || [],
       modules: {
         backToTop: {
-          enabled: f.backToTop !== false,
-          showThreshold: o.showThreshold || 200,
+          enabled: feat(f.backToTop),
+          showThreshold: th,
           btnPos: o.btnPos || null
         },
         biliRandom: {
-          enabled: f.biliRandom !== false
+          enabled: feat(f.biliRandom)
         }
       }
     });
   }
 
+  // 多个旧版键并存时合并：较新的主配置覆盖较早的独立键，对象字段按一层合并
+  // （避免丢失较早键独有的阈值 / 悬浮球位置）
+  function mergeLegacyConfigs(older, newer) {
+    if (!older) return newer;
+    if (!newer) return older;
+    var out = {}, k, j;
+    for (k in older) if (Object.prototype.hasOwnProperty.call(older, k)) out[k] = older[k];
+    for (k in newer) {
+      if (!Object.prototype.hasOwnProperty.call(newer, k)) continue;
+      var ov = out[k], nv = newer[k];
+      if (ov && nv && typeof ov === "object" && typeof nv === "object" &&
+          !Array.isArray(ov) && !Array.isArray(nv)) {
+        var mixed = {};
+        for (j in ov) if (Object.prototype.hasOwnProperty.call(ov, j)) mixed[j] = ov[j];
+        for (j in nv) if (Object.prototype.hasOwnProperty.call(nv, j)) mixed[j] = nv[j];
+        out[k] = mixed;
+      } else {
+        out[k] = nv;
+      }
+    }
+    return out;
+  }
+
+  // 是否带有待回收的旧版字段（全局黑名单 / 旧模块黑名单 / 独立 scrollGuard）
+  function hasLegacyConfigFields(o) {
+    if (!o || typeof o !== "object") return false;
+    if (sanitizeList(o.globalBlacklist).length) return true;
+    var mods = (o.modules && typeof o.modules === "object") ? o.modules : {};
+    if (mods.scrollGuard && typeof mods.scrollGuard === "object") return true;
+    for (var id in mods) {
+      if (!Object.prototype.hasOwnProperty.call(mods, id)) continue;
+      var def = moduleDef(id);
+      if (def && def.hosts && mods[id] && sanitizeList(mods[id].blacklist).length) return true;
+    }
+    return false;
+  }
+
+  // 存储值可能是对象，也可能被备份 / 导入工具写成 JSON 字符串；无法解析视为无配置
+  function readStoredConfig(key) {
+    var v = GM_getValue(key, null);
+    if (typeof v === "string") {
+      try { v = JSON.parse(v); } catch (e) { return null; }
+    }
+    return (v && typeof v === "object" && !Array.isArray(v)) ? v : null;
+  }
+
   function loadConfig() {
     try {
-      var saved = GM_getValue(STORAGE_KEY, null);
-      if ((!saved || typeof saved !== "object") && LEGACY_KEYS.length) {
-        for (var i = 0; i < LEGACY_KEYS.length; i++) {
-          var legacy = GM_getValue(LEGACY_KEYS[i], null);
-          if (legacy && typeof legacy === "object") { saved = migrateLegacy(legacy); break; }
+      var saved = readStoredConfig(STORAGE_KEY);
+      var configIn = null, migrated = false;
+      if (saved) {
+        if (saved.modules && typeof saved.modules === "object") {
+          configIn = saved;
+        } else {
+          // 无 modules 的 v1 结构（v2 键下的旧数据兜底）：按 v1 迁移
+          configIn = migrateLegacy(saved);
+          migrated = true;
+        }
+      } else if (LEGACY_KEYS.length) {
+        // 多个旧版键并存时合并（较早的 wb_backtop_config_v1 作底，主配置覆盖）
+        var merged = null;
+        for (var i = LEGACY_KEYS.length - 1; i >= 0; i--) {
+          var legacy = readStoredConfig(LEGACY_KEYS[i]);
+          if (legacy) merged = mergeLegacyConfigs(merged, legacy);
+        }
+        if (merged) {
+          configIn = migrateLegacy(merged);
+          migrated = true;
         }
       }
-      if (saved && typeof saved === "object") {
-        if (saved.modules && typeof saved.modules === "object") return normalizeConfig(saved);
-        return migrateLegacy(saved); // v1 结构兜底
+      if (configIn) {
+        var out = normalizeConfig(configIn);
+        // 迁移 / 旧字段回收 / 结构修订后写回 v2 键（保留旧键），后续加载直接命中 v2
+        if (migrated || configIn.schema !== CONFIG_SCHEMA || hasLegacyConfigFields(configIn)) {
+          try { GM_setValue(STORAGE_KEY, out); } catch (e) { /* 写回失败不影响本次加载 */ }
+        }
+        return out;
       }
     } catch (e) { /* 读取异常时回退默认 */ }
     return normalizeConfig({});
@@ -305,6 +617,80 @@
     return on;
   }
 
+  /* ---------------- 模块生命周期：按当前站点与配置启停 ---------------- */
+  // 每个模块运行时状态：{ active, cleanup: [] }
+  // mount 只构建 UI；activate 在模块于当前站点生效时启动定时任务 / 观察器 /
+  // 事件监听并应用当前样式，可返回清理函数；deactivate 负责额外收尾。
+  // 关闭开关、拉黑站点或 UI 重建时框架调用 deactivate 并执行全部清理函数，
+  // 监听与定时任务真正撤销，不再靠回调里各自判断开关。
+  var moduleStates = Object.create(null);
+
+  function moduleState(id) {
+    return moduleStates[id] || (moduleStates[id] = { active: false, cleanup: [] });
+  }
+
+  function isModuleActive(id) {
+    var st = moduleStates[id];
+    return !!(st && st.active);
+  }
+
+  function disposeModule(def, st) {
+    var list = st.cleanup;
+    st.cleanup = [];
+    for (var i = list.length - 1; i >= 0; i--) {
+      try { list[i](); } catch (e) { /* 单个清理异常不影响其它清理 */ }
+    }
+    if (typeof def.deactivate === "function") {
+      try { def.deactivate(); } catch (e) { /* ignore */ }
+    }
+  }
+
+  function activateModule(def) {
+    var st = moduleState(def.id);
+    if (st.active) return;
+    st.active = true;
+    try {
+      var cleanup = typeof def.activate === "function" ? def.activate() : null;
+      if (typeof cleanup === "function") st.cleanup.push(cleanup);
+      wbDebug("lifecycle", "激活模块 " + def.id);
+    } catch (e) {
+      wbDebug("lifecycle", "激活失败 " + def.id, e && e.message);
+      st.active = false; // 启动失败不留下半套监听
+      disposeModule(def, st);
+    }
+  }
+
+  function deactivateModule(def) {
+    var st = moduleStates[def.id];
+    if (!st || !st.active) return;
+    st.active = false;
+    disposeModule(def, st);
+    wbDebug("lifecycle", "停用模块 " + def.id);
+  }
+
+  // 把各模块激活状态对齐到当前配置：启用 → activate（一次），
+  // 关闭 / 黑名单 / 不在作用域 → deactivate（撤销任务、观察器、监听与样式）
+  function syncModuleLifecycle() {
+    if (!config) return;
+    for (var i = 0; i < MODULE_DEFS.length; i++) {
+      var def = MODULE_DEFS[i];
+      var st = moduleStates[def.id];
+      if (isModuleEnabledHere(def.id)) {
+        if (!st || !st.active) activateModule(def);
+      } else if (st && st.active) {
+        deactivateModule(def);
+      }
+    }
+  }
+
+  function deactivateAllModules() {
+    for (var i = 0; i < MODULE_DEFS.length; i++) {
+      var def = MODULE_DEFS[i];
+      var st = moduleStates[def.id];
+      if (st && st.active) deactivateModule(def);
+    }
+  }
+
   function moduleStatusHere(id) {
     var m = config && config.modules[id];
     if (!m || !m.enabled) return { on: false, text: "已关闭" };
@@ -321,7 +707,7 @@
    * 三个模块就是三个定时器、两个全量观察器，各自唤醒、各自排队，页面越复杂
    * 空转越贵。这里收敛成：
    *   - 单个粗粒度 tick（500ms），任务按自己声明的周期判定是否到期
-   *   - 单个 body 观察器，回调只把「有变化」转告订阅者，防抖仍由模块自己做
+   *   - 单个 body 观察器，回调按订阅者传入的过滤函数剔除无关变更后再派发
    *   - 标签页隐藏时整体停摆，回到前台立刻补跑一轮（不等下一个周期）
    * 注册是幂等的：ensureUI 重建 UI 会重新 mount，重复注册不会叠加任务。
    * ========================================================== */
@@ -329,8 +715,12 @@
   var schedTasks = [];       // [{ fn, every, lastAt }]
   var schedTimer = null;
   var schedVisHooked = false;
-  var bodySubs = [];         // 订阅 body 变更的函数（各自负责防抖）
+  var bodySubs = [];         // [{ fn, filter }] body 变更订阅（各自负责防抖）
   var bodyObs = null;
+
+  function stopSchedTick() {
+    if (schedTimer) { clearInterval(schedTimer); schedTimer = null; }
+  }
 
   function startSchedTick() {
     if (schedTimer) return;
@@ -353,35 +743,490 @@
     }
   }
 
-  // 注册周期任务：同一函数只注册一次（mount 可能被 ensureUI 重复触发）
+  // 注册周期任务：同一函数只注册一次（激活可能被 ensureUI 重复触发）；
+  // 返回注销函数，模块停用时调用后若已无任务则一并停掉定时器
   function everyTask(fn, ms) {
+    var off = function () {
+      for (var i = schedTasks.length - 1; i >= 0; i--) {
+        if (schedTasks[i].fn === fn) schedTasks.splice(i, 1);
+      }
+      if (!schedTasks.length) stopSchedTick();
+    };
     for (var i = 0; i < schedTasks.length; i++) {
-      if (schedTasks[i].fn === fn) { schedTasks[i].every = ms; startSchedTick(); return; }
+      if (schedTasks[i].fn === fn) { schedTasks[i].every = ms; startSchedTick(); return off; }
     }
     schedTasks.push({ fn: fn, every: ms, lastAt: 0 });
     startSchedTick();
+    return off;
   }
 
-  // 订阅 body 子树变更：同一函数只订阅一次；隐藏时不派发
-  function onBodyMutation(fn) {
-    for (var i = 0; i < bodySubs.length; i++) if (bodySubs[i] === fn) return;
-    bodySubs.push(fn);
-    if (bodyObs) return;
-    bodyObs = new MutationObserver(function () {
+  function dropBodySub(fn) {
+    for (var i = bodySubs.length - 1; i >= 0; i--) {
+      if (bodySubs[i].fn === fn) bodySubs.splice(i, 1);
+    }
+    if (!bodySubs.length && bodyObs) {
+      try { bodyObs.disconnect(); } catch (e) { /* ignore */ }
+      bodyObs = null;
+    }
+  }
+
+  // 单条 childList 记录里是否有「会影响布局的元素增删」：
+  // 纯文本 / 注释节点、脚本样式标签、宿主自身以及 ignoreNodeSel 命中的节点都不算
+  function mutationRecordHasElement(rec, ignoreNodeSel) {
+    var added = rec.addedNodes || [];
+    var removed = rec.removedNodes || [];
+    var total = added.length + removed.length;
+    for (var i = 0; i < total; i++) {
+      var node = i < added.length ? added[i] : removed[i - added.length];
+      if (!node || node.nodeType !== 1) continue;
+      if (node.id === HOST_ID) continue;
+      if (ignoreNodeSel && node.matches && node.matches(ignoreNodeSel)) continue;
+      return true;
+    }
+    return false;
+  }
+
+  // 节点是否处于忽略区域内（命中 body / html 时不算：站点常在 body 上挂
+  // modal-open 之类的状态类，不能因此把所有页内变化都过滤掉）
+  function closestMutationZone(el, sel) {
+    if (!el || !el.closest || !sel) return null;
+    var hit = el.closest(sel);
+    if (hit === document.body || hit === document.documentElement) return null;
+    return hit;
+  }
+
+  // 判断一批 DOM 变更里是否有需要模块重新应用的变化，供 onBodyMutation 的
+  // filter 使用。opts：
+  //   ignoreTargetSel：变更发生在其内部（含自身）时忽略，如弹窗、正文、卡片内容区
+  //   ignoreNodeSel：新增 / 移除节点命中该选择器时忽略，如脚本样式、卡片节点
+  //   onlyInside：只关心该元素内部的变更（雪球导航已定位时只看导航列内部）
+  //   force：额外优先判定，返回 true 直接视为相关（如布局容器已脱离文档）
+  function mutationRelevant(records, opts) {
+    if (!records || !records.length) return false;
+    opts = opts || {};
+    if (typeof opts.force === "function") {
+      try { if (opts.force(records)) return true; } catch (e) { /* ignore */ }
+    }
+    var ignoreTarget = opts.ignoreTargetSel || "";
+    var onlyInside = opts.onlyInside || null;
+    for (var i = 0; i < records.length; i++) {
+      var rec = records[i];
+      if (!rec || (rec.type && rec.type !== "childList")) continue;
+      var t = rec.target;
+      var tel = t && t.nodeType === 1 ? t : (t && t.parentElement);
+      if (onlyInside && (!tel || !onlyInside.contains || !onlyInside.contains(tel))) continue;
+      if (ignoreTarget && closestMutationZone(tel, ignoreTarget)) continue;
+      if (mutationRecordHasElement(rec, opts.ignoreNodeSel)) return true;
+    }
+    return false;
+  }
+
+  // 订阅 body 子树变更：返回注销函数；无订阅者时断开观察器（隐藏时不派发）。
+  // filter 可选：function (records) 返回 false 时本次批次不派发给 fn，
+  // 模块用它跳过与自身无关的 DOM 更新，不必等到回调里再启动防抖定时器
+  function onBodyMutation(fn, filter) {
+    var off = function () { dropBodySub(fn); };
+    var hasFilter = typeof filter === "function" ? filter : null;
+    for (var i = 0; i < bodySubs.length; i++) {
+      if (bodySubs[i].fn === fn) {
+        bodySubs[i].filter = hasFilter;
+        return off;
+      }
+    }
+    bodySubs.push({ fn: fn, filter: hasFilter });
+    if (bodyObs) return off;
+    bodyObs = new MutationObserver(function (records) {
       if (document.hidden) return;
-      for (var j = 0; j < bodySubs.length; j++) {
-        try { bodySubs[j](); } catch (e) { /* ignore */ }
+      var subs = bodySubs.slice();
+      for (var j = 0; j < subs.length; j++) {
+        var sub = subs[j];
+        if (bodySubs.indexOf(sub) < 0) continue; // 本轮派发过程中已被注销
+        if (sub.filter) {
+          // 过滤函数异常时宁可派发也不能漏掉布局更新
+          var pass = true;
+          try { pass = !!sub.filter(records); } catch (e) { pass = true; }
+          if (!pass) continue;
+        }
+        try { sub.fn(records); } catch (e) { /* ignore */ }
       }
     });
+    var obs = bodyObs;
     var attach = function () {
-      if (document.body) bodyObs.observe(document.body, { childList: true, subtree: true });
+      if (bodyObs !== obs) return; // 挂载前订阅已全部注销，不再观察
+      if (document.body) obs.observe(document.body, { childList: true, subtree: true });
     };
     if (document.body) attach();
     else document.addEventListener("DOMContentLoaded", attach);
+    return off;
   }
 
   /* ==========================================================
-   * 四、共享基础设施（Shadow DOM / Toast / 拖拽），供各模块复用
+   * 四、共享几何识别：主栏 + 侧栏（雪球 / 知乎等布局改写模块复用）
+   * ----------------------------------------------------------
+   * 站点改版换掉布局类名时，按「左宽右窄、垂直并排」的几何特征识别页面级
+   * 主栏与侧栏，并打上模块专属标记；类名规则失效时作为兜底，复检不通过时
+   * 自动撤标。两个站点模块共用同一套扫描/配对/复检/清理逻辑，避免各自维护
+   * 一份后行为漂移。
+   *
+   * 用法：
+   *   var geo = wbLayoutGeometry({
+   *     sideAttr: "data-wb-xq-side", mainAttr: "data-wb-xq-main", doneAttr: "data-wb-xq-done",
+   *     denySel: XQ_DENY_SEL,          // 弹窗 / 抽屉 / 正文内部不参与（可选）
+   *     scanDepth: 5, maxChildren: 40, // 布局层扫描深度与子元素上限
+   *     skipPair: function (el) { ... }, // 命中特定类名的容器不做配对（可选）
+   *     tag: "xueqiuWide"              // 调试日志的模块标签（可选）
+   *   });
+   *   geo.scan() -> boolean             // 扫描并打标，返回本轮是否命中
+   *   geo.revalidate(displayDirty)      // 复检已标记容器，按需重判主栏 display
+   *   geo.clearAll()                    // 撤掉全部 side / main / done 标记
+   * ========================================================== */
+  function wbLayoutGeometry(opts) {
+    opts = opts || {};
+    var sideAttr = opts.sideAttr || "data-wb-geo-side";
+    var mainAttr = opts.mainAttr || "data-wb-geo-main";
+    var doneAttr = opts.doneAttr || "data-wb-geo-done";
+    var denySel = opts.denySel || "";
+    var scanDepth = opts.scanDepth || 5;
+    var maxChildren = opts.maxChildren || 40;
+    var skipPair = typeof opts.skipPair === "function" ? opts.skipPair : null;
+    var logTag = opts.tag || "geometry";
+
+    function clearMarks(c, side, main) {
+      if (c) c.removeAttribute(doneAttr);
+      if (side) side.removeAttribute(sideAttr);
+      if (main) main.removeAttribute(mainAttr);
+    }
+
+    // 在容器内识别「主栏 + 右侧栏」组合（纯几何特征，不限布局类型）
+    function detectPair(container, cr) {
+      var kids = [];
+      for (var i = 0; i < container.children.length; i++) {
+        var k = container.children[i];
+        if (k.nodeType !== 1) continue;
+        var kr = k.getBoundingClientRect();
+        if (kr.width >= 100 && kr.height >= 150) kids.push({ el: k, r: kr });
+      }
+      if (kids.length < 2) return null;
+      // 侧栏：宽 200~520px、不足容器 40%、取最靠右的窄列
+      var side = null;
+      for (var j = 0; j < kids.length; j++) {
+        var w = kids[j].r.width;
+        if (w >= 200 && w <= 520 && w < cr.width * 0.4) {
+          if (!side || kids[j].r.left > side.r.left) side = kids[j];
+        }
+      }
+      if (!side) return null;
+      // 固定浮层不是栏位，隐藏它只会让页面少按钮又帮不上忙
+      if (getComputedStyle(side.el).position === "fixed") return null;
+      if (denySel && side.el.closest && side.el.closest(denySel)) return null;
+      // 主栏：侧栏左侧最宽、且与侧栏垂直并排的兄弟元素
+      var main = null;
+      for (var m = 0; m < kids.length; m++) {
+        var kid = kids[m];
+        if (kid.el === side.el || kid.r.left >= side.r.left) continue;
+        if (denySel && kid.el.closest && kid.el.closest(denySel)) continue;
+        if (kid.r.bottom < side.r.top + 50 || kid.r.top > side.r.bottom - 50) continue;
+        if (!main || kid.r.width > main.r.width) main = kid;
+      }
+      if (!main || main.r.width < cr.width * 0.45) return null;
+      return { main: main.el, side: side.el };
+    }
+
+    // 标记命中容器；display=block 的主栏改为 flow-root 重建 BFC
+    // （防止 float:none 后内部 clearfix 误清外层浮动造成正文下沉）
+    function markPair(container, pair) {
+      pair.side.setAttribute(sideAttr, "1");
+      pair.main.setAttribute(mainAttr,
+        getComputedStyle(pair.main).display === "block" ? "block" : "1");
+      container.setAttribute(doneAttr, "1");
+      wbDebug(logTag, "几何配对命中", {
+        main: String(pair.main.className || "").slice(0, 80),
+        side: String(pair.side.className || "").slice(0, 80)
+      });
+    }
+
+    // 复检已标记容器：SPA 换页 / 响应式断点切换可能复用节点，原侧栏可能变成
+    // 正文或已不再并排；不符合几何特征就撤标，下一轮扫描重新判定
+    function revalidate(displayDirty) {
+      var containers = document.querySelectorAll("[" + doneAttr + "]");
+      for (var i = 0; i < containers.length; i++) {
+        var c = containers[i];
+        var side = null, main = null;
+        for (var j = 0; j < c.children.length; j++) {
+          var k = c.children[j];
+          if (k.getAttribute(sideAttr) === "1") side = k;
+          else if (k.hasAttribute(mainAttr)) main = k;
+        }
+        if (!side || !main) {
+          clearMarks(c, side, main);
+          wbDebug(logTag, "复检撤销布局标记（容器缺少成对列）");
+          continue;
+        }
+        if (displayDirty) {
+          main.removeAttribute(mainAttr);
+          var real = getComputedStyle(main).display;
+          main.setAttribute(mainAttr,
+            (real === "block" || real === "flow-root") ? "block" : "1");
+        }
+        var cr = c.getBoundingClientRect();
+        var mr = main.getBoundingClientRect();
+        // 侧栏被自身规则隐藏后直接测量恒为 0，临时用行内 !important 恢复显示再测
+        // （同步执行，同一任务内不发生绘制，无闪烁）
+        var prevDisp = side.style.getPropertyValue("display");
+        var prevPrio = side.style.getPropertyPriority("display");
+        side.style.setProperty("display", "block", "important");
+        var sr = side.getBoundingClientRect();
+        if (prevDisp) side.style.setProperty("display", prevDisp, prevPrio);
+        else side.style.removeProperty("display");
+        var ok = cr.width >= 900 &&
+          sr.width >= 200 && sr.width <= 520 && sr.width < cr.width * 0.4 &&
+          mr.width >= cr.width * 0.45 && mr.width > sr.width &&
+          mr.left < sr.left &&
+          !(sr.bottom < mr.top + 50 || sr.top > mr.bottom - 50);
+        if (!ok) {
+          clearMarks(c, side, main);
+          wbDebug(logTag, "复检撤销布局标记（几何不再并排）");
+        }
+      }
+    }
+
+    // 深度受限的布局层扫描：只检查足够大、子元素不多的节点；
+    // 已标记子树直接跳过，未命中节点按深度继续向下。返回本轮是否命中。
+    function scan() {
+      if (!document.body) return false;
+      var vw = window.innerWidth || 0;
+      var hit = false;
+      var queue = [{ el: document.body, depth: 0 }];
+      while (queue.length) {
+        var cur = queue.shift();
+        if (cur.el.children.length > maxChildren) continue;
+        var kids = cur.el.children;
+        for (var i = 0; i < kids.length; i++) {
+          var k = kids[i];
+          if (k.nodeType !== 1) continue;
+          if (k.hasAttribute(doneAttr)) continue;            // 已标记：整棵子树跳过
+          if (denySel && k.closest && k.closest(denySel)) continue; // 正文 / 弹窗内部不动
+          var r = k.getBoundingClientRect();
+          if (r.height < 200 || r.width < 900) continue;
+          if (vw && r.width > vw * 1.1) continue;
+          // 只有一个子元素的包装层不可能是「主栏 + 侧栏」，但需继续向下走
+          if (k.children.length >= 2 && k.children.length <= maxChildren &&
+              !(skipPair && skipPair(k))) {
+            var pair = detectPair(k, r);
+            if (pair) {
+              markPair(k, pair);
+              hit = true;
+              continue; // 命中即不再深入该子树
+            }
+          }
+          if (cur.depth + 1 < scanDepth) queue.push({ el: k, depth: cur.depth + 1 });
+        }
+      }
+      return hit;
+    }
+
+    function clearAll() {
+      var marked = document.querySelectorAll(
+        "[" + sideAttr + "],[" + mainAttr + "],[" + doneAttr + "]");
+      for (var i = 0; i < marked.length; i++) {
+        marked[i].removeAttribute(sideAttr);
+        marked[i].removeAttribute(mainAttr);
+        marked[i].removeAttribute(doneAttr);
+      }
+    }
+
+    return {
+      scan: scan,
+      revalidate: revalidate,
+      clearAll: clearAll,
+      clearMarks: clearMarks,
+      detectPair: detectPair,
+      markPair: markPair
+    };
+  }
+  /* ==========================================================
+   * 五、界面样式与主题（Shadow DOM 内的全部 CSS + 明暗主题判定）
+   * ----------------------------------------------------------
+   * 颜色统一走 :host 上的 CSS 变量：默认浅色，:host([data-wb-theme="dark"])
+   * 覆盖为深色。ui.js 只负责把样式表挂进 Shadow Root，不再内联 CSS。
+   * 主题解析：
+   *   - 配置 theme=light / dark：强制指定
+   *   - 配置 theme=auto（默认）：优先按页面背景亮度自适应（站点自带深色
+   *     主题时面板跟随，不受系统浅色影响），页面无实色背景时回退系统
+   *     prefers-color-scheme
+   * 键盘焦点：按钮 / 输入框 / 下拉 / 文本框统一 :focus-visible 轮廓，
+   * 开关的隐藏 checkbox 通过滑块外圈阴影体现焦点。
+   * ========================================================== */
+  var WB_SHADOW_STYLE_ID = "wb-customizer-shadow-style";
+
+  function wbParseRgb(color) {
+    var m = String(color || "").match(
+      /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+))?\s*\)/i);
+    if (!m) return null;
+    return { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] };
+  }
+
+  // 页面实际背景是否偏暗：沿 body → html 找第一层不透明背景色算相对亮度；
+  // 都是透明/渐变时无法判断，回退系统深色偏好
+  function wbPageIsDark() {
+    try {
+      var nodes = [document.body, document.documentElement];
+      for (var i = 0; i < nodes.length; i++) {
+        if (!nodes[i]) continue;
+        var c = wbParseRgb(getComputedStyle(nodes[i]).backgroundColor);
+        if (!c || c.a < 0.2) continue;
+        var lum = (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) / 255;
+        return lum < 0.5;
+      }
+      if (window.matchMedia) return window.matchMedia("(prefers-color-scheme: dark)").matches;
+    } catch (e) { /* ignore */ }
+    return false;
+  }
+
+  function wbUiTheme() {
+    var pref = (config && config.theme) || "auto";
+    if (pref === "light" || pref === "dark") return pref;
+    return wbPageIsDark() ? "dark" : "light";
+  }
+
+  // 把解析出的明暗主题写到宿主上，Shadow 内 CSS 变量随之切换
+  function wbApplyUiTheme(hostEl) {
+    try {
+      var host = hostEl || document.getElementById(HOST_ID);
+      if (!host) return "";
+      var theme = wbUiTheme();
+      if (host.getAttribute("data-wb-theme") !== theme) {
+        host.setAttribute("data-wb-theme", theme);
+      }
+      if (host.style.colorScheme !== theme) host.style.colorScheme = theme;
+      return theme;
+    } catch (e) { return ""; }
+  }
+
+  function wbShadowCss() {
+    return [
+      ":host{--wb-accent:#2563eb;--wb-ball-bg:#ffffff;--wb-ball-shadow:0 4px 14px rgba(0,0,0,.25);",
+      "--wb-ring-track:rgba(37,99,235,.18);--wb-panel-bg:#ffffff;--wb-panel-fg:#1f2937;",
+      "--wb-border:rgba(128,128,128,.18);--wb-border-strong:rgba(128,128,128,.32);",
+      "--wb-surface:rgba(128,128,128,.04);--wb-muted-bg:rgba(128,128,128,.12);",
+      "--wb-hover-bg:rgba(128,128,128,.15);--wb-switch-off:rgba(128,128,128,.35);",
+      "--wb-switch-on:#2563eb;--wb-input-bg:rgba(128,128,128,.08);--wb-focus:#2563eb;",
+      "--wb-chip-on-bg:#dcfce7;--wb-chip-on-fg:#15803d;--wb-chip-off-bg:#fee2e2;--wb-chip-off-fg:#b91c1c;",
+      "--wb-option-bg:#ffffff;--wb-option-fg:#1f2937;--wb-dirty:#b45309;",
+      "--wb-primary-bg:#2563eb;--wb-primary-hover:#1d4ed8;",
+      "--wb-toast-bg:rgba(17,24,39,.92);--wb-toast-fg:#f9fafb;}",
+
+      ':host([data-wb-theme="dark"]){--wb-accent:#60a5fa;--wb-ball-bg:#1f2937;',
+      "--wb-ball-shadow:0 4px 14px rgba(0,0,0,.5);--wb-ring-track:rgba(96,165,250,.25);",
+      "--wb-panel-bg:#111827;--wb-panel-fg:#e5e7eb;--wb-border:rgba(128,128,128,.22);",
+      "--wb-border-strong:rgba(128,128,128,.38);--wb-surface:rgba(128,128,128,.06);",
+      "--wb-muted-bg:rgba(128,128,128,.16);--wb-hover-bg:rgba(128,128,128,.2);",
+      "--wb-switch-off:rgba(128,128,128,.4);--wb-switch-on:#3b82f6;--wb-input-bg:rgba(128,128,128,.1);",
+      "--wb-focus:#3b82f6;--wb-chip-on-bg:rgba(34,197,94,.2);--wb-chip-on-fg:#4ade80;",
+      "--wb-chip-off-bg:rgba(239,68,68,.2);--wb-chip-off-fg:#f87171;",
+      "--wb-option-bg:#111827;--wb-option-fg:#e5e7eb;--wb-dirty:#fbbf24;}",
+
+      "#wb-ball{position:fixed;width:44px;height:44px;border-radius:50%;background:var(--wb-ball-bg);",
+      "box-shadow:var(--wb-ball-shadow);cursor:pointer;user-select:none;-webkit-user-select:none;",
+      "touch-action:none;opacity:0;transform:translateY(14px) scale(.9);pointer-events:none;",
+      "transition:opacity .25s ease,transform .25s ease;}",
+      "#wb-ball.visible{opacity:.88;transform:translateY(0) scale(1);pointer-events:auto;}",
+      "#wb-ball.visible:hover{opacity:1;transform:scale(1.06);}",
+      "#wb-ball.dragging{transition:none;opacity:1;transform:scale(1.08);cursor:grabbing;}",
+      "#wb-ball svg{position:absolute;inset:0;width:100%;height:100%;}",
+      "#wb-ball .ring-track{fill:none;stroke:var(--wb-ring-track);stroke-width:3;}",
+      "#wb-ball .ring-bar{fill:none;stroke:var(--wb-accent);stroke-width:3;stroke-linecap:round;}",
+      "#wb-ball .arrow{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;",
+      "font-size:19px;font-weight:700;color:var(--wb-accent);line-height:1;padding-bottom:1px;}",
+      "#wb-ball .gear{position:absolute;right:-3px;bottom:-3px;width:17px;height:17px;border-radius:50%;",
+      "background:var(--wb-accent);color:#fff;font-size:10px;line-height:17px;text-align:center;",
+      "opacity:0;transition:opacity .2s ease;pointer-events:auto;}",
+      "#wb-ball.visible:hover .gear{opacity:1;}",
+
+      ".wb-overlay{position:fixed;inset:0;background:rgba(15,23,42,.5);backdrop-filter:blur(2px);",
+      "display:none;align-items:center;justify-content:center;pointer-events:auto;z-index:1;}",
+      ".wb-overlay.open{display:flex;}",
+      ".wb-panel{width:min(560px,94vw);max-height:86vh;overflow:auto;background:var(--wb-panel-bg);",
+      "color:var(--wb-panel-fg);border-radius:16px;box-shadow:0 24px 64px rgba(0,0,0,.4);font-size:14px;",
+      "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;}",
+      ".wb-header{display:flex;align-items:center;gap:10px;padding:15px 18px;",
+      "border-bottom:1px solid var(--wb-border);position:sticky;top:0;background:inherit;}",
+      ".wb-title{font-size:15px;font-weight:700;}",
+      ".wb-host-pill{margin-left:auto;font-family:Consolas,Monaco,monospace;font-size:12px;",
+      "background:var(--wb-muted-bg);padding:3px 10px;border-radius:999px;max-width:220px;",
+      "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}",
+      ".wb-close{border:0;background:transparent;color:inherit;font-size:14px;cursor:pointer;",
+      "padding:4px 8px;border-radius:6px;transition:background .15s;}",
+      ".wb-close:hover{background:var(--wb-hover-bg);}",
+      ".wb-body{padding:12px 16px 4px;}",
+      ".wb-body section{margin:12px 0;padding:12px 14px;border:1px solid var(--wb-border);",
+      "border-radius:12px;background:var(--wb-surface);}",
+      ".wb-mod-head{display:flex;align-items:center;gap:10px;}",
+      ".wb-mod-icon{flex:none;width:26px;height:26px;border-radius:8px;",
+      "background:var(--wb-muted-bg);display:flex;align-items:center;justify-content:center;font-size:14px;}",
+      ".wb-mod-title{display:flex;align-items:center;gap:8px;flex:1;min-width:0;flex-wrap:wrap;}",
+      ".wb-mod-name{font-size:13px;font-weight:700;}",
+      ".wb-switch{position:relative;width:38px;height:21px;flex:none;cursor:pointer;}",
+      ".wb-switch input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer;}",
+      ".wb-switch i{display:block;width:38px;height:21px;border-radius:999px;",
+      "background:var(--wb-switch-off);transition:background .2s;}",
+      ".wb-switch i::after{content:\"\";position:absolute;left:2px;top:2px;width:17px;height:17px;",
+      "border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.35);transition:transform .2s;}",
+      ".wb-switch input:checked + i{background:var(--wb-switch-on);}",
+      ".wb-switch input:checked + i::after{transform:translateX(17px);}",
+      ".wb-scope{margin-top:8px;font-size:12px;opacity:.65;}",
+      ".wb-scope code{font-family:Consolas,Monaco,monospace;}",
+      ".wb-chip{font-size:11px;padding:2px 8px;border-radius:999px;font-weight:600;}",
+      ".wb-chip.on{background:var(--wb-chip-on-bg);color:var(--wb-chip-on-fg);}",
+      ".wb-chip.off{background:var(--wb-chip-off-bg);color:var(--wb-chip-off-fg);}",
+      ".wb-btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center;}",
+      ".wb-panel textarea{width:100%;min-height:72px;font:12px/1.6 Consolas,Monaco,monospace;",
+      "color:inherit;background:var(--wb-input-bg);border:1px solid var(--wb-border-strong);",
+      "border-radius:8px;padding:8px 10px;resize:vertical;outline:none;box-sizing:border-box;",
+      "transition:border-color .15s;}",
+      ".wb-panel textarea.small{min-height:44px;margin-top:8px;}",
+      ".wb-panel textarea:focus{border-color:var(--wb-focus);}",
+      ".wb-panel input[type=number]{font:12px/1.4 Consolas,Monaco,monospace;color:inherit;",
+      "background:var(--wb-input-bg);border:1px solid var(--wb-border-strong);border-radius:6px;",
+      "padding:4px 6px;outline:none;transition:border-color .15s;}",
+      ".wb-panel input[type=number]:focus{border-color:var(--wb-focus);}",
+      ".wb-panel select{font:12px/1.4 Consolas,Monaco,monospace;color:inherit;",
+      "background:var(--wb-input-bg);border:1px solid var(--wb-border-strong);border-radius:6px;",
+      "padding:4px 6px;outline:none;max-width:200px;transition:border-color .15s;}",
+      ".wb-panel select:focus{border-color:var(--wb-focus);}",
+      ".wb-panel select option{color:var(--wb-option-fg);background:var(--wb-option-bg);}",
+      ".wb-setting{display:flex;align-items:center;gap:6px;font-size:12px;opacity:.85;}",
+      ".wb-setting-bool{gap:10px;}",
+      ".wb-hint{font-size:12px;opacity:.6;line-height:1.7;margin:12px 2px 4px;}",
+      ".wb-hint code,.wb-body code{font-family:Consolas,Monaco,monospace;}",
+      ".wb-footer{display:flex;align-items:center;gap:8px;padding:12px 18px;",
+      "border-top:1px solid var(--wb-border);position:sticky;bottom:0;background:inherit;}",
+      ".wb-foot-hint{font-size:12px;opacity:.6;transition:color .2s,opacity .2s;}",
+      ".wb-foot-hint.dirty{opacity:1;color:var(--wb-dirty);font-weight:600;}",
+      ".wb-spacer{flex:1;}",
+      ".wb-btn{border:1px solid var(--wb-border-strong);background:transparent;color:inherit;",
+      "padding:6px 14px;border-radius:8px;font-size:13px;cursor:pointer;",
+      "transition:background .15s,border-color .15s;}",
+      ".wb-btn:hover{background:var(--wb-hover-bg);}",
+      ".wb-primary{background:var(--wb-primary-bg);border-color:var(--wb-primary-bg);color:#fff;font-weight:600;}",
+      ".wb-primary:hover{background:var(--wb-primary-hover);}",
+      ".wb-toast{position:fixed;left:50%;bottom:42px;transform:translateX(-50%) translateY(16px);",
+      "background:var(--wb-toast-bg);color:var(--wb-toast-fg);font-size:13px;padding:8px 16px;border-radius:999px;",
+      "opacity:0;pointer-events:none;transition:opacity .25s ease,transform .25s ease;z-index:2;max-width:80vw;",
+      "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;}",
+      ".wb-toast.show{opacity:1;transform:translateX(-50%) translateY(0);}",
+
+      // 键盘焦点：按钮 / 输入框 / 下拉 / 文本框统一轮廓；开关用滑块外圈阴影
+      ".wb-panel button:focus-visible,.wb-panel textarea:focus-visible,",
+      ".wb-panel input[type=number]:focus-visible,.wb-panel select:focus-visible{",
+      "outline:2px solid var(--wb-focus);outline-offset:2px;}",
+      ".wb-panel .wb-switch input:focus-visible{outline:none;}",
+      ".wb-panel .wb-switch input:focus-visible + i{",
+      "box-shadow:0 0 0 2px var(--wb-panel-bg),0 0 0 4px var(--wb-accent);}"
+    ].join("\n");
+  }
+  /* ==========================================================
+   * 六、共享基础设施（Shadow DOM / Toast / 拖拽），供各模块复用
    * ========================================================== */
   function el(tag, cls) {
     var n = document.createElement(tag);
@@ -390,7 +1235,10 @@
   }
 
   function ensureShadowRoot() {
-    if (shadow) return shadow;
+    if (shadow && shadow.host && shadow.host.isConnected) return shadow;
+    if (shadow) { // 宿主已脱离文档：旧引用全部作废，按新建流程重建
+      shadow = null; ball = null; ringBar = null; panel = null; toastEl = null;
+    }
     var hostEl = document.getElementById(HOST_ID);
     if (!hostEl) {
       hostEl = document.createElement("div");
@@ -402,11 +1250,11 @@
       (document.documentElement || document.body).appendChild(hostEl);
       shadow = hostEl.attachShadow({ mode: "open" });
       buildStyles(shadow);
-      buildToast(shadow);
-      buildPanel(shadow);
+      buildToast(shadow); // 设置面板在首次打开时才构建（ensurePanel）
     } else if (hostEl.shadowRoot) {
       shadow = hostEl.shadowRoot;
     }
+    wbApplyUiTheme(hostEl);
     return shadow;
   }
 
@@ -416,12 +1264,14 @@
   // 滚动位置容易被连带拖动。
   function ensureUI() {
     var hostEl = document.getElementById(HOST_ID);
+    // 面板是懒构建的：从未打开过时 panel 为 null 属正常状态，不触发重建
     var intact = !!(hostEl && hostEl.shadowRoot && shadow &&
-      ball && ball.isConnected && panel && panel.isConnected);
+      ball && ball.isConnected && (!panel || panel.isConnected));
     if (intact) return;
     if (!hostEl) {
+      deactivateAllModules(); // 旧 DOM 已不在文档中，先撤销各模块任务与监听
       shadow = null; ball = null; ringBar = null; panel = null; toastEl = null;
-      ensureShadowRoot(); // 内部完成样式 / Toast / 面板构建
+      ensureShadowRoot(); // 内部完成样式 / Toast 构建
       mountAll();
       return;
     }
@@ -429,119 +1279,33 @@
     if (!root) {
       try { root = hostEl.attachShadow({ mode: "open" }); } catch (e) { return; }
     }
+    // 已构建过的面板随宿主一起重建；保持重建前的打开状态
+    var hadPanel = !!(panel && panel.isConnected);
+    var wasOpen = !!(hadPanel && panel.classList.contains("open"));
+    deactivateAllModules(); // 模块 UI 即将重建：先停任务并撤销页面效果，重建后再激活
     while (root.firstChild) root.removeChild(root.firstChild);
     shadow = root;
     ball = null; ringBar = null; panel = null; toastEl = null;
+    wbApplyUiTheme(hostEl);
     buildStyles(root);
     buildToast(root);
-    buildPanel(root);
+    if (hadPanel) buildPanel(root);
     mountAll();
+    if (wasOpen) openPanel();
   }
 
+  // 重建/首次挂载：先只构建各模块的 UI，再按当前站点与配置激活模块
   function mountAll() {
     MODULE_DEFS.forEach(function (def) {
       try { if (def.mount) def.mount(shadow); } catch (e) { /* 单模块异常不拖垮整体 */ }
     });
-    MODULE_DEFS.forEach(function (def) {
-      try { if (def.refresh) def.refresh(); } catch (e) { /* ignore */ }
-    });
+    syncModuleLifecycle();
   }
 
   function buildStyles(root) {
     var style = document.createElement("style");
-    style.textContent = [
-      "#wb-ball{position:fixed;width:44px;height:44px;border-radius:50%;background:#ffffff;",
-      "box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer;user-select:none;-webkit-user-select:none;",
-      "touch-action:none;opacity:0;transform:translateY(14px) scale(.9);pointer-events:none;",
-      "transition:opacity .25s ease,transform .25s ease;--accent:#2563eb;--ring-track:rgba(37,99,235,.18);}",
-      "@media (prefers-color-scheme: dark){#wb-ball{background:#1f2937;--accent:#60a5fa;",
-      "--ring-track:rgba(96,165,250,.25);box-shadow:0 4px 14px rgba(0,0,0,.5);}}",
-      "#wb-ball.visible{opacity:.88;transform:translateY(0) scale(1);pointer-events:auto;}",
-      "#wb-ball.visible:hover{opacity:1;transform:scale(1.06);}",
-      "#wb-ball.dragging{transition:none;opacity:1;transform:scale(1.08);cursor:grabbing;}",
-      "#wb-ball svg{position:absolute;inset:0;width:100%;height:100%;}",
-      "#wb-ball .ring-track{fill:none;stroke:var(--ring-track);stroke-width:3;}",
-      "#wb-ball .ring-bar{fill:none;stroke:var(--accent);stroke-width:3;stroke-linecap:round;}",
-      "#wb-ball .arrow{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;",
-      "font-size:19px;font-weight:700;color:var(--accent);line-height:1;padding-bottom:1px;}",
-      "#wb-ball .gear{position:absolute;right:-3px;bottom:-3px;width:17px;height:17px;border-radius:50%;",
-      "background:var(--accent);color:#fff;font-size:10px;line-height:17px;text-align:center;",
-      "opacity:0;transition:opacity .2s ease;pointer-events:auto;}",
-      "#wb-ball.visible:hover .gear{opacity:1;}",
-
-      ".wb-overlay{position:fixed;inset:0;background:rgba(15,23,42,.5);backdrop-filter:blur(2px);",
-      "display:none;align-items:center;justify-content:center;pointer-events:auto;z-index:1;}",
-      ".wb-overlay.open{display:flex;}",
-      ".wb-panel{width:min(560px,94vw);max-height:86vh;overflow:auto;background:#ffffff;color:#1f2937;",
-      "border-radius:16px;box-shadow:0 24px 64px rgba(0,0,0,.4);font-size:14px;",
-      "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;}",
-      "@media (prefers-color-scheme: dark){.wb-panel{background:#111827;color:#e5e7eb;}}",
-      ".wb-header{display:flex;align-items:center;gap:10px;padding:15px 18px;",
-      "border-bottom:1px solid rgba(128,128,128,.18);position:sticky;top:0;background:inherit;}",
-      ".wb-title{font-size:15px;font-weight:700;}",
-      ".wb-host-pill{margin-left:auto;font-family:Consolas,Monaco,monospace;font-size:12px;",
-      "background:rgba(128,128,128,.12);padding:3px 10px;border-radius:999px;max-width:220px;",
-      "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}",
-      ".wb-close{border:0;background:transparent;color:inherit;font-size:14px;cursor:pointer;",
-      "padding:4px 8px;border-radius:6px;transition:background .15s;}",
-      ".wb-close:hover{background:rgba(128,128,128,.15);}",
-      ".wb-body{padding:12px 16px 4px;}",
-      ".wb-body section{margin:12px 0;padding:12px 14px;border:1px solid rgba(128,128,128,.16);",
-      "border-radius:12px;background:rgba(128,128,128,.04);}",
-      "@media (prefers-color-scheme: dark){.wb-body section{background:rgba(128,128,128,.06);}}",
-      ".wb-mod-head{display:flex;align-items:center;gap:10px;}",
-      ".wb-mod-icon{flex:none;width:26px;height:26px;border-radius:8px;",
-      "background:rgba(128,128,128,.12);display:flex;align-items:center;justify-content:center;font-size:14px;}",
-      ".wb-mod-title{display:flex;align-items:center;gap:8px;flex:1;min-width:0;flex-wrap:wrap;}",
-      ".wb-mod-name{font-size:13px;font-weight:700;}",
-      ".wb-switch{position:relative;width:38px;height:21px;flex:none;cursor:pointer;}",
-      ".wb-switch input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer;}",
-      ".wb-switch i{display:block;width:38px;height:21px;border-radius:999px;",
-      "background:rgba(128,128,128,.35);transition:background .2s;}",
-      ".wb-switch i::after{content:\"\";position:absolute;left:2px;top:2px;width:17px;height:17px;",
-      "border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.35);transition:transform .2s;}",
-      ".wb-switch input:checked + i{background:#2563eb;}",
-      ".wb-switch input:checked + i::after{transform:translateX(17px);}",
-      "@media (prefers-color-scheme: dark){.wb-switch input:checked + i{background:#3b82f6;}}",
-      ".wb-scope{margin-top:8px;font-size:12px;opacity:.65;}",
-      ".wb-scope code{font-family:Consolas,Monaco,monospace;}",
-      ".wb-chip{font-size:11px;padding:2px 8px;border-radius:999px;font-weight:600;}",
-      ".wb-chip.on{background:#dcfce7;color:#15803d;}",
-      ".wb-chip.off{background:#fee2e2;color:#b91c1c;}",
-      "@media (prefers-color-scheme: dark){.wb-chip.on{background:rgba(34,197,94,.2);color:#4ade80;}",
-      ".wb-chip.off{background:rgba(239,68,68,.2);color:#f87171;}}",
-      ".wb-btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center;}",
-      ".wb-panel textarea{width:100%;min-height:72px;font:12px/1.6 Consolas,Monaco,monospace;",
-      "color:inherit;background:rgba(128,128,128,.08);border:1px solid rgba(128,128,128,.3);",
-      "border-radius:8px;padding:8px 10px;resize:vertical;outline:none;box-sizing:border-box;",
-      "transition:border-color .15s;}",
-      ".wb-panel textarea.small{min-height:44px;margin-top:8px;}",
-      ".wb-panel textarea:focus{border-color:#2563eb;}",
-      ".wb-panel input[type=number]{font:12px/1.4 Consolas,Monaco,monospace;color:inherit;",
-      "background:rgba(128,128,128,.08);border:1px solid rgba(128,128,128,.3);border-radius:6px;",
-      "padding:4px 6px;outline:none;transition:border-color .15s;}",
-      ".wb-panel input[type=number]:focus{border-color:#2563eb;}",
-      ".wb-setting{display:flex;align-items:center;gap:6px;font-size:12px;opacity:.85;}",
-      ".wb-hint{font-size:12px;opacity:.6;line-height:1.7;margin:12px 2px 4px;}",
-      ".wb-hint code,.wb-body code{font-family:Consolas,Monaco,monospace;}",
-      ".wb-footer{display:flex;align-items:center;gap:8px;padding:12px 18px;",
-      "border-top:1px solid rgba(128,128,128,.18);position:sticky;bottom:0;background:inherit;}",
-      ".wb-foot-hint{font-size:12px;opacity:.6;transition:color .2s,opacity .2s;}",
-      ".wb-foot-hint.dirty{opacity:1;color:#b45309;font-weight:600;}",
-      "@media (prefers-color-scheme: dark){.wb-foot-hint.dirty{color:#fbbf24;}}",
-      ".wb-spacer{flex:1;}",
-      ".wb-btn{border:1px solid rgba(128,128,128,.35);background:transparent;color:inherit;",
-      "padding:6px 14px;border-radius:8px;font-size:13px;cursor:pointer;",
-      "transition:background .15s,border-color .15s;}",
-      ".wb-btn:hover{background:rgba(128,128,128,.12);}",
-      ".wb-primary{background:#2563eb;border-color:#2563eb;color:#fff;font-weight:600;}",
-      ".wb-primary:hover{background:#1d4ed8;}",
-      ".wb-toast{position:fixed;left:50%;bottom:42px;transform:translateX(-50%) translateY(16px);",
-      "background:rgba(17,24,39,.92);color:#f9fafb;font-size:13px;padding:8px 16px;border-radius:999px;",
-      "opacity:0;pointer-events:none;transition:opacity .25s ease,transform .25s ease;z-index:2;max-width:80vw;",
-      "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;}",
-      ".wb-toast.show{opacity:1;transform:translateX(-50%) translateY(0);}"
-    ].join("\n");
+    style.id = WB_SHADOW_STYLE_ID;
+    style.textContent = wbShadowCss();
     root.appendChild(style);
   }
 
@@ -657,7 +1421,7 @@
   }
 
   /* ==========================================================
-   * 五、模块：回到顶部悬浮球（配置命名空间 modules.backToTop）
+   * 七、模块：回到顶部悬浮球（配置命名空间 modules.backToTop）
    * ========================================================== */
   function buildBall(root) {
     ball = el("div");
@@ -696,7 +1460,8 @@
 
   function applyBallPos() {
     if (!ball) return;
-    var pos = config.modules.backToTop.btnPos ||
+    // 旧版 / 损坏的 btnPos（缺字段、非数字）回退默认位置，避免 NaNpx 让悬浮球定位失效
+    var pos = sanitizeBallPos(config.modules.backToTop.btnPos) ||
       { left: window.innerWidth - BALL_SIZE - 36, top: Math.round(window.innerHeight * 0.72) };
     ball.style.left = clamp(pos.left, 4, Math.max(4, window.innerWidth - BALL_SIZE - 4)) + "px";
     ball.style.top = clamp(pos.top, 4, Math.max(4, window.innerHeight - BALL_SIZE - 4)) + "px";
@@ -704,7 +1469,6 @@
 
   var rafPending = false;
   function ballOnScroll() {
-    ensureUI();
     if (rafPending) return;
     rafPending = true;
     requestAnimationFrame(function () {
@@ -735,12 +1499,22 @@
     toast("已重置悬浮球位置");
   }
 
+  // 激活：按当前滚动位置显示并同步进度环；停用/拉黑时隐藏悬浮球并停止派发滚动钩子
+  function activateBackToTop() {
+    applyBallPos();
+    updateBallState();
+    return function () {
+      if (ball) ball.classList.remove("visible");
+    };
+  }
+
   defineModule({
     id: "backToTop",
     label: "回到顶部悬浮球",
     icon: "⬆️",
     defaults: { showThreshold: 200, btnPos: null },
     mount: function (root) { buildBall(root); applyBallPos(); },
+    activate: activateBackToTop,
     refresh: function () { applyBallPos(); updateBallState(); },
     onScroll: function () { ballOnScroll(); },
     onResize: function () { applyBallPos(); },
@@ -750,13 +1524,13 @@
   });
 
   /* ==========================================================
-   * 六、B站随机播放：共享底座（配置命名空间 modules.biliRandom）
+   * 八、B站随机播放：共享底座（配置命名空间 modules.biliRandom）
    * ----------------------------------------------------------
    * 合集/分P 页、/list/ 列表页、投稿页三个场景共用：
    *   - 随机播放按钮的创建（createShuffleButton）
    *   - 播放器 next/prev 的接管（patchPlayerNav）
    *   - video ended 的接管（hookVideoEnded）
-   *   - 页面注册与调度（registerBiliPage + hookBiliRoute）
+   *   - 页面注册与调度（registerBiliPage + activateBiliRoute）
    * 各场景文件只提供「匹配条件 + 路由刷新 + 秒级 tick」三个入口。
    * ========================================================== */
   var ICON_SHUFFLE = '<path fill="currentColor" d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/>';
@@ -833,6 +1607,30 @@
     p.next = p[kNext];
     p.prev = p[kPrev];
     p[kHooked] = true;
+    wbDebug("biliRandom", "接管 player.next / prev", { tag: tag });
+  }
+
+  // 停用时撤回 player.next/prev 接管：只恢复仍是本模块挂上的方法，
+  // 不覆盖页面后来自己替换过的实现
+  function unpatchPlayerNav(tag) {
+    var p = null;
+    try { p = unsafeWindow.player; } catch (e) { return; }
+    if (!p) return;
+    var kHooked = "__wb" + tag + "Hooked",
+        kNext = "__wb" + tag + "Next",
+        kPrev = "__wb" + tag + "Prev",
+        kOrigNext = "__wb" + tag + "OrigNext",
+        kOrigPrev = "__wb" + tag + "OrigPrev";
+    if (!p[kHooked]) return;
+    if (p.next === p[kNext] && typeof p[kOrigNext] === "function") p.next = p[kOrigNext];
+    if (p.prev === p[kPrev] && typeof p[kOrigPrev] === "function") p.prev = p[kOrigPrev];
+    p[kHooked] = false;
+    wbDebug("biliRandom", "恢复 player.next / prev", { tag: tag });
+  }
+
+  function unpatchAllPlayerNav() {
+    unpatchPlayerNav("Pod");
+    unpatchPlayerNav("List");
   }
 
   // 自动连播兜底：给当前 video 挂 ended 监听。flag 用 dataset 打标（video 元素
@@ -864,31 +1662,64 @@
 
   function onRouteRefresh() { biliDispatch("route"); }
 
-  // B站是 SPA：路由变化时刷新 UI（仅 B 站页面挂钩），定时器兜底重挂
-  function hookBiliRoute() {
-    if (hookBiliRoute.done) return; // mount 可能被 ensureUI 再次触发，防重复挂钩
-    hookBiliRoute.done = true;
-    if (!isBiliHost()) return;
-    if (location.hostname === "www.bilibili.com") try {
-      ["pushState", "replaceState"].forEach(function (name) {
-        var orig = history[name];
-        if (typeof orig !== "function") return;
-        history[name] = function () {
-          var ret = orig.apply(this, arguments);
-          try { onRouteRefresh(); } catch (e) { /* ignore */ }
-          return ret;
-        };
-      });
-      window.addEventListener("popstate", onRouteRefresh);
-    } catch (e) { /* 页面限制改写 history 时忽略 */ }
+  // 移除本模块注入的所有随机播放按钮（停用时立即撤回，不等页面重渲染）
+  function removeBiliButtons() {
+    var ids = ["wb-shuffle-btn", "wb-list-shuffle-btn", "wb-playlist-controls"];
+    for (var i = 0; i < ids.length; i++) {
+      var el = document.getElementById(ids[i]);
+      if (el && el.parentNode) el.parentNode.removeChild(el);
+    }
+    var extra = document.querySelectorAll(".wb-shuffle-btn");
+    for (var j = 0; j < extra.length; j++) {
+      if (extra[j].parentNode) extra[j].parentNode.removeChild(extra[j]);
+    }
+  }
+
+  // 激活：挂路由监听 + 周期任务并立即渲染；返回清理函数，停用时恢复 history
+  // 原方法、撤掉 popstate 监听与定时任务、移除注入按钮
+  function activateBiliRoute() {
+    if (!isBiliHost()) return null;
+    var cleanups = [];
+    if (location.hostname === "www.bilibili.com") {
+      try {
+        ["pushState", "replaceState"].forEach(function (name) {
+          var orig = history[name];
+          if (typeof orig !== "function") return;
+          var patched = function () {
+            var ret = orig.apply(this, arguments);
+            try { onRouteRefresh(); } catch (e) { /* ignore */ }
+            return ret;
+          };
+          history[name] = patched;
+          cleanups.push(function () {
+            // 只恢复仍是我们挂上的版本；页面自己改写过的则不动
+            if (history[name] === patched) history[name] = orig;
+          });
+        });
+      } catch (e) { /* 页面限制改写 history 时忽略 */ }
+      var onPop = function () { try { onRouteRefresh(); } catch (e) { /* ignore */ } };
+      window.addEventListener("popstate", onPop);
+      cleanups.push(function () { window.removeEventListener("popstate", onPop); });
+    }
 
     // 每秒只做廉价检查（按钮重挂/播放器钩子/ended 钩子），走共享调度器；
     // 各场景的昂贵扫描在各自的 onTick 里自行降频，且后台标签完全跳过
-    everyTask(function () {
+    cleanups.push(everyTask(function () {
       if (!document.getElementById(HOST_ID)) return;
       biliDispatch("tick");
-    }, 1000);
+    }, 1000));
     onRouteRefresh();
+    wbDebug("biliRandom", "激活 B 站路由监听与秒级检查", { host: location.hostname });
+
+    return function () {
+      for (var i = cleanups.length - 1; i >= 0; i--) {
+        try { cleanups[i](); } catch (e) { /* ignore */ }
+      }
+      try {
+        unpatchAllPlayerNav();
+        removeBiliButtons();
+      } catch (e) { /* ignore */ }
+    };
   }
 
   defineModule({
@@ -897,12 +1728,12 @@
     icon: "🎲",
     hosts: ["www.bilibili.com", "space.bilibili.com"],
     defaults: {},
-    mount: function () { hookBiliRoute(); },
+    activate: activateBiliRoute,
     refresh: function () { onRouteRefresh(); }
   });
 
   /* ==========================================================
-   * 七、B站合集 / 分P 随机播放（/video/ 页，modules.biliRandom 场景一）
+   * 九、B站合集 / 分P 随机播放（/video/ 页，modules.biliRandom 场景一）
    * ----------------------------------------------------------
    * 参考 Chrome 扩展 BilibiliPlaylistController 的合作式交互模型：
    *   - 数据层：维护合集「当前播放顺序」数组，一键随机打乱（当前视频置顶）
@@ -1300,7 +2131,8 @@
   // player.next/prev 的替换实现：自定义顺序启用时按 biliOrder 导航，
   // 否则回退 B 站原生方法（行为与默认完全一致）
   function biliNavigate(direction, origFn, self, args) {
-    if (orderMode === "custom" && biliOrder && biliOrder.length > 1) {
+    if (isModuleEnabledHere("biliRandom") && orderMode === "custom" &&
+        biliOrder && biliOrder.length > 1) {
       var idx = currentOrderIndex();
       if (idx !== -1) {
         var n = direction === "next" ? idx + 1 : idx - 1;
@@ -1324,7 +2156,9 @@
   // 自动连播兜底：视频播放结束时按自定义顺序继续（仅 custom 模式生效）
   function hookBiliVideoEnded() {
     hookVideoEnded("wbEndedHooked", function () {
-      if (orderMode === "custom") biliNavigate("next", null, null, null);
+      if (isModuleEnabledHere("biliRandom") && orderMode === "custom") {
+        biliNavigate("next", null, null, null);
+      }
     });
   }
 
@@ -1352,7 +2186,7 @@
   });
 
   /* ==========================================================
-   * 八、B站视频列表播放页随机播放（/list/<mid>，modules.biliRandom 场景二）
+   * 十、B站视频列表播放页随机播放（/list/<mid>，modules.biliRandom 场景二）
    * ----------------------------------------------------------
    * 列表播放页右侧「UP主的全部视频」面板，B 站只提供 顺序/倒序 两种顺序，
    * 没有随机。这里在面板头部（顺序播放图标右侧）注入「随机播放」：
@@ -1547,6 +2381,7 @@
 
   // 打乱顺序里的下一集；未启用 / 当前集不在顺序里 / 已到边界都返回 null
   function listNeighbor(step) {
+    if (!isModuleEnabledHere("biliRandom")) return null;
     var st = loadListState();
     if (!st || st.mid !== listMid()) return null;
     var i = st.order.indexOf(listActiveBvid());
@@ -1663,7 +2498,7 @@
   });
 
   /* ==========================================================
-   * 九、B站投稿页随机入口（space.bilibili.com/<mid>/upload/video，
+   * 十一、B站投稿页随机入口（space.bilibili.com/<mid>/upload/video，
    *     modules.biliRandom 场景三）
    * ----------------------------------------------------------
    * 投稿页「播放全部」旁注入「随机播放」：随机取当前页一张卡片，带
@@ -1720,8 +2555,8 @@
   });
 
   /* ==========================================================
-   * 十、模块：雪球优化（配置命名空间 modules.xueqiuWide）
-   * 隐藏右侧栏并拉宽正文 + 防页面自动跳顶（内嵌能力，无独立开关）
+   * 十二、模块：雪球优化（配置命名空间 modules.xueqiuWide）
+   * 隐藏右侧栏并拉宽正文 + 防页面自动跳顶（内嵌能力，开关与阈值在模块设置中）
    * ----------------------------------------------------------
    * 两层策略：
    * 1) 精确选择器：首页/时间线页两栏为 AnonymousHome_container_2te 容器，
@@ -1733,14 +2568,14 @@
    * 2) 通用兜底：其余页面（个股页等）运行时按几何特征识别「主栏 + 右侧窄列」，
    *    只在 body 往下 5 层内的布局层扫描，跳过 article / 弹窗内部与 fixed 浮层。
    * 定时器 + MutationObserver 双驱动：雪球是 SPA，路由切换/动态渲染后自动
-   * 重新识别；模块关闭时标记与样式表一并撤下，页面还原为原状。
+   * 重新识别；变更订阅按内容区域过滤，信息流 / 正文 / 弹窗内的刷新不触发调度。
+   * 模块关闭时标记与样式表一并撤下，页面还原为原状。
    * ========================================================== */
   var XQ_STYLE_ID = "wb-xq-wide-style";
   var XQ_DYN_ID = "wb-xq-wide-dyn";
 
   var xqWideCssDone = false;
-  var xqWideHooked = false;
-  var xqWideScheduled = false;
+  var xqWideTimer = null;    // DOM 变更合并定时的句柄（停用时取消）
   var xqCheckAt = 0;         // 上次复检时间（便宜，独立节流）
   var xqScanAt = 0;          // 上次全量扫描时间（贵，按是否命中降频）
   var xqScanHit = false;     // 上次扫描是否命中（未命中则降频，避免持续整页读布局）
@@ -1760,8 +2595,32 @@
     '[class*="modal"],[class*="Modal"],[class*="drawer"],[class*="Drawer"],' +
     '[class*="popup"],[class*="Popup"]';
 
-  var XQ_SCAN_DEPTH = 5;     // 布局层扫描深度上限（body 往下）
-  var XQ_MAX_CHILDREN = 40;  // 直接子元素多于此值即视为列表容器，不再往里扫
+  // DOM 变更过滤：这些区域里的 childList 变化只是内容刷新（信息流卡片、
+  // 正文、弹窗等），不会改变「主栏 + 侧栏」布局结构，也不是左侧导航入口；
+  // 雪球优化与雪球精简导航共用（两个模块在同一个 IIFE 作用域内）。
+  var XQ_MUTATION_IGNORE_SEL = XQ_DENY_SEL + ',' +
+    '[data-wb-xq-side],[data-wb-xq-main],[class*="home__col--lf"],' +
+    '[class*="home__col--rt"],[class*="stock__main"],[class*="stock__side"],' +
+    '[class*="user__col--middle"],[class*="user__col--right"],' +
+    '[class*="user__col--rt"],[class*="profiles__side"],' +
+    '[class*="profiles__main__container"] > div:not([class*="profiles__side"])';
+  var XQ_MUTATION_IGNORE_NODE_SEL = "script,style,link,template";
+
+  // 几何兜底：布局层扫描 / 配对 / 标记复检 / 清理统一交给共享模块。
+  // 雪球精确类名页（home__col-- / stock__）布局容器命中精确规则，不再做配对扫描
+  var xqGeo = wbLayoutGeometry({
+    sideAttr: "data-wb-xq-side",
+    mainAttr: "data-wb-xq-main",
+    doneAttr: "data-wb-xq-done",
+    denySel: XQ_DENY_SEL,
+    scanDepth: 5,
+    maxChildren: 40,
+    tag: "xueqiuWide",
+    skipPair: function (el) {
+      var cls = String(el.className || "");
+      return cls.indexOf("home__col--") >= 0 || cls.indexOf("stock__") >= 0;
+    }
+  });
 
   function ensureXqWideCss() {
     if (!document.head) return;
@@ -1870,113 +2729,10 @@
 
   // 清除全部标记（模块关闭/黑名单生效时还原原状）
   function xqMarkCleanup() {
-    var marked = document.querySelectorAll(
-      "[data-wb-xq-side],[data-wb-xq-main],[data-wb-xq-done],[data-wb-xq-scope]");
-    for (var i = 0; i < marked.length; i++) {
-      var n = marked[i];
-      n.removeAttribute("data-wb-xq-side");
-      n.removeAttribute("data-wb-xq-main");
-      n.removeAttribute("data-wb-xq-done");
-      n.removeAttribute("data-wb-xq-scope");
-    }
+    xqGeo.clearAll();
+    var scopes = document.querySelectorAll("[data-wb-xq-scope]");
+    for (var i = 0; i < scopes.length; i++) scopes[i].removeAttribute("data-wb-xq-scope");
     xqScopeEl = null;
-  }
-
-  // 清除单个容器上的全部标记（复检不通过时调用，下一轮扫描按新布局重新判定）
-  function xqClearContainerMarks(c, side, main) {
-    c.removeAttribute("data-wb-xq-done");
-    if (side) side.removeAttribute("data-wb-xq-side");
-    if (main) main.removeAttribute("data-wb-xq-main");
-  }
-
-  // 复检已标记容器：SPA 路由切换会复用 DOM 节点、页面加载中间态可能与最终布局不同，
-  // 原「侧栏」可能已变成正文却仍被 display:none（整块正文消失）。
-  // 每轮按打标时的同一套几何特征复检，不通过即清除标记，实现自愈。
-  function xqRevalidateMarks() {
-    var containers = document.querySelectorAll("[data-wb-xq-done]");
-    for (var i = 0; i < containers.length; i++) {
-      var c = containers[i];
-      var side = null, main = null;
-      for (var j = 0; j < c.children.length; j++) {
-        var k = c.children[j];
-        if (k.getAttribute("data-wb-xq-side") === "1") side = k;
-        else if (k.hasAttribute("data-wb-xq-main")) main = k;
-      }
-      if (!side || !main) { xqClearContainerMarks(c, side, main); continue; }
-      // flow-root 是按打标那一刻的 display 定的；窗口缩放跨过响应式断点后站点
-      // 可能把主栏换成 flex/grid，flow-root 会盖掉新布局 → 摘掉属性量一次原始值
-      if (xqDisplayDirty) {
-        main.removeAttribute("data-wb-xq-main");
-        var real = getComputedStyle(main).display;
-        main.setAttribute("data-wb-xq-main",
-          (real === "block" || real === "flow-root") ? "block" : "1");
-      }
-      var cr = c.getBoundingClientRect();
-      var mr = main.getBoundingClientRect();
-      // side 被自身规则 [data-wb-xq-side]{display:none!important} 隐藏，直接测量恒为 0；
-      // 需临时用行内 !important 恢复显示再测量（同步执行，同一任务内不发生绘制，无闪烁）
-      var prevDisp = side.style.getPropertyValue("display");
-      var prevPrio = side.style.getPropertyPriority("display");
-      side.style.setProperty("display", "block", "important");
-      var sr = side.getBoundingClientRect();
-      if (prevDisp) side.style.setProperty("display", prevDisp, prevPrio);
-      else side.style.removeProperty("display");
-      var ok = cr.width >= 900 &&
-        sr.width >= 200 && sr.width <= 520 && sr.width < cr.width * 0.4 &&
-        mr.width >= cr.width * 0.45 && mr.width > sr.width &&
-        mr.left < sr.left &&
-        !(sr.bottom < mr.top + 50 || sr.top > mr.bottom - 50);
-      if (!ok) xqClearContainerMarks(c, side, main);
-    }
-    xqDisplayDirty = false;
-  }
-
-  // 在容器内识别「主栏 + 右侧栏」组合（纯几何特征，不限布局类型），
-  // 返回 {main, side} 或 null
-  function xqDetectPair(container, cr) {
-    var kids = [];
-    for (var i = 0; i < container.children.length; i++) {
-      var k = container.children[i];
-      if (k.nodeType !== 1) continue;
-      var kr = k.getBoundingClientRect();
-      if (kr.width >= 100 && kr.height >= 150) kids.push({ el: k, r: kr });
-    }
-    if (kids.length < 2) return null;
-    // 侧栏：宽度 200~520px、不足容器 40%、取最靠右的窄列
-    var side = null;
-    for (var j = 0; j < kids.length; j++) {
-      var w = kids[j].r.width;
-      if (w >= 200 && w <= 520 && w < cr.width * 0.4) {
-        if (!side || kids[j].r.left > side.r.left) side = kids[j];
-      }
-    }
-    if (!side) return null;
-    // 浮层（回到顶部、客服、播放器等）不是栏位，隐藏它只会让页面少个按钮又帮不上忙
-    if (getComputedStyle(side.el).position === "fixed") return null;
-    // 列自身也要过一遍拦截：首页的登录弹窗 newLogin_modal__login 就作为
-    // 横幅容器的第二个子元素出现过，几何特征与「右侧窄列」完全一致，
-    // 被标记后会一直保持 display:none，连登录框都打不开
-    if (side.el.closest && side.el.closest(XQ_DENY_SEL)) return null;
-    // 主栏：侧栏左侧最宽、且与侧栏垂直并排的兄弟元素
-    var main = null;
-    for (var m = 0; m < kids.length; m++) {
-      var kid = kids[m];
-      if (kid.el === side.el || kid.r.left >= side.r.left) continue;
-      if (kid.el.closest && kid.el.closest(XQ_DENY_SEL)) continue; // 弹窗/浮层不参与
-      if (kid.r.bottom < side.r.top + 50 || kid.r.top > side.r.bottom - 50) continue;
-      if (!main || kid.r.width > main.r.width) main = kid;
-    }
-    if (!main || main.r.width < cr.width * 0.45) return null;
-    return { main: main.el, side: side.el };
-  }
-
-  // 标记命中容器；display=block 的主栏改为 flow-root 重建 BFC（防止 float:none 后
-  // 内部 clearfix 误清外层浮动造成整块正文下沉），flex/grid 等保持原布局
-  function xqMarkPair(container, pair) {
-    pair.side.setAttribute("data-wb-xq-side", "1");
-    pair.main.setAttribute("data-wb-xq-main",
-      getComputedStyle(pair.main).display === "block" ? "block" : "1");
-    container.setAttribute("data-wb-xq-done", "1");
   }
 
   // 中间栏宽度 + 正文最大宽度：都在这里生成，改一次样式表会触发整页重算，
@@ -2019,47 +2775,6 @@
     xqDynStyle.__wbCss = css;
   }
 
-  // 只扫「页面级布局层」：从 body 往下最远 5 层、每层都要求宽度接近视口、
-  // 命中即不再深入。原先对整页 div/main/section 全量遍历并逐个读布局，
-  // 信息流 / 个股页上是几千次强制同步布局，滚动时与站点自身渲染互相拖累。
-  function xqScan() {
-    var vw = window.innerWidth || 0;
-    var queue = [{ el: document.body, depth: 0 }];
-    while (queue.length) {
-      var cur = queue.shift();
-      // 几十个直接子元素只可能是列表，不可能是「主栏 + 侧栏」布局层：
-      // 到此为止，不再逐个读它的子元素布局（信息流页最贵的正是这一步）
-      if (cur.el.children.length > XQ_MAX_CHILDREN) continue;
-      var kids = cur.el.children;
-      for (var i = 0; i < kids.length; i++) {
-        var k = kids[i];
-        if (k.nodeType !== 1) continue;
-        if (k.hasAttribute("data-wb-xq-done")) continue;        // 已标记：整棵子树跳过
-        if (k.closest && k.closest(XQ_DENY_SEL)) continue;      // 正文 / 弹窗内部不动
-        var r = k.getBoundingClientRect();
-        // 宽度/高度不达标就没必要往下找：布局层一定是宽度近千的大块。
-        // 不按视口比例卡下限——雪球容器居中且有 max-width，宽屏上只占视口
-        // 一半左右（1120 / 1920），按 60% 卡会整页识别不到
-        if (r.height < 200 || r.width < 900) continue;
-        if (vw && r.width > vw * 1.1) continue;
-        // 只有一个子元素的包装层本身不可能是「主栏 + 侧栏」，但要继续往下走，
-        // 否则 body > #app > .wrap > .layout 这种单链包装会让扫描整条断掉
-        if (k.children.length >= 2 && k.children.length <= XQ_MAX_CHILDREN) {
-          var cls = String(k.className || "");
-          if (cls.indexOf("home__col--") < 0 && cls.indexOf("stock__") < 0) {
-            var pair = xqDetectPair(k, r);
-            if (pair) {
-              xqMarkPair(k, pair);
-              xqScanHit = true;
-              continue;                                         // 命中则不再深入该子树
-            }
-          }
-        }
-        if (cur.depth + 1 < XQ_SCAN_DEPTH) queue.push({ el: k, depth: cur.depth + 1 });
-      }
-    }
-  }
-
   function applyXqWide() {
     if (!hostIs("xueqiu.com") || !document.body || document.hidden) return;
     if (!isModuleEnabledHere("xueqiuWide")) {
@@ -2082,7 +2797,8 @@
       xqCheckAt = now;
       // 复检放在这里而不是「精确选择器命中就提前 return」之后：
       // 否则 SPA 从启发式页面切到带精确类名的页面时，旧标记永远不会被复检
-      xqRevalidateMarks();
+      xqGeo.revalidate(xqDisplayDirty);
+      xqDisplayDirty = false;
     }
     // 精确选择器命中时仍然继续跑几何兜底：雪球改版换类名（匿名首页是
     // home__col--*、登录版是 user__col--*）时精确规则会静默失效，兜底是
@@ -2090,15 +2806,17 @@
     // 需要启发式扫描的页面按上一轮是否命中降到 2s / 4s
     if (now - xqScanAt < (xqScanHit ? 2000 : 4000)) return;
     xqScanAt = now;
-    xqScanHit = false;
-    xqScan();
+    xqScanHit = xqGeo.scan();
+  }
+
+  function cancelXqWideSchedule() {
+    if (xqWideTimer) { clearTimeout(xqWideTimer); xqWideTimer = null; }
   }
 
   function scheduleXqWide() {
-    if (xqWideScheduled) return;
-    xqWideScheduled = true;
-    setTimeout(function () {
-      xqWideScheduled = false;
+    if (xqWideTimer) return;
+    xqWideTimer = setTimeout(function () {
+      xqWideTimer = null;
       var run = function () { try { applyXqWide(); } catch (e) { /* ignore */ } };
       // DOM 仍在持续变动时立刻改写布局会与站点自身渲染互相拖累：
       // 等这一批变更落定，在下一帧执行
@@ -2107,19 +2825,36 @@
     }, 500);
   }
 
-  function startXqWide() {
-    // 调度只在雪球域名启动，其他站点零开销
-    if (!hostIs("xueqiu.com")) return;
-    if (xqWideHooked) return;
-    xqWideHooked = true;
-    everyTask(function () {
+  // 变更相关性：信息流 / 正文 / 弹窗内部的更新不触发重排；作用域容器被换掉时
+  // 即使变更落在忽略区域也要放行，交给回调里立刻补标
+  function xqWideMutationsRelevant(records) {
+    return mutationRelevant(records, {
+      ignoreTargetSel: XQ_MUTATION_IGNORE_SEL,
+      ignoreNodeSel: XQ_MUTATION_IGNORE_NODE_SEL,
+      force: function () { return !!(xqScopeEl && !xqScopeEl.isConnected); }
+    });
+  }
+
+  // 激活：注册周期任务 / 变更订阅 / 用户交互监听并应用；返回清理函数，
+  // 停用时撤销任务监听并撤下全部样式与标记，页面还原
+  function activateXqWide() {
+    if (!hostIs("xueqiu.com")) return null;
+    xqCheckAt = 0;
+    xqScanAt = 0;
+    xqScanHit = false;
+    xqDisplayDirty = true;
+    xqScopeEl = null;
+    guardLastHref = location.href;
+    guardLastY = window.pageYOffset || document.documentElement.scrollTop || 0;
+    guardLastH = document.documentElement.scrollHeight || 0;
+    guardBusy = false;
+    document.addEventListener("click", guardMarkUserAct, true);
+    document.addEventListener("keydown", guardMarkUserAct, true);
+    var offTask = everyTask(function () {
       if (!document.getElementById(HOST_ID)) return;
-      // 模块关闭时整体跳过：不再每 2s 做一次全页标记清理
-      if (!isModuleEnabledHere("xueqiuWide")) return;
       try { applyXqWide(); } catch (e) { /* ignore */ }
     }, 2000);
-    onBodyMutation(function () {
-      if (!isModuleEnabledHere("xueqiuWide")) return;
+    var offMutation = onBodyMutation(function () {
       // 重渲染把布局容器换掉时 data-wb-xq-scope 会跟着消失，类名规则随即失效，
       // 右栏会露出来直到下一轮防抖（500ms）才补回来——这正是「偶尔闪一下」的来源。
       // isConnected 是 O(1)，发现旧容器已脱离文档就当场补标记，不等防抖。
@@ -2130,7 +2865,20 @@
         } catch (e) { /* ignore */ }
       }
       scheduleXqWide();
-    });
+    }, xqWideMutationsRelevant);
+    try { applyXqWide(); } catch (e) { /* ignore */ }
+    return function () {
+      offTask();
+      offMutation();
+      document.removeEventListener("click", guardMarkUserAct, true);
+      document.removeEventListener("keydown", guardMarkUserAct, true);
+      cancelXqWideSchedule();
+      guardBusy = false;
+      try {
+        xqMarkCleanup();
+        xqRemoveWideCss();
+      } catch (e) { /* ignore */ }
+    };
   }
 
   /* ---------------- 防页面自动跳顶（内嵌于雪球模块，随模块开关生效） ----------------
@@ -2138,12 +2886,12 @@
    * scrollTop 夹回 0 —— 页面「自己跳回顶部」，全过程没有任何 scrollTo /
    * scrollTop 赋值，油猴侧无法提前拦截，只能事后还原。判定条件（全部满足
    * 才动手）：
-   *   1) 一次滚动里位置下坠超过 1200px 且落到顶部 60px 内；
+   *   1) 一次滚动里位置下坠超过跳顶阈值（默认 1200px）且落到顶部 60px 内；
    *   2) 文档高度同时塌陷了「下坠距离的一半」以上——这是区分「站点重渲染」
    *      与「用户把滚动条拖到顶部 / 惯性回弹」的唯一可靠信号：后者位置同样
    *      一次归零，但文档高度不变，不该被抢回来；
    *   3) 不是我们自己（悬浮球/菜单）发起的回顶（guardSelfAt）；
-   *   4) 最近 800ms 内用户没点过任何东西（排除站点自带的回顶按钮）；
+   *   4) 最近静默时间（默认 800ms）内用户没点过任何东西（排除站点自带的回顶按钮）；
    *   5) 地址没变（排除跳转与 SPA 路由切换）；
    *   6) 页面可见。
    * 还原最多重试约 1.2s：站点重渲染期间文档高度可能暂时为 0，一次性
@@ -2155,7 +2903,6 @@
   var guardLastHref = "";   // 最近一次已知地址
   var guardBusy = false;    // 正在还原，期间不处理自身产生的滚动
   var guardTripped = 0;     // 命中次数（仅用于首次提示）
-  var guardHooked = false;  // 交互监听只挂一次（ensureUI 可能重建 UI）
 
   function guardRestore(targetY) {
     guardBusy = true;
@@ -2178,6 +2925,10 @@
     // 而 documentElement.scrollHeight 是一次强制布局计算。判定放在后面，等于让
     // 所有网站为雪球模块的一次布局读取买单——无限流页面上会和站点自身渲染抢主线程
     if (!config || document.hidden || !isModuleEnabledHere("xueqiuWide")) return;
+    var gm = config.modules.xueqiuWide || {};
+    if (gm.jumpGuard === false) return; // 面板开关关闭时不拦截跳顶
+    var minJump = (typeof gm.minJump === "number" && isFinite(gm.minJump)) ? gm.minJump : 1200;
+    var quietMs = (typeof gm.quietMs === "number" && isFinite(gm.quietMs)) ? gm.quietMs : 800;
     var y = window.pageYOffset || document.documentElement.scrollTop || 0;
     var h = document.documentElement.scrollHeight || 0;
     if (guardBusy) { guardLastY = y; guardLastH = h; return; }
@@ -2185,30 +2936,21 @@
     guardLastY = y; guardLastH = h;
     if (location.href !== guardLastHref) { guardLastHref = location.href; return; }
     var dropY = prevY - y;
-    if (dropY < 1200 || y > 60) return;                     // 不是「一大截直接归零」
+    if (dropY < minJump || y > 60) return;                  // 不是「一大截直接归零」
     // 文档高度没跟着塌陷 → 是用户把滚动条拖回顶部或惯性回弹，不能抢
     if (prevH - h < Math.max(600, dropY * 0.5)) return;
     if (Date.now() - guardSelfAt < 2000) return;            // 我们自己的回顶
-    if (Date.now() - guardLastActAt < 800) return;          // 用户刚点过/按过键（多为站内回顶按钮、Home 键）
+    if (Date.now() - guardLastActAt < quietMs) return;      // 用户刚点过/按过键（多为站内回顶按钮、Home 键）
     guardTripped++;
+    wbDebug("xueqiuWide", "阻止页面自动跳顶", { fromY: prevY, heightDrop: prevH - h });
     guardRestore(prevY);
     if (guardTripped === 1) toast("已阻止页面自动跳回顶部");
   }
 
-  function hookGuardUserActivity() {
-    guardLastHref = location.href;
-    guardLastY = window.pageYOffset || document.documentElement.scrollTop || 0;
-    guardLastH = document.documentElement.scrollHeight || 0;
-    if (guardHooked) return;
-    guardHooked = true;
-    // 点击与按键都视为「用户主动操作」：站内自带回顶按钮、Home / Ctrl+Home
-    // 都会让位置一次性归零，这些都不该被还原
-    document.addEventListener("click", function () {
-      guardLastActAt = Date.now();
-    }, true);
-    document.addEventListener("keydown", function () {
-      guardLastActAt = Date.now();
-    }, true);
+  // 点击与按键视为「用户主动操作」：站内自带回顶按钮、Home / Ctrl+Home
+  // 都会让位置一次性归零，这些都不该被还原（监听随模块激活挂上、停用撤下）
+  function guardMarkUserAct() {
+    guardLastActAt = Date.now();
   }
 
   defineModule({
@@ -2218,11 +2960,9 @@
     hosts: ["xueqiu.com"],
     // middleWidth：登录版首页中间栏宽度，0 = 自动拉满
     // maxWidth：拉宽后正文的版心宽度，0 = 不限制（拉满容器）
-    defaults: { middleWidth: 0, maxWidth: 1000 },
-    mount: function () {
-      startXqWide(); applyXqWide();
-      hookGuardUserActivity();
-    },
+    // jumpGuard / minJump / quietMs：防页面自动跳顶开关与判定阈值（默认 1200px / 800ms）
+    defaults: { middleWidth: 0, maxWidth: 1000, jumpGuard: true, minJump: 1200, quietMs: 800 },
+    activate: activateXqWide,
     refresh: function () {
       xqDisplayDirty = true;
       applyXqWide();
@@ -2240,11 +2980,14 @@
       // 拉宽后正文的版心宽度：容器是流式宽度时不设上限会让文字顶到屏幕两侧。
       // 两个下限（300 / 400）与 updateXqDynCss 里的判定共用同一组常量
       { key: "middleWidth", label: "中间栏宽度 (px，0=拉满，≥300 生效)：", min: 0, max: 1600, step: 10 },
-      { key: "maxWidth", label: "正文最大宽度 (px，0=不限，≥400 生效)：", min: 0, max: 2400, step: 50 }
+      { key: "maxWidth", label: "正文最大宽度 (px，0=不限，≥400 生效)：", min: 0, max: 2400, step: 50 },
+      { key: "jumpGuard", label: "防页面自动跳顶", type: "boolean" },
+      { key: "minJump", label: "跳顶判定下坠阈值 (px)：", min: 400, max: 8000, step: 100 },
+      { key: "quietMs", label: "点击 / 按键后静默 (ms)：", min: 0, max: 3000, step: 100 }
     ]
   });
   /* ==========================================================
-   * 十一、模块：雪球精简左侧导航（配置命名空间 modules.xueqiuNav）
+   * 十三、模块：雪球精简左侧导航（配置命名空间 modules.xueqiuNav）
    * 隐藏左侧导航里的「行情 / 基金 / 私募 / 我的资产 / 创作者中心」入口
    * ----------------------------------------------------------
    * 为什么不写成一条按类名的 CSS：这些入口属于登录版左侧导航，类名是 CSS
@@ -2259,7 +3002,7 @@
    *    内联、计数徽标再多包一层时都能整行隐藏，不会留下半行空白。
    * 隐藏靠 data-wb-xqnav 标记 + 一张样式表；模块关闭时标记与样式一并撤下，
    * 入口原样恢复。雪球是 SPA，换页后导航会重渲染，由定时器 + MutationObserver
-   * 重新打标。
+   * 重新打标；导航列已定位时只监听列内部的元素变化，列被替换时自动重新定位。
    * ========================================================== */
   var XQNAV_STYLE_ID = "wb-xq-nav-style";
 
@@ -2278,8 +3021,7 @@
   var XQNAV_MAX_TEXT_NODES = 20000; // 单次扫描的文本节点上限，防异常长页面拖死
 
   var xqnavBox = null;      // 最近一次确认的导航列（站点重渲染会换节点，用 isConnected 判活）
-  var xqnavHooked = false;
-  var xqnavScheduled = false;
+  var xqnavTimer = null;    // DOM 变更合并定时的句柄（停用时取消）
   var xqnavFindMiss = 0;    // 连续没找到导航列的次数（用于退避）
   var xqnavNextFindAt = 0;  // 下一次允许整页查找的时间点
 
@@ -2421,8 +3163,10 @@
         xqnavNextFindAt = now + (urgent
           ? 1000                                                // 有信号：最多 1s 后再试
           : Math.min(15000, 3000 * Math.pow(2, xqnavFindMiss - 1)));
+        wbDebug("xueqiuNav", "未找到导航列", { miss: xqnavFindMiss, retryInMs: xqnavNextFindAt - now });
         return;
       }
+      wbDebug("xueqiuNav", "定位到导航列");
       xqnavFindMiss = 0;
       xqnavNextFindAt = 0;
     }
@@ -2449,11 +3193,14 @@
     xqnavNextFindAt = 0; // 重新启用时立刻可以查
   }
 
+  function xqnavCancelSchedule() {
+    if (xqnavTimer) { clearTimeout(xqnavTimer); xqnavTimer = null; }
+  }
+
   function xqnavSchedule() {
-    if (xqnavScheduled) return;
-    xqnavScheduled = true;
-    setTimeout(function () {
-      xqnavScheduled = false;
+    if (xqnavTimer) return;
+    xqnavTimer = setTimeout(function () {
+      xqnavTimer = null;
       if (typeof requestAnimationFrame === "function") {
         requestAnimationFrame(function () { try { xqnavApply(true); } catch (e) { /* ignore */ } });
       } else {
@@ -2462,21 +3209,42 @@
     }, 400);
   }
 
-  function startXqNav() {
-    if (!hostIs("xueqiu.com")) return;
-    if (xqnavHooked) return;
-    xqnavHooked = true;
+  // 变更相关性：导航列已定位且仍在文档中时，只有列内部的元素增删可能改变
+  // 入口（新渲染的菜单项）；页面其它区域（信息流、正文）的更新一律跳过。
+  // 还没找到导航列或列刚被替换时，按通用规则排除正文 / 弹窗等忽略区域。
+  function xqnavMutationsRelevant(records) {
+    if (xqnavBox && xqnavBox.isConnected) {
+      return mutationRelevant(records, {
+        onlyInside: xqnavBox,
+        ignoreNodeSel: XQ_MUTATION_IGNORE_NODE_SEL
+      });
+    }
+    return mutationRelevant(records, {
+      ignoreTargetSel: XQ_MUTATION_IGNORE_SEL,
+      ignoreNodeSel: XQ_MUTATION_IGNORE_NODE_SEL
+    });
+  }
+
+  // 激活：注册周期任务与变更订阅并应用；返回清理函数，停用时撤销并还原入口
+  function activateXqNav() {
+    if (!hostIs("xueqiu.com")) return null;
+    xqnavFindMiss = 0;
+    xqnavNextFindAt = 0;
+    xqnavBox = null;
     // 换页后导航常在路由切换的几百毫秒后才渲染出来，周期任务兜住这种「没有
     // 明显 DOM 变动信号」的补渲染
-    everyTask(function () {
+    var offTask = everyTask(function () {
       if (!document.getElementById(HOST_ID)) return;
-      if (!isModuleEnabledHere("xueqiuNav")) return;
       try { xqnavApply(); } catch (e) { /* ignore */ }
     }, 3000);
-    onBodyMutation(function () {
-      if (!isModuleEnabledHere("xueqiuNav")) return;
-      xqnavSchedule();
-    });
+    var offMutation = onBodyMutation(function () { xqnavSchedule(); }, xqnavMutationsRelevant);
+    try { xqnavApply(true); } catch (e) { /* ignore */ }
+    return function () {
+      offTask();
+      offMutation();
+      xqnavCancelSchedule();
+      try { xqnavRestore(); } catch (e) { /* ignore */ }
+    };
   }
 
   defineModule({
@@ -2485,9 +3253,7 @@
     icon: "🧭",
     hosts: ["xueqiu.com"],
     defaults: {},
-    mount: function () {
-      startXqNav(); xqnavApply(true);
-    },
+    activate: activateXqNav,
     refresh: function () {
       xqnavFindMiss = 0;
       xqnavNextFindAt = 0;
@@ -2495,7 +3261,7 @@
     }
   });
   /* ==========================================================
-   * 十二、模块：X（推特）隐藏右侧栏（配置命名空间 modules.xSidebarHide）
+   * 十四、模块：X（推特）隐藏右侧栏（配置命名空间 modules.xSidebarHide）
    * ----------------------------------------------------------
    * X 桌面版是三栏布局：左侧导航 header[role=banner]、中间主栏
    * [data-testid="primaryColumn"]、右侧栏 [data-testid="sidebarColumn"]
@@ -2514,14 +3280,15 @@
     return hostIs("x.com") || hostIs("twitter.com");
   }
 
+  function removeXSidebarCss() {
+    var existing = document.getElementById(X_STYLE_ID);
+    if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+  }
+
   function applyXSidebarHide() {
     if (!isXHost()) return; // 其他站点零开销
-    var existing = document.getElementById(X_STYLE_ID);
-    if (!isModuleEnabledHere("xSidebarHide")) {
-      if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
-      return;
-    }
     if (!document.head) return;
+    var existing = document.getElementById(X_STYLE_ID);
     var rules = ['[data-testid="sidebarColumn"]{display:none!important;}'];
     var m = (config && config.modules.xSidebarHide) || {};
     var w = parseFloat(m.mainWidth);
@@ -2551,12 +3318,434 @@
     settings: [
       { key: "mainWidth", label: "主栏宽度 (px，0=X 默认)：", min: 0, max: 1600, step: 10 }
     ],
-    mount: function () { applyXSidebarHide(); },
+    // 纯 CSS 应用：激活时注入，停用时由返回的清理函数撤下样式表
+    activate: function () {
+      if (!isXHost()) return null;
+      applyXSidebarHide();
+      return removeXSidebarCss;
+    },
     refresh: function () { applyXSidebarHide(); }
   });
 
   /* ==========================================================
-   * 十三、设置面板（按已注册模块自动生成区块）
+   * 十五、模块：知乎优化（配置命名空间 modules.zhihuWide）
+   * 隐藏右侧栏 + 自定义中间内容宽度（内嵌能力，无独立开关）
+   * ----------------------------------------------------------
+   * 两层策略：
+   * 1) 精确选择器：按页面枚举主栏 / 侧栏类名，纯 CSS 隐藏并调整宽度：
+   *    首页/关注  Topstory-container > Topstory-mainColumn + Topstory-sideColumn / GlobalSideBar
+   *    问题页     Question-main > Question-mainColumn + Question-sideColumn
+   *    用户主页   Profile-main > Profile-mainColumn + Profile-sideColumn
+   *    搜索页     SearchMain + Search-sideColumn / SearchSideBar
+   *    专栏页     Post-Main / Post-RichTextContainer + Post-Side / Post-SideColumn
+   *    另含通用右侧栏标记 [data-za-detail-view-path-module="RightSideBar"]。
+   * 2) 几何兜底：站点改版换掉类名时，只在页面级布局层（body 往下 5 层、
+   *    宽 ≥900px、高 ≥200px、子元素 ≤40）扫描「左宽右窄且垂直并排」的两列，
+   *    给侧栏 / 主栏打上 data-wb-zh-side / data-wb-zh-main 标记。弹窗、抽屉
+   *    内部一律跳过；标记每 1s 复检，布局不符合时自动撤销。
+   * 左侧导航（2026-11 T 形布局的 aside > div > nav，类名全为 hash）默认永久隐藏，
+   * 用 visibility 保留原生占位以免顶栏与正文错位；隐藏导航里的原生「创作」按钮
+   * 单独保持可见并固定到右下角（原位由看山悬浮按钮让出，看山按钮隐藏），
+   * 保留原生点击与创作菜单，不自己造按钮。
+   * 宽度设置写入动态样式表：0 = 自适应（隐藏侧栏后主栏铺满原页面容器），
+   * >0（默认 900）= 固定像素宽度并居中（容器放开原上限，窄视口按 100% 收缩）。
+   * 卡片式分隔：首页动态 / 问题页回答 / 个人主页动态 / 搜索结果卡片各自成为
+   * 独立简约卡片（12px 圆角 + 1px 细边框 + 12px 间距，无阴影与悬停动效）。
+   * 变更订阅按区域过滤：正文、卡片内部、评论区与弹窗的刷新不触发防抖调度。
+   * 模块关闭 / 不在知乎域名时撤下样式表、标记与导航显隐状态，页面还原原状。
+   * ========================================================== */
+  var ZH_STYLE_ID = "wb-zh-wide-style";
+  var ZH_DYN_ID = "wb-zh-wide-dyn";
+
+  // 各页面右侧栏（含旧版 / 新版类名，只隐藏不删除 DOM）
+  var ZH_SIDE_SEL = [
+    ".GlobalSideBar",
+    '[class*="CreatorEntrance"]',
+    ".Topstory-sideColumn",
+    ".Topstory-sidebar",
+    ".Question-sideColumn",
+    ".Question-sidebar",
+    ".Profile-sideColumn",
+    ".Profile-sidebar",
+    ".Search-sideColumn",
+    ".SearchSideBar",
+    ".Post-Side",
+    ".Post-SideColumn",
+    ".Post-SideActions",
+    ".Post-Sub",
+    ".Post-Row-Content-right",
+    '[data-za-detail-view-path-module="RightSideBar"]'
+  ].join(",");
+
+  // 各页面中间内容区
+  var ZH_MAIN_SEL = [
+    ".Topstory-mainColumn",
+    ".Question-mainColumn",
+    ".Profile-mainColumn",
+    ".SearchMain",
+    ".Post-Main",
+    ".Post-RichTextContainer"
+  ].join(",");
+
+  // 外层布局容器：固定宽度时需要放开原有 1000px 上限才能居中
+  var ZH_CONTAINER_SEL = [
+    ".Topstory-container",
+    ".Question-main",
+    ".Profile-main",
+    ".Search-container"
+  ].join(",");
+
+  var ZH_DENY_SEL = '[role="dialog"],[aria-modal="true"],[class*="Modal"],' +
+    '[class*="modal"],[class*="Drawer"],[class*="drawer"],[class*="Popup"],' +
+    '[class*="popup"]';
+
+  // 几何兜底：布局层几何扫描 / 标记复检 / 清理统一交给共享模块
+  var zhGeo = wbLayoutGeometry({
+    sideAttr: "data-wb-zh-side",
+    mainAttr: "data-wb-zh-main",
+    doneAttr: "data-wb-zh-done",
+    denySel: ZH_DENY_SEL,
+    scanDepth: 5,
+    maxChildren: 40,
+    tag: "zhihuWide"
+  });
+
+  var zhScheduleTimer = null; // DOM 变更合并定时的句柄（停用时取消）
+  var zhCheckAt = 0;        // 上次标记复检时间
+  var zhScanAt = 0;         // 上次几何扫描时间
+  var zhScanHit = false;    // 上次扫描是否命中（未命中降频）
+  var zhDisplayDirty = true; // 窗口缩放 / 路由切换后需重新判定主栏 display
+  var zhCreateEl = null;    // 隐藏左导航里的原生「创作」按钮（固定到右下角）
+
+  // 右下角看山悬浮按钮（真实类名 .CornerButtons--kanshan / .CornerAnimayedFlex--kanshan）
+  var ZH_KANSHAN_SEL = [
+    ".CornerButtons--kanshan",
+    ".CornerAnimayedFlex--kanshan",
+    '[class*="CornerButtons"][class*="kanshan"]',
+    '[class*="CornerButtons"][class*="Kanshan"]',
+    '[class*="CornerButtons"] [class*="kanshan"]',
+    '[class*="CornerButtons"] [class*="Kanshan"]',
+    '.CornerButtonsGroup button[aria-label*="看山"]',
+    '.CornerButtonsGroup button[data-tooltip*="看山"]'
+  ].join(",");
+
+  // DOM 变更过滤：这些区域内部只会发生内容刷新（点赞/评论数、展开评论、富文本内嵌
+  // 组件、弹窗等），卡片与页面布局本身不变，无需重新应用样式或触发几何扫描。
+  // 目标元素落在其中（含自身）的 childList 变更视为无关。
+  var ZH_MUTATION_IGNORE_SEL = [
+    ".RichContent",
+    ".Post-RichText",
+    ".Comments-container",
+    ".CommentContent",
+    ".ContentItem-actions",
+    ".ContentItem-meta",
+    ".ContentItem-time",
+    ".ContentItem-status",
+    ".AuthorInfo",
+    ".List-item",
+    ".TopstoryItem",
+    ".AnswerCard",
+    ".AnswerItem",
+    ".SearchResult-Card",
+    ".ContentItem",
+    ZH_DENY_SEL
+  ].join(",");
+  // 整块增删时直接忽略的节点：单条卡片、答案内容区以及脚本样式标签
+  var ZH_MUTATION_IGNORE_NODE_SEL = [
+    ".List-item",
+    ".TopstoryItem",
+    ".AnswerCard",
+    ".AnswerItem",
+    ".SearchResult-Card",
+    ".ContentItem",
+    ".RichContent",
+    ".Comments-container",
+    "script",
+    "style",
+    "link",
+    "template"
+  ].join(",");
+
+  function zhMutationsRelevant(records) {
+    return mutationRelevant(records, {
+      ignoreTargetSel: ZH_MUTATION_IGNORE_SEL,
+      ignoreNodeSel: ZH_MUTATION_IGNORE_NODE_SEL
+    });
+  }
+
+  function zhEnsureBaseCss() {
+    if (!document.head) return;
+    if (document.getElementById(ZH_STYLE_ID)) return;
+    var style = document.createElement("style");
+    style.id = ZH_STYLE_ID;
+    style.textContent = [
+      ZH_SIDE_SEL + "{display:none!important;}",
+      "[data-wb-zh-side]{display:none!important;}",
+      // 兜底标记为原 display:block 的主栏改为 flow-root 重建 BFC
+      '[data-wb-zh-main="block"]{display:flow-root!important;}',
+      // 左侧导航：永久隐藏但用 visibility 保留原生占位（--sidenav-width 参与版心计算，
+      // 移出文档流会让顶栏错位）。放开裁剪/层叠上下文，便于内部创作按钮 fixed 到右下角
+      'html[data-wb-zh-nav="hide"] aside:has(nav){visibility:hidden!important;' +
+        'pointer-events:none!important;overflow:visible!important;' +
+        'transform:none!important;filter:none!important;perspective:none!important;' +
+        'contain:none!important;will-change:auto!important;z-index:2147482000!important;}',
+      'html[data-wb-zh-nav="hide"] aside:has(nav) > div,' +
+        'html[data-wb-zh-nav="hide"] aside:has(nav) nav{overflow:visible!important;' +
+        'transform:none!important;filter:none!important;perspective:none!important;' +
+        'contain:none!important;will-change:auto!important;}',
+      // 左导航里的原生创作按钮：在 hidden 父级里重新可见，固定到右下角（原看山按钮位置）
+      'html[data-wb-zh-nav="hide"] aside:has(nav) [data-wb-zh-create="1"]{' +
+        'visibility:visible!important;pointer-events:auto!important;' +
+        'position:fixed!important;right:24px!important;bottom:24px!important;' +
+        'left:auto!important;top:auto!important;margin:0!important;' +
+        'width:auto!important;min-width:0!important;max-width:none!important;' +
+        'height:auto!important;min-height:0!important;' +
+        'padding:10px 20px!important;border-radius:999px!important;' +
+        'box-sizing:border-box!important;z-index:2147483000!important;' +
+        'transform:none!important;opacity:1!important;' +
+        'box-shadow:0 6px 18px rgba(5,109,232,.32)!important;}',
+      // 看山悬浮按钮隐藏，位置让给创作按钮（仅当已找到并标记原生创作按钮时才隐藏）
+      'html[data-wb-zh-nav="hide"]:has([data-wb-zh-create="1"]) :is(' +
+        ZH_KANSHAN_SEL + "){display:none!important;}",
+      // 卡片式分隔：简约样式，每个回答 / 动态 / 搜索结果仅用圆角细边框与间距区分
+      'html[data-wb-zh-card="1"] :is(.Topstory-mainColumn .TopstoryItem,' +
+        '.Question-mainColumn .List-item,[data-wb-zh-main] .List-item,' +
+        '[data-wb-zh-main] .AnswerCard,' +
+        '.Profile-mainColumn .List-item,' +
+        '.ProfileMain .List-item,.SearchMain .SearchResult-Card){' +
+        'border:1px solid rgba(128,128,128,.16)!important;' +
+        'border-radius:12px!important;margin-bottom:12px!important;' +
+        'padding:16px 18px!important;box-sizing:border-box!important;' +
+        'box-shadow:none!important;background-clip:padding-box!important;}',
+      'html[data-wb-zh-card="1"] .Topstory-mainColumn > .WriteArea{' +
+        'margin-bottom:12px!important;}',
+    ].join("\n");
+    document.head.appendChild(style);
+  }
+
+  function zhUpdateWidthCss() {
+    if (!document.head) return;
+    var m = (config && config.modules.zhihuWide) || {};
+    var w = parseFloat(m.contentWidth);
+    if (isNaN(w) || w < 0) w = 0;
+    var mainSel = ZH_MAIN_SEL + ",[data-wb-zh-main]";
+    var css;
+    if (w > 0) {
+      // 固定宽度：容器放开上限并居中，主栏按设置像素居中，窄视口下按 100% 收缩
+      css = [
+        ZH_CONTAINER_SEL + "{width:100%!important;max-width:none!important;" +
+          "justify-content:center!important;}",
+        mainSel + "{width:" + w + "px!important;max-width:100%!important;" +
+          "min-width:0!important;box-sizing:border-box!important;" +
+          "flex:0 0 auto!important;float:none!important;" +
+          "margin-left:auto!important;margin-right:auto!important;}"
+      ].join("\n");
+    } else {
+      // 自适应：隐藏侧栏后主栏占满页面容器（容器保持原宽度，不额外撑宽）
+      css = mainSel + "{width:100%!important;max-width:100%!important;" +
+        "min-width:0!important;box-sizing:border-box!important;" +
+        "flex:1 1 auto!important;float:none!important;" +
+        "margin-left:auto!important;margin-right:auto!important;}";
+    }
+    var el = document.getElementById(ZH_DYN_ID);
+    if (!el) {
+      el = document.createElement("style");
+      el.id = ZH_DYN_ID;
+      document.head.appendChild(el);
+    }
+    if (el.textContent !== css) el.textContent = css;
+  }
+
+  /* ---------------- 左侧导航永久隐藏 + 原生创作按钮移到右下角 ---------------- */
+  function zhHideSideNavWanted() {
+    var m = (config && config.modules && config.modules.zhihuWide) || {};
+    return m.hideSideNav !== false;
+  }
+
+  function zhNavAttr(mode) {
+    var root = document.documentElement;
+    if (!root) return;
+    if (mode) {
+      if (root.getAttribute("data-wb-zh-nav") !== mode) root.setAttribute("data-wb-zh-nav", mode);
+    } else if (root.getAttribute("data-wb-zh-nav")) {
+      root.removeAttribute("data-wb-zh-nav");
+    }
+  }
+
+  function zhNavText(el) {
+    return String((el && el.textContent) || "").replace(/\s+/g, "").replace(/[^\u4e00-\u9fa5]/g, "");
+  }
+
+  // 在隐藏的左侧导航里找原生「创作」按钮（蓝色 + 创作）：优先文字精确匹配，
+  // 其次 href 指向 /creator / aria-label 含创作；直接子级优先
+  function zhFindCreateButton() {
+    if (zhCreateEl && zhCreateEl.isConnected &&
+        zhCreateEl.getAttribute("data-wb-zh-create") === "1") return zhCreateEl;
+    var nav = null;
+    try { nav = document.querySelector("aside:has(nav) nav"); } catch (e) { nav = null; }
+    if (!nav) nav = document.querySelector("aside nav");
+    if (!nav) return null;
+    var list = nav.querySelectorAll("a,button");
+    var best = null, bestScore = 0;
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i];
+      var text = zhNavText(el);
+      var href = el.getAttribute("href") || "";
+      var aria = el.getAttribute("aria-label") || "";
+      var score = 0;
+      if (text === "创作") score = 14;
+      else if (text === "创作中心") score = 5;
+      else if (text.indexOf("创作") >= 0 && text.length <= 6) score = 4;
+      if (/\/creator(?:$|[/?#])/.test(href)) score += 3;
+      if (aria === "创作") score += 4;
+      else if (aria.indexOf("创作") >= 0) score += 2;
+      if (!score) continue;
+      if (el.parentElement === nav) score += 1;
+      if (score > bestScore) { best = el; bestScore = score; }
+    }
+    if (best) {
+      best.setAttribute("data-wb-zh-create", "1");
+      zhCreateEl = best;
+    }
+    return best;
+  }
+
+  function zhClearCreateMarks() {
+    var list = document.querySelectorAll("[data-wb-zh-create]");
+    for (var i = 0; i < list.length; i++) list[i].removeAttribute("data-wb-zh-create");
+    zhCreateEl = null;
+  }
+
+  function zhCardStyleWanted() {
+    var m = (config && config.modules && config.modules.zhihuWide) || {};
+    return m.cardStyle !== false;
+  }
+
+  function zhSyncCardMode() {
+    var root = document.documentElement;
+    if (!root) return;
+    if (!config || !isModuleEnabledHere("zhihuWide") || !zhCardStyleWanted()) {
+      if (root.getAttribute("data-wb-zh-card")) root.removeAttribute("data-wb-zh-card");
+      return;
+    }
+    if (root.getAttribute("data-wb-zh-card") !== "1") root.setAttribute("data-wb-zh-card", "1");
+  }
+
+  function zhSyncNavMode() {
+    if (!config || !isModuleEnabledHere("zhihuWide") || !zhHideSideNavWanted()) {
+      zhNavAttr("");
+      zhClearCreateMarks();
+      return;
+    }
+    zhNavAttr("hide");
+    zhFindCreateButton();
+  }
+
+  function zhRemoveAll() {
+    zhGeo.clearAll();
+    zhClearCreateMarks();
+    var ids = [ZH_STYLE_ID, ZH_DYN_ID];
+    for (var j = 0; j < ids.length; j++) {
+      var s = document.getElementById(ids[j]);
+      if (s && s.parentNode) s.parentNode.removeChild(s);
+    }
+    zhNavAttr("");
+    var root = document.documentElement;
+    if (root && root.getAttribute("data-wb-zh-card")) {
+      root.removeAttribute("data-wb-zh-card");
+    }
+    zhCheckAt = 0;
+    zhScanAt = 0;
+    zhScanHit = false;
+    zhDisplayDirty = true;
+  }
+
+  function zhApply() {
+    if (!hostIs("zhihu.com") || !document.body || document.hidden) return;
+    if (!isModuleEnabledHere("zhihuWide")) {
+      zhRemoveAll();
+      return;
+    }
+    zhEnsureBaseCss();
+    zhUpdateWidthCss();
+    zhSyncNavMode();
+    zhSyncCardMode();
+    // 用户滚动 / 触底加载期间不改写布局，停手 0.5s 后再补做
+    if (Date.now() - lastScrollAt < 500) return;
+    var now = Date.now();
+    if (now - zhCheckAt >= 1000) {
+      zhCheckAt = now;
+      zhGeo.revalidate(zhDisplayDirty);
+      zhDisplayDirty = false;
+    }
+    if (now - zhScanAt < (zhScanHit ? 2000 : 4000)) return;
+    zhScanAt = now;
+    zhScanHit = zhGeo.scan();
+  }
+
+  function zhCancelSchedule() {
+    if (zhScheduleTimer) { clearTimeout(zhScheduleTimer); zhScheduleTimer = null; }
+  }
+
+  function zhSchedule() {
+    if (zhScheduleTimer) return;
+    zhScheduleTimer = setTimeout(function () {
+      zhScheduleTimer = null;
+      var run = function () { try { zhApply(); } catch (e) { /* ignore */ } };
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
+      else run();
+    }, 500);
+  }
+
+  // 激活：注册周期任务与变更订阅并应用；返回清理函数，停用时真正撤销
+  function activateZhihuWide() {
+    if (!hostIs("zhihu.com")) return null;
+    zhCheckAt = 0;
+    zhScanAt = 0;
+    zhScanHit = false;
+    zhDisplayDirty = true;
+    var offTask = everyTask(function () {
+      if (!document.getElementById(HOST_ID)) return;
+      try { zhApply(); } catch (e) { /* ignore */ }
+    }, 2000);
+    var offMutation = onBodyMutation(function () { zhSchedule(); }, zhMutationsRelevant);
+    try { zhApply(); } catch (e) { /* ignore */ }
+    return function () {
+      offTask();
+      offMutation();
+      zhCancelSchedule();
+      try { zhRemoveAll(); } catch (e) { /* ignore */ }
+    };
+  }
+
+  defineModule({
+    id: "zhihuWide",
+    label: "知乎优化（隐藏左右侧栏 / 自定义内容宽度）",
+    icon: "📘",
+    hosts: ["zhihu.com"],
+    // contentWidth：中间内容宽度 px；0 = 自适应铺满原页面容器，默认 900
+    // hideSideNav：左侧导航常显（false）；默认 true = 永久隐藏（创作按钮移到右下角）
+    // cardStyle：卡片式分隔，默认 true 开启
+    defaults: { contentWidth: 900, hideSideNav: true, cardStyle: true },
+    settings: [
+      { key: "contentWidth", label: "中间内容宽度 (px，0=自适应铺满)：", min: 0, max: 2000, step: 10 },
+      { key: "hideSideNav", label: "隐藏左侧导航（创作按钮移到右下角）", type: "boolean" },
+      { key: "cardStyle", label: "卡片式分隔回答 / 动态", type: "boolean" }
+    ],
+    activate: activateZhihuWide,
+    refresh: function () {
+      zhDisplayDirty = true;
+      zhCheckAt = 0;
+      zhScanAt = 0;
+      zhApply();
+    },
+    onResize: function () {
+      zhDisplayDirty = true;
+      zhSchedule();
+    }
+  });
+  /* ==========================================================
+   * 十六、设置面板（按已注册模块自动生成区块）
    * ========================================================== */
   function panelActionButton(act, text) {
     var b = el("button", "wb-btn");
@@ -2565,26 +3754,72 @@
     return b;
   }
 
-  // spec = { key, label, min, max, step }，label 自带单位与括号说明
+  // spec = { key, label, type?: "number"|"boolean"|"select", min?, max?, step?, options? }
   function settingControl(id, spec) {
+    var type = spec.type || "number";
+    if (type === "boolean") {
+      var wrap = el("div", "wb-setting wb-setting-bool");
+      var text = el("span");
+      text.textContent = spec.label;
+      var sw = el("label", "wb-switch");
+      var cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.setAttribute("data-mod-setting", id);
+      cb.setAttribute("data-setting-key", spec.key);
+      cb.setAttribute("aria-label", spec.label);
+      sw.appendChild(cb);
+      sw.appendChild(el("i"));
+      wrap.appendChild(text);
+      wrap.appendChild(sw);
+      return wrap;
+    }
     var label = el("label", "wb-setting");
     label.textContent = spec.label;
-    var inp = document.createElement("input");
-    inp.type = "number";
-    if (spec.min !== undefined) inp.min = String(spec.min);
-    if (spec.max !== undefined) inp.max = String(spec.max);
-    if (spec.step !== undefined) inp.step = String(spec.step);
-    inp.style.cssText = "width:90px;";
+    var inp;
+    if (type === "select") {
+      inp = document.createElement("select");
+      var opts = spec.options || [];
+      for (var i = 0; i < opts.length; i++) {
+        var o = document.createElement("option");
+        o.value = String(opts[i].value);
+        o.textContent = opts[i].label;
+        inp.appendChild(o);
+      }
+    } else {
+      inp = document.createElement("input");
+      inp.type = "number";
+      if (spec.min !== undefined) inp.min = String(spec.min);
+      if (spec.max !== undefined) inp.max = String(spec.max);
+      if (spec.step !== undefined) inp.step = String(spec.step);
+      inp.style.cssText = "width:90px;";
+    }
     inp.setAttribute("data-mod-setting", id);
     inp.setAttribute("data-setting-key", spec.key);
     label.appendChild(inp);
     return label;
   }
 
-  function settingSpec(def, key) {
-    var list = def.settings || [];
-    for (var i = 0; i < list.length; i++) if (list[i].key === key) return list[i];
-    return null;
+  function settingControlEl(id, key) {
+    return panel.querySelector(
+      '[data-mod-setting="' + id + '"][data-setting-key="' + key + '"]');
+  }
+
+  // 按设置类型把值写入控件（boolean → checkbox.checked，其余 → value）
+  function applyControlValue(inp, spec, val) {
+    var type = (spec && spec.type) || "number";
+    if (type === "boolean") inp.checked = !!val;
+    else inp.value = String(val);
+  }
+
+  // 设置面板懒构建：首次打开时才生成面板 DOM，页面加载阶段不构建全部模块区块
+  function ensurePanel() {
+    if (panel && panel.isConnected) return panel;
+    var root = ensureShadowRoot();
+    if (!root) return null;
+    if (panel && panel.parentNode) panel.parentNode.removeChild(panel);
+    panel = null;
+    buildPanel(root);
+    return panel;
   }
 
   function buildPanel(root) {
@@ -2691,6 +3926,41 @@
       "<b>模块黑名单</b>只禁用对应模块，互不影响；站点专属模块自动限定作用域名，仅在声明的网站内生效。配置保存在 Tampermonkey 存储中。";
     body.appendChild(hint);
 
+    /* 界面偏好（全局，不分模块）：主题 + 调试日志，随「保存」一起写入配置 */
+    var prefs = el("div", "wb-btnrow");
+    var themeLab = el("label", "wb-setting");
+    themeLab.textContent = "界面主题：";
+    var themeSel = document.createElement("select");
+    themeSel.setAttribute("data-role", "theme-select");
+    var themeOpts = [
+      { value: "auto", label: "自动（跟随页面 / 系统）" },
+      { value: "light", label: "浅色" },
+      { value: "dark", label: "深色" }
+    ];
+    for (var ti = 0; ti < themeOpts.length; ti++) {
+      var opt = document.createElement("option");
+      opt.value = themeOpts[ti].value;
+      opt.textContent = themeOpts[ti].label;
+      themeSel.appendChild(opt);
+    }
+    themeLab.appendChild(themeSel);
+    prefs.appendChild(themeLab);
+
+    var dbgWrap = el("div", "wb-setting wb-setting-bool");
+    var dbgText = el("span");
+    dbgText.textContent = "调试日志（Console 输出）";
+    var dbgSw = el("label", "wb-switch");
+    var dbgCb = document.createElement("input");
+    dbgCb.type = "checkbox";
+    dbgCb.setAttribute("data-role", "debug-toggle");
+    dbgCb.setAttribute("aria-label", "调试日志");
+    dbgSw.appendChild(dbgCb);
+    dbgSw.appendChild(el("i"));
+    dbgWrap.appendChild(dbgText);
+    dbgWrap.appendChild(dbgSw);
+    prefs.appendChild(dbgWrap);
+    body.appendChild(prefs);
+
     card.appendChild(body);
 
     /* 底部 */
@@ -2776,7 +4046,12 @@
 
   function openPanel() {
     if (!config) return;
-    ensureShadowRoot();
+    if (!ensurePanel()) return;
+    wbApplyUiTheme(); // 自动主题按当前页面背景重新判定
+    var themeSel = panel.querySelector('[data-role="theme-select"]');
+    if (themeSel) themeSel.value = config.theme || "auto";
+    var dbgCb = panel.querySelector('[data-role="debug-toggle"]');
+    if (dbgCb) dbgCb.checked = config.debug === true;
     MODULE_DEFS.forEach(function (def) {
       var m = config.modules[def.id] || {};
       var cb = panel.querySelector('input[data-mod-enable="' + def.id + '"]');
@@ -2786,9 +4061,11 @@
       var d = def.defaults || {};
       for (var k in d) {
         if (!Object.prototype.hasOwnProperty.call(d, k)) continue;
-        var inp = panel.querySelector(
-          '[data-mod-setting="' + def.id + '"][data-setting-key="' + k + '"]');
-        if (inp) inp.value = (m[k] !== undefined) ? m[k] : d[k];
+        var inp = settingControlEl(def.id, k);
+        if (!inp) continue;
+        var spec = findSettingSpec(def, k);
+        var val = (m[k] !== undefined) ? m[k] : d[k];
+        applyControlValue(inp, spec, val);
       }
     });
     setDirtyHint(false);
@@ -2814,6 +4091,12 @@
   function saveFromPanel() {
     if (!config) return;
     var fixed = 0; // 被修正的项数（越界夹取 / 非法输入回退）
+    var themeSel = panel.querySelector('[data-role="theme-select"]');
+    var themeVal = themeSel ? themeSel.value : "auto";
+    config.theme = (themeVal === "light" || themeVal === "dark" || themeVal === "auto")
+      ? themeVal : "auto";
+    var dbgCb = panel.querySelector('[data-role="debug-toggle"]');
+    config.debug = !!(dbgCb && dbgCb.checked);
     MODULE_DEFS.forEach(function (def) {
       var m = config.modules[def.id] || (config.modules[def.id] = {});
       var cb = panel.querySelector('input[data-mod-enable="' + def.id + '"]');
@@ -2825,66 +4108,104 @@
       var d = def.defaults || {};
       for (var k in d) {
         if (!Object.prototype.hasOwnProperty.call(d, k)) continue;
-        var inp = panel.querySelector(
-          '[data-mod-setting="' + def.id + '"][data-setting-key="' + k + '"]');
+        var inp = settingControlEl(def.id, k);
         if (!inp) continue;
-        var spec = settingSpec(def, k);
-        var v = parseFloat(inp.value);
-        if (isNaN(v)) {
-          // 非法输入不静默改成默认值：保留当前生效值，并把控件回填成真实值
-          m[k] = (m[k] !== undefined) ? m[k] : d[k];
-          inp.value = m[k];
-          fixed++;
-          continue;
-        }
-        if (spec) {
-          if (typeof spec.min === "number" && v < spec.min) { v = spec.min; fixed++; }
-          if (typeof spec.max === "number" && v > spec.max) { v = spec.max; fixed++; }
-        }
-        m[k] = v;
-        inp.value = v; // 夹取后回填，界面不再显示一个「其实没生效」的越界值
+        var spec = findSettingSpec(def, k);
+        var type = (spec && spec.type) || "number";
+        var fallback = (m[k] !== undefined) ? m[k] : d[k];
+        var raw = type === "boolean" ? !!inp.checked : inp.value;
+        var norm = normalizeSettingValue(spec, raw, fallback);
+        if (norm.fixed) fixed++;
+        m[k] = norm.value;
+        applyControlValue(inp, spec, norm.value); // 非法/越界回填真实生效值
       }
     });
     saveConfig();
     setDirtyHint(false);
+    wbApplyUiTheme(); // 主题可能刚改：立即应用到已打开的界面
+    syncModuleLifecycle(); // 新启用的模块开始激活，已关闭的模块撤销任务 / 监听 / 样式
     MODULE_DEFS.forEach(function (def) {
+      if (!isModuleActive(def.id)) return;
       try { if (def.refresh) def.refresh(); } catch (e) { /* ignore */ }
     });
     refreshSiteStatus();
+    wbDebug("ui", "设置已保存", { fixed: fixed, theme: config.theme, debug: config.debug });
     toast(fixed ? "已按允许范围修正 " + fixed + " 项设置" : "设置已保存");
   }
 
   /* ==========================================================
-   * 十四、初始化
+   * 十七、初始化
    * ========================================================== */
+  // 同一页面已有其它「网页定制助手」变体（聚合版 / 平台专版）在运行时整体让位：
+  // 各变体共用宿主 id 与页面标记，重复初始化会互相覆盖样式、面板与监听
+  var WB_BOOT_TAKEN = !!document.getElementById(HOST_ID);
+
   function init() {
+    if (WB_BOOT_TAKEN) return;
+    var ver = "?";
     try {
-      var ver = (typeof GM_info === "object" && GM_info && GM_info.script) ? GM_info.script.version : "?";
+      ver = (typeof GM_info === "object" && GM_info && GM_info.script) ? GM_info.script.version : "?";
       console.log("[网页定制助手] v" + ver + " 已加载");
     } catch (e) { /* 无 GM_info 时忽略 */ }
     config = loadConfig();
     ensureShadowRoot();
     mountAll();
 
+    // 系统配色变化时重算自动主题（手动 light / dark 不受影响）
+    try {
+      if (window.matchMedia) {
+        var darkMq = window.matchMedia("(prefers-color-scheme: dark)");
+        if (darkMq.addEventListener) {
+          darkMq.addEventListener("change", function () { wbApplyUiTheme(); });
+        } else if (darkMq.addListener) {
+          darkMq.addListener(function () { wbApplyUiTheme(); });
+        }
+      }
+    } catch (e) { /* ignore */ }
+
+    // 只保留声明了对应钩子的模块，且只在模块处于激活状态时派发
+    var scrollHooks = MODULE_DEFS.filter(function (def) { return typeof def.onScroll === "function"; });
+    var resizeHooks = MODULE_DEFS.filter(function (def) { return typeof def.onResize === "function"; });
+    // UI 自愈（宿主被页面脚本破坏后重建）放在滚动帧回调里，每帧最多检查一次，
+    // 不依赖回到顶部模块是否启用
+    var uiCheckRaf = 0;
+    function scheduleUiCheck() {
+      if (uiCheckRaf) return;
+      uiCheckRaf = requestAnimationFrame(function () {
+        uiCheckRaf = 0;
+        try { ensureUI(); } catch (e) { /* ignore */ }
+      });
+    }
     window.addEventListener("scroll", function () {
       scrollSeq++;
       lastScrollAt = Date.now();
-      MODULE_DEFS.forEach(function (def) {
-        try { if (def.onScroll) def.onScroll(); } catch (e) { /* ignore */ }
-      });
+      scheduleUiCheck();
+      for (var i = 0; i < scrollHooks.length; i++) {
+        var def = scrollHooks[i];
+        if (!isModuleActive(def.id)) continue;
+        try { def.onScroll(); } catch (e) { /* ignore */ }
+      }
     }, { passive: true });
     window.addEventListener("resize", function () {
-      MODULE_DEFS.forEach(function (def) {
-        try { if (def.onResize) def.onResize(); } catch (e) { /* ignore */ }
-      });
+      for (var i = 0; i < resizeHooks.length; i++) {
+        var def = resizeHooks[i];
+        if (!isModuleActive(def.id)) continue;
+        try { def.onResize(); } catch (e) { /* ignore */ }
+      }
     });
     document.addEventListener("keydown", function (e) {
       if (e.key === "Escape" && panel && panel.classList.contains("open")) closePanel();
     });
+    wbDebug("init", "初始化完成", { version: ver, host: location.hostname });
   }
 
-  GM_registerMenuCommand("↑️ 回到顶部", function () { scrollToTop(); });
-  GM_registerMenuCommand("⚙️ 设置 / 管理黑名单", function () { openPanel(); });
+  if (!WB_BOOT_TAKEN) {
+    // 平台专版不包含回到顶部模块，不注册对应菜单项
+    if (typeof scrollToTop === "function") {
+      GM_registerMenuCommand("↑️ 回到顶部", function () { scrollToTop(); });
+    }
+    GM_registerMenuCommand("⚙️ 设置 / 管理黑名单", function () { openPanel(); });
+  }
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init);
@@ -2902,12 +4223,26 @@
    *   defaults: { yourSetting: 1 },  // 模块专属默认配置（自动隔离存储与迁移）
    *   hosts: ["example.com"],        // 可选：作用域名白名单（含子域名）。声明后模块
    *                                  // 仅在命中域名的站点生效，面板不再生成模块黑名单
-   *   mount: function (shadowRoot) { /* 构建模块 UI (注释内避免嵌套) *\/ },
-   *   refresh: function () { /* 配置变化/重建后刷新状态 *\/ },
-   *   onScroll: function () {},      // 可选：页面滚动钩子
-   *   onResize: function () {},      // 可选：窗口缩放钩子
-   *   settings: [                    // 可选：数字设置项，面板统一渲染 + 校验
-   *     { key: "yourSetting", label: "数值项：", min: 0, max: 100, step: 1 }
+   *   mount: function (shadowRoot) { /* 只构建模块 UI（不启后台任务） *\/ },
+   *   activate: function () {        // 模块在当前站点生效时调用：启动任务/监听并应用状态
+   *     var offTask = everyTask(fn, 2000);
+   *     var offMutation = onBodyMutation(fn, function (records) {
+   *       return mutationRelevant(records, {           // 可选：跳过无关 DOM 更新
+   *         ignoreTargetSel: ".noise-area",             // 变更发生在其内部时忽略
+   *         ignoreNodeSel: "script,style,.card"         // 增删这些节点时忽略
+   *       });
+   *     });
+   *     return function () { offTask(); offMutation(); /* 撤销样式与标记 *\/ };
+   *   },
+   *   deactivate: function () {},    // 可选：停用时的额外收尾（清理函数之后调用）
+   *   refresh: function () { /* 配置变化后刷新已激活模块 *\/ },
+   *   onScroll: function () {},      // 可选：仅模块激活时派发
+   *   onResize: function () {},      // 可选：仅模块激活时派发
+   *   settings: [                    // 可选：设置项，面板统一渲染 + 校验
+   *     { key: "yourSetting", label: "数值项：", min: 0, max: 100, step: 1 }, // number（默认）
+   *     { key: "yourFlag", label: "开关项", type: "boolean" },                // true / false
+   *     { key: "yourMode", label: "下拉项：", type: "select",                 // 枚举选项
+   *       options: [{ value: "a", label: "选项 A" }, { value: "b", label: "选项 B" }] }
    *   ],
    *   actions: [                     // 可选：面板底部按钮，点一下执行模块自己的逻辑
    *     { id: "reset", label: "重置位置", run: function () {} }
@@ -2918,7 +4253,13 @@
    * 模块内判定是否生效：isModuleEnabledHere("yourFeature")
    *   = 模块开关开启 && 非本机地址 && （未声明 hosts 或命中 hosts）&& 不在本模块黑名单
    * 面板的「启用开关 + 模块黑名单（仅全站模块） + 设置项 + 模块动作按钮」区块会
-   * 自动生成，无需修改面板代码。周期任务用 everyTask(fn, ms) 注册（共享一个
-   * 定时器），需要感知 DOM 变化用 onBodyMutation(fn)（共享一个观察器）。
+   * 自动生成，无需修改面板代码。生命周期由框架按 isModuleEnabledHere 自动对齐：
+   * 模块生效 → activate，关闭/拉黑/UI 重建 → 执行其返回的清理函数与 deactivate。
+   * 周期任务用 everyTask(fn, ms) 注册（共享一个定时器，返回注销函数；无任务时停表），
+   * 感知 DOM 变化用 onBodyMutation(fn, filter)（共享一个观察器，返回注销函数；无订阅
+   * 时断开）。filter 可选，传入 mutationRelevant(records, opts) 的返回值即可跳过无关
+   * 变更（纯文本 / 脚本样式 / 忽略区域内），避免它们触发模块的防抖调度。
+   * 调试输出统一用 wbDebug(tag, msg, data)：仅在面板开启「调试日志」（config.debug）时
+   * 输出到 console.debug，默认静默。
    * ========================================================== */
 })();

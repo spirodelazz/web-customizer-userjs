@@ -1,5 +1,5 @@
   /* ==========================================================
-   * 十一、模块：雪球精简左侧导航（配置命名空间 modules.xueqiuNav）
+   * 十三、模块：雪球精简左侧导航（配置命名空间 modules.xueqiuNav）
    * 隐藏左侧导航里的「行情 / 基金 / 私募 / 我的资产 / 创作者中心」入口
    * ----------------------------------------------------------
    * 为什么不写成一条按类名的 CSS：这些入口属于登录版左侧导航，类名是 CSS
@@ -14,7 +14,7 @@
    *    内联、计数徽标再多包一层时都能整行隐藏，不会留下半行空白。
    * 隐藏靠 data-wb-xqnav 标记 + 一张样式表；模块关闭时标记与样式一并撤下，
    * 入口原样恢复。雪球是 SPA，换页后导航会重渲染，由定时器 + MutationObserver
-   * 重新打标。
+   * 重新打标；导航列已定位时只监听列内部的元素变化，列被替换时自动重新定位。
    * ========================================================== */
   var XQNAV_STYLE_ID = "wb-xq-nav-style";
 
@@ -33,8 +33,7 @@
   var XQNAV_MAX_TEXT_NODES = 20000; // 单次扫描的文本节点上限，防异常长页面拖死
 
   var xqnavBox = null;      // 最近一次确认的导航列（站点重渲染会换节点，用 isConnected 判活）
-  var xqnavHooked = false;
-  var xqnavScheduled = false;
+  var xqnavTimer = null;    // DOM 变更合并定时的句柄（停用时取消）
   var xqnavFindMiss = 0;    // 连续没找到导航列的次数（用于退避）
   var xqnavNextFindAt = 0;  // 下一次允许整页查找的时间点
 
@@ -176,8 +175,10 @@
         xqnavNextFindAt = now + (urgent
           ? 1000                                                // 有信号：最多 1s 后再试
           : Math.min(15000, 3000 * Math.pow(2, xqnavFindMiss - 1)));
+        wbDebug("xueqiuNav", "未找到导航列", { miss: xqnavFindMiss, retryInMs: xqnavNextFindAt - now });
         return;
       }
+      wbDebug("xueqiuNav", "定位到导航列");
       xqnavFindMiss = 0;
       xqnavNextFindAt = 0;
     }
@@ -204,11 +205,14 @@
     xqnavNextFindAt = 0; // 重新启用时立刻可以查
   }
 
+  function xqnavCancelSchedule() {
+    if (xqnavTimer) { clearTimeout(xqnavTimer); xqnavTimer = null; }
+  }
+
   function xqnavSchedule() {
-    if (xqnavScheduled) return;
-    xqnavScheduled = true;
-    setTimeout(function () {
-      xqnavScheduled = false;
+    if (xqnavTimer) return;
+    xqnavTimer = setTimeout(function () {
+      xqnavTimer = null;
       if (typeof requestAnimationFrame === "function") {
         requestAnimationFrame(function () { try { xqnavApply(true); } catch (e) { /* ignore */ } });
       } else {
@@ -217,21 +221,42 @@
     }, 400);
   }
 
-  function startXqNav() {
-    if (!hostIs("xueqiu.com")) return;
-    if (xqnavHooked) return;
-    xqnavHooked = true;
+  // 变更相关性：导航列已定位且仍在文档中时，只有列内部的元素增删可能改变
+  // 入口（新渲染的菜单项）；页面其它区域（信息流、正文）的更新一律跳过。
+  // 还没找到导航列或列刚被替换时，按通用规则排除正文 / 弹窗等忽略区域。
+  function xqnavMutationsRelevant(records) {
+    if (xqnavBox && xqnavBox.isConnected) {
+      return mutationRelevant(records, {
+        onlyInside: xqnavBox,
+        ignoreNodeSel: XQ_MUTATION_IGNORE_NODE_SEL
+      });
+    }
+    return mutationRelevant(records, {
+      ignoreTargetSel: XQ_MUTATION_IGNORE_SEL,
+      ignoreNodeSel: XQ_MUTATION_IGNORE_NODE_SEL
+    });
+  }
+
+  // 激活：注册周期任务与变更订阅并应用；返回清理函数，停用时撤销并还原入口
+  function activateXqNav() {
+    if (!hostIs("xueqiu.com")) return null;
+    xqnavFindMiss = 0;
+    xqnavNextFindAt = 0;
+    xqnavBox = null;
     // 换页后导航常在路由切换的几百毫秒后才渲染出来，周期任务兜住这种「没有
     // 明显 DOM 变动信号」的补渲染
-    everyTask(function () {
+    var offTask = everyTask(function () {
       if (!document.getElementById(HOST_ID)) return;
-      if (!isModuleEnabledHere("xueqiuNav")) return;
       try { xqnavApply(); } catch (e) { /* ignore */ }
     }, 3000);
-    onBodyMutation(function () {
-      if (!isModuleEnabledHere("xueqiuNav")) return;
-      xqnavSchedule();
-    });
+    var offMutation = onBodyMutation(function () { xqnavSchedule(); }, xqnavMutationsRelevant);
+    try { xqnavApply(true); } catch (e) { /* ignore */ }
+    return function () {
+      offTask();
+      offMutation();
+      xqnavCancelSchedule();
+      try { xqnavRestore(); } catch (e) { /* ignore */ }
+    };
   }
 
   defineModule({
@@ -240,9 +265,7 @@
     icon: "🧭",
     hosts: ["xueqiu.com"],
     defaults: {},
-    mount: function () {
-      startXqNav(); xqnavApply(true);
-    },
+    activate: activateXqNav,
     refresh: function () {
       xqnavFindMiss = 0;
       xqnavNextFindAt = 0;

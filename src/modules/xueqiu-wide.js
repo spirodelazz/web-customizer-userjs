@@ -1,6 +1,6 @@
   /* ==========================================================
-   * 十、模块：雪球优化（配置命名空间 modules.xueqiuWide）
-   * 隐藏右侧栏并拉宽正文 + 防页面自动跳顶（内嵌能力，无独立开关）
+   * 十二、模块：雪球优化（配置命名空间 modules.xueqiuWide）
+   * 隐藏右侧栏并拉宽正文 + 防页面自动跳顶（内嵌能力，开关与阈值在模块设置中）
    * ----------------------------------------------------------
    * 两层策略：
    * 1) 精确选择器：首页/时间线页两栏为 AnonymousHome_container_2te 容器，
@@ -12,14 +12,14 @@
    * 2) 通用兜底：其余页面（个股页等）运行时按几何特征识别「主栏 + 右侧窄列」，
    *    只在 body 往下 5 层内的布局层扫描，跳过 article / 弹窗内部与 fixed 浮层。
    * 定时器 + MutationObserver 双驱动：雪球是 SPA，路由切换/动态渲染后自动
-   * 重新识别；模块关闭时标记与样式表一并撤下，页面还原为原状。
+   * 重新识别；变更订阅按内容区域过滤，信息流 / 正文 / 弹窗内的刷新不触发调度。
+   * 模块关闭时标记与样式表一并撤下，页面还原为原状。
    * ========================================================== */
   var XQ_STYLE_ID = "wb-xq-wide-style";
   var XQ_DYN_ID = "wb-xq-wide-dyn";
 
   var xqWideCssDone = false;
-  var xqWideHooked = false;
-  var xqWideScheduled = false;
+  var xqWideTimer = null;    // DOM 变更合并定时的句柄（停用时取消）
   var xqCheckAt = 0;         // 上次复检时间（便宜，独立节流）
   var xqScanAt = 0;          // 上次全量扫描时间（贵，按是否命中降频）
   var xqScanHit = false;     // 上次扫描是否命中（未命中则降频，避免持续整页读布局）
@@ -39,8 +39,32 @@
     '[class*="modal"],[class*="Modal"],[class*="drawer"],[class*="Drawer"],' +
     '[class*="popup"],[class*="Popup"]';
 
-  var XQ_SCAN_DEPTH = 5;     // 布局层扫描深度上限（body 往下）
-  var XQ_MAX_CHILDREN = 40;  // 直接子元素多于此值即视为列表容器，不再往里扫
+  // DOM 变更过滤：这些区域里的 childList 变化只是内容刷新（信息流卡片、
+  // 正文、弹窗等），不会改变「主栏 + 侧栏」布局结构，也不是左侧导航入口；
+  // 雪球优化与雪球精简导航共用（两个模块在同一个 IIFE 作用域内）。
+  var XQ_MUTATION_IGNORE_SEL = XQ_DENY_SEL + ',' +
+    '[data-wb-xq-side],[data-wb-xq-main],[class*="home__col--lf"],' +
+    '[class*="home__col--rt"],[class*="stock__main"],[class*="stock__side"],' +
+    '[class*="user__col--middle"],[class*="user__col--right"],' +
+    '[class*="user__col--rt"],[class*="profiles__side"],' +
+    '[class*="profiles__main__container"] > div:not([class*="profiles__side"])';
+  var XQ_MUTATION_IGNORE_NODE_SEL = "script,style,link,template";
+
+  // 几何兜底：布局层扫描 / 配对 / 标记复检 / 清理统一交给共享模块。
+  // 雪球精确类名页（home__col-- / stock__）布局容器命中精确规则，不再做配对扫描
+  var xqGeo = wbLayoutGeometry({
+    sideAttr: "data-wb-xq-side",
+    mainAttr: "data-wb-xq-main",
+    doneAttr: "data-wb-xq-done",
+    denySel: XQ_DENY_SEL,
+    scanDepth: 5,
+    maxChildren: 40,
+    tag: "xueqiuWide",
+    skipPair: function (el) {
+      var cls = String(el.className || "");
+      return cls.indexOf("home__col--") >= 0 || cls.indexOf("stock__") >= 0;
+    }
+  });
 
   function ensureXqWideCss() {
     if (!document.head) return;
@@ -149,113 +173,10 @@
 
   // 清除全部标记（模块关闭/黑名单生效时还原原状）
   function xqMarkCleanup() {
-    var marked = document.querySelectorAll(
-      "[data-wb-xq-side],[data-wb-xq-main],[data-wb-xq-done],[data-wb-xq-scope]");
-    for (var i = 0; i < marked.length; i++) {
-      var n = marked[i];
-      n.removeAttribute("data-wb-xq-side");
-      n.removeAttribute("data-wb-xq-main");
-      n.removeAttribute("data-wb-xq-done");
-      n.removeAttribute("data-wb-xq-scope");
-    }
+    xqGeo.clearAll();
+    var scopes = document.querySelectorAll("[data-wb-xq-scope]");
+    for (var i = 0; i < scopes.length; i++) scopes[i].removeAttribute("data-wb-xq-scope");
     xqScopeEl = null;
-  }
-
-  // 清除单个容器上的全部标记（复检不通过时调用，下一轮扫描按新布局重新判定）
-  function xqClearContainerMarks(c, side, main) {
-    c.removeAttribute("data-wb-xq-done");
-    if (side) side.removeAttribute("data-wb-xq-side");
-    if (main) main.removeAttribute("data-wb-xq-main");
-  }
-
-  // 复检已标记容器：SPA 路由切换会复用 DOM 节点、页面加载中间态可能与最终布局不同，
-  // 原「侧栏」可能已变成正文却仍被 display:none（整块正文消失）。
-  // 每轮按打标时的同一套几何特征复检，不通过即清除标记，实现自愈。
-  function xqRevalidateMarks() {
-    var containers = document.querySelectorAll("[data-wb-xq-done]");
-    for (var i = 0; i < containers.length; i++) {
-      var c = containers[i];
-      var side = null, main = null;
-      for (var j = 0; j < c.children.length; j++) {
-        var k = c.children[j];
-        if (k.getAttribute("data-wb-xq-side") === "1") side = k;
-        else if (k.hasAttribute("data-wb-xq-main")) main = k;
-      }
-      if (!side || !main) { xqClearContainerMarks(c, side, main); continue; }
-      // flow-root 是按打标那一刻的 display 定的；窗口缩放跨过响应式断点后站点
-      // 可能把主栏换成 flex/grid，flow-root 会盖掉新布局 → 摘掉属性量一次原始值
-      if (xqDisplayDirty) {
-        main.removeAttribute("data-wb-xq-main");
-        var real = getComputedStyle(main).display;
-        main.setAttribute("data-wb-xq-main",
-          (real === "block" || real === "flow-root") ? "block" : "1");
-      }
-      var cr = c.getBoundingClientRect();
-      var mr = main.getBoundingClientRect();
-      // side 被自身规则 [data-wb-xq-side]{display:none!important} 隐藏，直接测量恒为 0；
-      // 需临时用行内 !important 恢复显示再测量（同步执行，同一任务内不发生绘制，无闪烁）
-      var prevDisp = side.style.getPropertyValue("display");
-      var prevPrio = side.style.getPropertyPriority("display");
-      side.style.setProperty("display", "block", "important");
-      var sr = side.getBoundingClientRect();
-      if (prevDisp) side.style.setProperty("display", prevDisp, prevPrio);
-      else side.style.removeProperty("display");
-      var ok = cr.width >= 900 &&
-        sr.width >= 200 && sr.width <= 520 && sr.width < cr.width * 0.4 &&
-        mr.width >= cr.width * 0.45 && mr.width > sr.width &&
-        mr.left < sr.left &&
-        !(sr.bottom < mr.top + 50 || sr.top > mr.bottom - 50);
-      if (!ok) xqClearContainerMarks(c, side, main);
-    }
-    xqDisplayDirty = false;
-  }
-
-  // 在容器内识别「主栏 + 右侧栏」组合（纯几何特征，不限布局类型），
-  // 返回 {main, side} 或 null
-  function xqDetectPair(container, cr) {
-    var kids = [];
-    for (var i = 0; i < container.children.length; i++) {
-      var k = container.children[i];
-      if (k.nodeType !== 1) continue;
-      var kr = k.getBoundingClientRect();
-      if (kr.width >= 100 && kr.height >= 150) kids.push({ el: k, r: kr });
-    }
-    if (kids.length < 2) return null;
-    // 侧栏：宽度 200~520px、不足容器 40%、取最靠右的窄列
-    var side = null;
-    for (var j = 0; j < kids.length; j++) {
-      var w = kids[j].r.width;
-      if (w >= 200 && w <= 520 && w < cr.width * 0.4) {
-        if (!side || kids[j].r.left > side.r.left) side = kids[j];
-      }
-    }
-    if (!side) return null;
-    // 浮层（回到顶部、客服、播放器等）不是栏位，隐藏它只会让页面少个按钮又帮不上忙
-    if (getComputedStyle(side.el).position === "fixed") return null;
-    // 列自身也要过一遍拦截：首页的登录弹窗 newLogin_modal__login 就作为
-    // 横幅容器的第二个子元素出现过，几何特征与「右侧窄列」完全一致，
-    // 被标记后会一直保持 display:none，连登录框都打不开
-    if (side.el.closest && side.el.closest(XQ_DENY_SEL)) return null;
-    // 主栏：侧栏左侧最宽、且与侧栏垂直并排的兄弟元素
-    var main = null;
-    for (var m = 0; m < kids.length; m++) {
-      var kid = kids[m];
-      if (kid.el === side.el || kid.r.left >= side.r.left) continue;
-      if (kid.el.closest && kid.el.closest(XQ_DENY_SEL)) continue; // 弹窗/浮层不参与
-      if (kid.r.bottom < side.r.top + 50 || kid.r.top > side.r.bottom - 50) continue;
-      if (!main || kid.r.width > main.r.width) main = kid;
-    }
-    if (!main || main.r.width < cr.width * 0.45) return null;
-    return { main: main.el, side: side.el };
-  }
-
-  // 标记命中容器；display=block 的主栏改为 flow-root 重建 BFC（防止 float:none 后
-  // 内部 clearfix 误清外层浮动造成整块正文下沉），flex/grid 等保持原布局
-  function xqMarkPair(container, pair) {
-    pair.side.setAttribute("data-wb-xq-side", "1");
-    pair.main.setAttribute("data-wb-xq-main",
-      getComputedStyle(pair.main).display === "block" ? "block" : "1");
-    container.setAttribute("data-wb-xq-done", "1");
   }
 
   // 中间栏宽度 + 正文最大宽度：都在这里生成，改一次样式表会触发整页重算，
@@ -298,47 +219,6 @@
     xqDynStyle.__wbCss = css;
   }
 
-  // 只扫「页面级布局层」：从 body 往下最远 5 层、每层都要求宽度接近视口、
-  // 命中即不再深入。原先对整页 div/main/section 全量遍历并逐个读布局，
-  // 信息流 / 个股页上是几千次强制同步布局，滚动时与站点自身渲染互相拖累。
-  function xqScan() {
-    var vw = window.innerWidth || 0;
-    var queue = [{ el: document.body, depth: 0 }];
-    while (queue.length) {
-      var cur = queue.shift();
-      // 几十个直接子元素只可能是列表，不可能是「主栏 + 侧栏」布局层：
-      // 到此为止，不再逐个读它的子元素布局（信息流页最贵的正是这一步）
-      if (cur.el.children.length > XQ_MAX_CHILDREN) continue;
-      var kids = cur.el.children;
-      for (var i = 0; i < kids.length; i++) {
-        var k = kids[i];
-        if (k.nodeType !== 1) continue;
-        if (k.hasAttribute("data-wb-xq-done")) continue;        // 已标记：整棵子树跳过
-        if (k.closest && k.closest(XQ_DENY_SEL)) continue;      // 正文 / 弹窗内部不动
-        var r = k.getBoundingClientRect();
-        // 宽度/高度不达标就没必要往下找：布局层一定是宽度近千的大块。
-        // 不按视口比例卡下限——雪球容器居中且有 max-width，宽屏上只占视口
-        // 一半左右（1120 / 1920），按 60% 卡会整页识别不到
-        if (r.height < 200 || r.width < 900) continue;
-        if (vw && r.width > vw * 1.1) continue;
-        // 只有一个子元素的包装层本身不可能是「主栏 + 侧栏」，但要继续往下走，
-        // 否则 body > #app > .wrap > .layout 这种单链包装会让扫描整条断掉
-        if (k.children.length >= 2 && k.children.length <= XQ_MAX_CHILDREN) {
-          var cls = String(k.className || "");
-          if (cls.indexOf("home__col--") < 0 && cls.indexOf("stock__") < 0) {
-            var pair = xqDetectPair(k, r);
-            if (pair) {
-              xqMarkPair(k, pair);
-              xqScanHit = true;
-              continue;                                         // 命中则不再深入该子树
-            }
-          }
-        }
-        if (cur.depth + 1 < XQ_SCAN_DEPTH) queue.push({ el: k, depth: cur.depth + 1 });
-      }
-    }
-  }
-
   function applyXqWide() {
     if (!hostIs("xueqiu.com") || !document.body || document.hidden) return;
     if (!isModuleEnabledHere("xueqiuWide")) {
@@ -361,7 +241,8 @@
       xqCheckAt = now;
       // 复检放在这里而不是「精确选择器命中就提前 return」之后：
       // 否则 SPA 从启发式页面切到带精确类名的页面时，旧标记永远不会被复检
-      xqRevalidateMarks();
+      xqGeo.revalidate(xqDisplayDirty);
+      xqDisplayDirty = false;
     }
     // 精确选择器命中时仍然继续跑几何兜底：雪球改版换类名（匿名首页是
     // home__col--*、登录版是 user__col--*）时精确规则会静默失效，兜底是
@@ -369,15 +250,17 @@
     // 需要启发式扫描的页面按上一轮是否命中降到 2s / 4s
     if (now - xqScanAt < (xqScanHit ? 2000 : 4000)) return;
     xqScanAt = now;
-    xqScanHit = false;
-    xqScan();
+    xqScanHit = xqGeo.scan();
+  }
+
+  function cancelXqWideSchedule() {
+    if (xqWideTimer) { clearTimeout(xqWideTimer); xqWideTimer = null; }
   }
 
   function scheduleXqWide() {
-    if (xqWideScheduled) return;
-    xqWideScheduled = true;
-    setTimeout(function () {
-      xqWideScheduled = false;
+    if (xqWideTimer) return;
+    xqWideTimer = setTimeout(function () {
+      xqWideTimer = null;
       var run = function () { try { applyXqWide(); } catch (e) { /* ignore */ } };
       // DOM 仍在持续变动时立刻改写布局会与站点自身渲染互相拖累：
       // 等这一批变更落定，在下一帧执行
@@ -386,19 +269,36 @@
     }, 500);
   }
 
-  function startXqWide() {
-    // 调度只在雪球域名启动，其他站点零开销
-    if (!hostIs("xueqiu.com")) return;
-    if (xqWideHooked) return;
-    xqWideHooked = true;
-    everyTask(function () {
+  // 变更相关性：信息流 / 正文 / 弹窗内部的更新不触发重排；作用域容器被换掉时
+  // 即使变更落在忽略区域也要放行，交给回调里立刻补标
+  function xqWideMutationsRelevant(records) {
+    return mutationRelevant(records, {
+      ignoreTargetSel: XQ_MUTATION_IGNORE_SEL,
+      ignoreNodeSel: XQ_MUTATION_IGNORE_NODE_SEL,
+      force: function () { return !!(xqScopeEl && !xqScopeEl.isConnected); }
+    });
+  }
+
+  // 激活：注册周期任务 / 变更订阅 / 用户交互监听并应用；返回清理函数，
+  // 停用时撤销任务监听并撤下全部样式与标记，页面还原
+  function activateXqWide() {
+    if (!hostIs("xueqiu.com")) return null;
+    xqCheckAt = 0;
+    xqScanAt = 0;
+    xqScanHit = false;
+    xqDisplayDirty = true;
+    xqScopeEl = null;
+    guardLastHref = location.href;
+    guardLastY = window.pageYOffset || document.documentElement.scrollTop || 0;
+    guardLastH = document.documentElement.scrollHeight || 0;
+    guardBusy = false;
+    document.addEventListener("click", guardMarkUserAct, true);
+    document.addEventListener("keydown", guardMarkUserAct, true);
+    var offTask = everyTask(function () {
       if (!document.getElementById(HOST_ID)) return;
-      // 模块关闭时整体跳过：不再每 2s 做一次全页标记清理
-      if (!isModuleEnabledHere("xueqiuWide")) return;
       try { applyXqWide(); } catch (e) { /* ignore */ }
     }, 2000);
-    onBodyMutation(function () {
-      if (!isModuleEnabledHere("xueqiuWide")) return;
+    var offMutation = onBodyMutation(function () {
       // 重渲染把布局容器换掉时 data-wb-xq-scope 会跟着消失，类名规则随即失效，
       // 右栏会露出来直到下一轮防抖（500ms）才补回来——这正是「偶尔闪一下」的来源。
       // isConnected 是 O(1)，发现旧容器已脱离文档就当场补标记，不等防抖。
@@ -409,7 +309,20 @@
         } catch (e) { /* ignore */ }
       }
       scheduleXqWide();
-    });
+    }, xqWideMutationsRelevant);
+    try { applyXqWide(); } catch (e) { /* ignore */ }
+    return function () {
+      offTask();
+      offMutation();
+      document.removeEventListener("click", guardMarkUserAct, true);
+      document.removeEventListener("keydown", guardMarkUserAct, true);
+      cancelXqWideSchedule();
+      guardBusy = false;
+      try {
+        xqMarkCleanup();
+        xqRemoveWideCss();
+      } catch (e) { /* ignore */ }
+    };
   }
 
   /* ---------------- 防页面自动跳顶（内嵌于雪球模块，随模块开关生效） ----------------
@@ -417,12 +330,12 @@
    * scrollTop 夹回 0 —— 页面「自己跳回顶部」，全过程没有任何 scrollTo /
    * scrollTop 赋值，油猴侧无法提前拦截，只能事后还原。判定条件（全部满足
    * 才动手）：
-   *   1) 一次滚动里位置下坠超过 1200px 且落到顶部 60px 内；
+   *   1) 一次滚动里位置下坠超过跳顶阈值（默认 1200px）且落到顶部 60px 内；
    *   2) 文档高度同时塌陷了「下坠距离的一半」以上——这是区分「站点重渲染」
    *      与「用户把滚动条拖到顶部 / 惯性回弹」的唯一可靠信号：后者位置同样
    *      一次归零，但文档高度不变，不该被抢回来；
    *   3) 不是我们自己（悬浮球/菜单）发起的回顶（guardSelfAt）；
-   *   4) 最近 800ms 内用户没点过任何东西（排除站点自带的回顶按钮）；
+   *   4) 最近静默时间（默认 800ms）内用户没点过任何东西（排除站点自带的回顶按钮）；
    *   5) 地址没变（排除跳转与 SPA 路由切换）；
    *   6) 页面可见。
    * 还原最多重试约 1.2s：站点重渲染期间文档高度可能暂时为 0，一次性
@@ -434,7 +347,6 @@
   var guardLastHref = "";   // 最近一次已知地址
   var guardBusy = false;    // 正在还原，期间不处理自身产生的滚动
   var guardTripped = 0;     // 命中次数（仅用于首次提示）
-  var guardHooked = false;  // 交互监听只挂一次（ensureUI 可能重建 UI）
 
   function guardRestore(targetY) {
     guardBusy = true;
@@ -457,6 +369,10 @@
     // 而 documentElement.scrollHeight 是一次强制布局计算。判定放在后面，等于让
     // 所有网站为雪球模块的一次布局读取买单——无限流页面上会和站点自身渲染抢主线程
     if (!config || document.hidden || !isModuleEnabledHere("xueqiuWide")) return;
+    var gm = config.modules.xueqiuWide || {};
+    if (gm.jumpGuard === false) return; // 面板开关关闭时不拦截跳顶
+    var minJump = (typeof gm.minJump === "number" && isFinite(gm.minJump)) ? gm.minJump : 1200;
+    var quietMs = (typeof gm.quietMs === "number" && isFinite(gm.quietMs)) ? gm.quietMs : 800;
     var y = window.pageYOffset || document.documentElement.scrollTop || 0;
     var h = document.documentElement.scrollHeight || 0;
     if (guardBusy) { guardLastY = y; guardLastH = h; return; }
@@ -464,30 +380,21 @@
     guardLastY = y; guardLastH = h;
     if (location.href !== guardLastHref) { guardLastHref = location.href; return; }
     var dropY = prevY - y;
-    if (dropY < 1200 || y > 60) return;                     // 不是「一大截直接归零」
+    if (dropY < minJump || y > 60) return;                  // 不是「一大截直接归零」
     // 文档高度没跟着塌陷 → 是用户把滚动条拖回顶部或惯性回弹，不能抢
     if (prevH - h < Math.max(600, dropY * 0.5)) return;
     if (Date.now() - guardSelfAt < 2000) return;            // 我们自己的回顶
-    if (Date.now() - guardLastActAt < 800) return;          // 用户刚点过/按过键（多为站内回顶按钮、Home 键）
+    if (Date.now() - guardLastActAt < quietMs) return;      // 用户刚点过/按过键（多为站内回顶按钮、Home 键）
     guardTripped++;
+    wbDebug("xueqiuWide", "阻止页面自动跳顶", { fromY: prevY, heightDrop: prevH - h });
     guardRestore(prevY);
     if (guardTripped === 1) toast("已阻止页面自动跳回顶部");
   }
 
-  function hookGuardUserActivity() {
-    guardLastHref = location.href;
-    guardLastY = window.pageYOffset || document.documentElement.scrollTop || 0;
-    guardLastH = document.documentElement.scrollHeight || 0;
-    if (guardHooked) return;
-    guardHooked = true;
-    // 点击与按键都视为「用户主动操作」：站内自带回顶按钮、Home / Ctrl+Home
-    // 都会让位置一次性归零，这些都不该被还原
-    document.addEventListener("click", function () {
-      guardLastActAt = Date.now();
-    }, true);
-    document.addEventListener("keydown", function () {
-      guardLastActAt = Date.now();
-    }, true);
+  // 点击与按键视为「用户主动操作」：站内自带回顶按钮、Home / Ctrl+Home
+  // 都会让位置一次性归零，这些都不该被还原（监听随模块激活挂上、停用撤下）
+  function guardMarkUserAct() {
+    guardLastActAt = Date.now();
   }
 
   defineModule({
@@ -497,11 +404,9 @@
     hosts: ["xueqiu.com"],
     // middleWidth：登录版首页中间栏宽度，0 = 自动拉满
     // maxWidth：拉宽后正文的版心宽度，0 = 不限制（拉满容器）
-    defaults: { middleWidth: 0, maxWidth: 1000 },
-    mount: function () {
-      startXqWide(); applyXqWide();
-      hookGuardUserActivity();
-    },
+    // jumpGuard / minJump / quietMs：防页面自动跳顶开关与判定阈值（默认 1200px / 800ms）
+    defaults: { middleWidth: 0, maxWidth: 1000, jumpGuard: true, minJump: 1200, quietMs: 800 },
+    activate: activateXqWide,
     refresh: function () {
       xqDisplayDirty = true;
       applyXqWide();
@@ -519,6 +424,9 @@
       // 拉宽后正文的版心宽度：容器是流式宽度时不设上限会让文字顶到屏幕两侧。
       // 两个下限（300 / 400）与 updateXqDynCss 里的判定共用同一组常量
       { key: "middleWidth", label: "中间栏宽度 (px，0=拉满，≥300 生效)：", min: 0, max: 1600, step: 10 },
-      { key: "maxWidth", label: "正文最大宽度 (px，0=不限，≥400 生效)：", min: 0, max: 2400, step: 50 }
+      { key: "maxWidth", label: "正文最大宽度 (px，0=不限，≥400 生效)：", min: 0, max: 2400, step: 50 },
+      { key: "jumpGuard", label: "防页面自动跳顶", type: "boolean" },
+      { key: "minJump", label: "跳顶判定下坠阈值 (px)：", min: 400, max: 8000, step: 100 },
+      { key: "quietMs", label: "点击 / 按键后静默 (ms)：", min: 0, max: 3000, step: 100 }
     ]
   });

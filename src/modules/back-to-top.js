@@ -1,5 +1,5 @@
   /* ==========================================================
-   * 五、模块：回到顶部悬浮球（配置命名空间 modules.backToTop）
+   * 七、模块：回到顶部悬浮球（配置命名空间 modules.backToTop）
    * ========================================================== */
   function buildBall(root) {
     ball = el("div");
@@ -38,7 +38,8 @@
 
   function applyBallPos() {
     if (!ball) return;
-    var pos = config.modules.backToTop.btnPos ||
+    // 旧版 / 损坏的 btnPos（缺字段、非数字）回退默认位置，避免 NaNpx 让悬浮球定位失效
+    var pos = sanitizeBallPos(config.modules.backToTop.btnPos) ||
       { left: window.innerWidth - BALL_SIZE - 36, top: Math.round(window.innerHeight * 0.72) };
     ball.style.left = clamp(pos.left, 4, Math.max(4, window.innerWidth - BALL_SIZE - 4)) + "px";
     ball.style.top = clamp(pos.top, 4, Math.max(4, window.innerHeight - BALL_SIZE - 4)) + "px";
@@ -46,7 +47,6 @@
 
   var rafPending = false;
   function ballOnScroll() {
-    ensureUI();
     if (rafPending) return;
     rafPending = true;
     requestAnimationFrame(function () {
@@ -77,12 +77,22 @@
     toast("已重置悬浮球位置");
   }
 
+  // 激活：按当前滚动位置显示并同步进度环；停用/拉黑时隐藏悬浮球并停止派发滚动钩子
+  function activateBackToTop() {
+    applyBallPos();
+    updateBallState();
+    return function () {
+      if (ball) ball.classList.remove("visible");
+    };
+  }
+
   defineModule({
     id: "backToTop",
     label: "回到顶部悬浮球",
     icon: "⬆️",
     defaults: { showThreshold: 200, btnPos: null },
     mount: function (root) { buildBall(root); applyBallPos(); },
+    activate: activateBackToTop,
     refresh: function () { applyBallPos(); updateBallState(); },
     onScroll: function () { ballOnScroll(); },
     onResize: function () { applyBallPos(); },

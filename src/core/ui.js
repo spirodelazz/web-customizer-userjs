@@ -1,5 +1,5 @@
   /* ==========================================================
-   * 四、共享基础设施（Shadow DOM / Toast / 拖拽），供各模块复用
+   * 六、共享基础设施（Shadow DOM / Toast / 拖拽），供各模块复用
    * ========================================================== */
   function el(tag, cls) {
     var n = document.createElement(tag);
@@ -8,7 +8,10 @@
   }
 
   function ensureShadowRoot() {
-    if (shadow) return shadow;
+    if (shadow && shadow.host && shadow.host.isConnected) return shadow;
+    if (shadow) { // 宿主已脱离文档：旧引用全部作废，按新建流程重建
+      shadow = null; ball = null; ringBar = null; panel = null; toastEl = null;
+    }
     var hostEl = document.getElementById(HOST_ID);
     if (!hostEl) {
       hostEl = document.createElement("div");
@@ -20,11 +23,11 @@
       (document.documentElement || document.body).appendChild(hostEl);
       shadow = hostEl.attachShadow({ mode: "open" });
       buildStyles(shadow);
-      buildToast(shadow);
-      buildPanel(shadow);
+      buildToast(shadow); // 设置面板在首次打开时才构建（ensurePanel）
     } else if (hostEl.shadowRoot) {
       shadow = hostEl.shadowRoot;
     }
+    wbApplyUiTheme(hostEl);
     return shadow;
   }
 
@@ -34,12 +37,14 @@
   // 滚动位置容易被连带拖动。
   function ensureUI() {
     var hostEl = document.getElementById(HOST_ID);
+    // 面板是懒构建的：从未打开过时 panel 为 null 属正常状态，不触发重建
     var intact = !!(hostEl && hostEl.shadowRoot && shadow &&
-      ball && ball.isConnected && panel && panel.isConnected);
+      ball && ball.isConnected && (!panel || panel.isConnected));
     if (intact) return;
     if (!hostEl) {
+      deactivateAllModules(); // 旧 DOM 已不在文档中，先撤销各模块任务与监听
       shadow = null; ball = null; ringBar = null; panel = null; toastEl = null;
-      ensureShadowRoot(); // 内部完成样式 / Toast / 面板构建
+      ensureShadowRoot(); // 内部完成样式 / Toast 构建
       mountAll();
       return;
     }
@@ -47,119 +52,33 @@
     if (!root) {
       try { root = hostEl.attachShadow({ mode: "open" }); } catch (e) { return; }
     }
+    // 已构建过的面板随宿主一起重建；保持重建前的打开状态
+    var hadPanel = !!(panel && panel.isConnected);
+    var wasOpen = !!(hadPanel && panel.classList.contains("open"));
+    deactivateAllModules(); // 模块 UI 即将重建：先停任务并撤销页面效果，重建后再激活
     while (root.firstChild) root.removeChild(root.firstChild);
     shadow = root;
     ball = null; ringBar = null; panel = null; toastEl = null;
+    wbApplyUiTheme(hostEl);
     buildStyles(root);
     buildToast(root);
-    buildPanel(root);
+    if (hadPanel) buildPanel(root);
     mountAll();
+    if (wasOpen) openPanel();
   }
 
+  // 重建/首次挂载：先只构建各模块的 UI，再按当前站点与配置激活模块
   function mountAll() {
     MODULE_DEFS.forEach(function (def) {
       try { if (def.mount) def.mount(shadow); } catch (e) { /* 单模块异常不拖垮整体 */ }
     });
-    MODULE_DEFS.forEach(function (def) {
-      try { if (def.refresh) def.refresh(); } catch (e) { /* ignore */ }
-    });
+    syncModuleLifecycle();
   }
 
   function buildStyles(root) {
     var style = document.createElement("style");
-    style.textContent = [
-      "#wb-ball{position:fixed;width:44px;height:44px;border-radius:50%;background:#ffffff;",
-      "box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer;user-select:none;-webkit-user-select:none;",
-      "touch-action:none;opacity:0;transform:translateY(14px) scale(.9);pointer-events:none;",
-      "transition:opacity .25s ease,transform .25s ease;--accent:#2563eb;--ring-track:rgba(37,99,235,.18);}",
-      "@media (prefers-color-scheme: dark){#wb-ball{background:#1f2937;--accent:#60a5fa;",
-      "--ring-track:rgba(96,165,250,.25);box-shadow:0 4px 14px rgba(0,0,0,.5);}}",
-      "#wb-ball.visible{opacity:.88;transform:translateY(0) scale(1);pointer-events:auto;}",
-      "#wb-ball.visible:hover{opacity:1;transform:scale(1.06);}",
-      "#wb-ball.dragging{transition:none;opacity:1;transform:scale(1.08);cursor:grabbing;}",
-      "#wb-ball svg{position:absolute;inset:0;width:100%;height:100%;}",
-      "#wb-ball .ring-track{fill:none;stroke:var(--ring-track);stroke-width:3;}",
-      "#wb-ball .ring-bar{fill:none;stroke:var(--accent);stroke-width:3;stroke-linecap:round;}",
-      "#wb-ball .arrow{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;",
-      "font-size:19px;font-weight:700;color:var(--accent);line-height:1;padding-bottom:1px;}",
-      "#wb-ball .gear{position:absolute;right:-3px;bottom:-3px;width:17px;height:17px;border-radius:50%;",
-      "background:var(--accent);color:#fff;font-size:10px;line-height:17px;text-align:center;",
-      "opacity:0;transition:opacity .2s ease;pointer-events:auto;}",
-      "#wb-ball.visible:hover .gear{opacity:1;}",
-
-      ".wb-overlay{position:fixed;inset:0;background:rgba(15,23,42,.5);backdrop-filter:blur(2px);",
-      "display:none;align-items:center;justify-content:center;pointer-events:auto;z-index:1;}",
-      ".wb-overlay.open{display:flex;}",
-      ".wb-panel{width:min(560px,94vw);max-height:86vh;overflow:auto;background:#ffffff;color:#1f2937;",
-      "border-radius:16px;box-shadow:0 24px 64px rgba(0,0,0,.4);font-size:14px;",
-      "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;}",
-      "@media (prefers-color-scheme: dark){.wb-panel{background:#111827;color:#e5e7eb;}}",
-      ".wb-header{display:flex;align-items:center;gap:10px;padding:15px 18px;",
-      "border-bottom:1px solid rgba(128,128,128,.18);position:sticky;top:0;background:inherit;}",
-      ".wb-title{font-size:15px;font-weight:700;}",
-      ".wb-host-pill{margin-left:auto;font-family:Consolas,Monaco,monospace;font-size:12px;",
-      "background:rgba(128,128,128,.12);padding:3px 10px;border-radius:999px;max-width:220px;",
-      "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}",
-      ".wb-close{border:0;background:transparent;color:inherit;font-size:14px;cursor:pointer;",
-      "padding:4px 8px;border-radius:6px;transition:background .15s;}",
-      ".wb-close:hover{background:rgba(128,128,128,.15);}",
-      ".wb-body{padding:12px 16px 4px;}",
-      ".wb-body section{margin:12px 0;padding:12px 14px;border:1px solid rgba(128,128,128,.16);",
-      "border-radius:12px;background:rgba(128,128,128,.04);}",
-      "@media (prefers-color-scheme: dark){.wb-body section{background:rgba(128,128,128,.06);}}",
-      ".wb-mod-head{display:flex;align-items:center;gap:10px;}",
-      ".wb-mod-icon{flex:none;width:26px;height:26px;border-radius:8px;",
-      "background:rgba(128,128,128,.12);display:flex;align-items:center;justify-content:center;font-size:14px;}",
-      ".wb-mod-title{display:flex;align-items:center;gap:8px;flex:1;min-width:0;flex-wrap:wrap;}",
-      ".wb-mod-name{font-size:13px;font-weight:700;}",
-      ".wb-switch{position:relative;width:38px;height:21px;flex:none;cursor:pointer;}",
-      ".wb-switch input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer;}",
-      ".wb-switch i{display:block;width:38px;height:21px;border-radius:999px;",
-      "background:rgba(128,128,128,.35);transition:background .2s;}",
-      ".wb-switch i::after{content:\"\";position:absolute;left:2px;top:2px;width:17px;height:17px;",
-      "border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.35);transition:transform .2s;}",
-      ".wb-switch input:checked + i{background:#2563eb;}",
-      ".wb-switch input:checked + i::after{transform:translateX(17px);}",
-      "@media (prefers-color-scheme: dark){.wb-switch input:checked + i{background:#3b82f6;}}",
-      ".wb-scope{margin-top:8px;font-size:12px;opacity:.65;}",
-      ".wb-scope code{font-family:Consolas,Monaco,monospace;}",
-      ".wb-chip{font-size:11px;padding:2px 8px;border-radius:999px;font-weight:600;}",
-      ".wb-chip.on{background:#dcfce7;color:#15803d;}",
-      ".wb-chip.off{background:#fee2e2;color:#b91c1c;}",
-      "@media (prefers-color-scheme: dark){.wb-chip.on{background:rgba(34,197,94,.2);color:#4ade80;}",
-      ".wb-chip.off{background:rgba(239,68,68,.2);color:#f87171;}}",
-      ".wb-btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center;}",
-      ".wb-panel textarea{width:100%;min-height:72px;font:12px/1.6 Consolas,Monaco,monospace;",
-      "color:inherit;background:rgba(128,128,128,.08);border:1px solid rgba(128,128,128,.3);",
-      "border-radius:8px;padding:8px 10px;resize:vertical;outline:none;box-sizing:border-box;",
-      "transition:border-color .15s;}",
-      ".wb-panel textarea.small{min-height:44px;margin-top:8px;}",
-      ".wb-panel textarea:focus{border-color:#2563eb;}",
-      ".wb-panel input[type=number]{font:12px/1.4 Consolas,Monaco,monospace;color:inherit;",
-      "background:rgba(128,128,128,.08);border:1px solid rgba(128,128,128,.3);border-radius:6px;",
-      "padding:4px 6px;outline:none;transition:border-color .15s;}",
-      ".wb-panel input[type=number]:focus{border-color:#2563eb;}",
-      ".wb-setting{display:flex;align-items:center;gap:6px;font-size:12px;opacity:.85;}",
-      ".wb-hint{font-size:12px;opacity:.6;line-height:1.7;margin:12px 2px 4px;}",
-      ".wb-hint code,.wb-body code{font-family:Consolas,Monaco,monospace;}",
-      ".wb-footer{display:flex;align-items:center;gap:8px;padding:12px 18px;",
-      "border-top:1px solid rgba(128,128,128,.18);position:sticky;bottom:0;background:inherit;}",
-      ".wb-foot-hint{font-size:12px;opacity:.6;transition:color .2s,opacity .2s;}",
-      ".wb-foot-hint.dirty{opacity:1;color:#b45309;font-weight:600;}",
-      "@media (prefers-color-scheme: dark){.wb-foot-hint.dirty{color:#fbbf24;}}",
-      ".wb-spacer{flex:1;}",
-      ".wb-btn{border:1px solid rgba(128,128,128,.35);background:transparent;color:inherit;",
-      "padding:6px 14px;border-radius:8px;font-size:13px;cursor:pointer;",
-      "transition:background .15s,border-color .15s;}",
-      ".wb-btn:hover{background:rgba(128,128,128,.12);}",
-      ".wb-primary{background:#2563eb;border-color:#2563eb;color:#fff;font-weight:600;}",
-      ".wb-primary:hover{background:#1d4ed8;}",
-      ".wb-toast{position:fixed;left:50%;bottom:42px;transform:translateX(-50%) translateY(16px);",
-      "background:rgba(17,24,39,.92);color:#f9fafb;font-size:13px;padding:8px 16px;border-radius:999px;",
-      "opacity:0;pointer-events:none;transition:opacity .25s ease,transform .25s ease;z-index:2;max-width:80vw;",
-      "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;}",
-      ".wb-toast.show{opacity:1;transform:translateX(-50%) translateY(0);}"
-    ].join("\n");
+    style.id = WB_SHADOW_STYLE_ID;
+    style.textContent = wbShadowCss();
     root.appendChild(style);
   }
 

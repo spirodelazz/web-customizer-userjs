@@ -18,6 +18,7 @@
 
   var STORAGE_KEY = "wb_web_customizer_config_v2";                   // 当前使用的存储键（v2 模块化结构）
   var LEGACY_KEYS = ["wb_web_customizer_config_v1", "wb_backtop_config_v1"]; // 历史存储键，首次读取时自动迁移
+  var CONFIG_SCHEMA = 2; // 配置结构修订号：低于它的旧配置做一次性迁移（如知乎默认宽度 800→900）
   var BALL_SIZE = 44;
   var RING_RADIUS = 20;
   var RING_LEN = 2 * Math.PI * RING_RADIUS;
@@ -30,22 +31,86 @@
   var lastScrollAt = 0; // 最近一次滚动时间戳：布局改写类模块用它避开用户滚动中的页面
   var guardSelfAt = 0; // 最近一次由我们自己发起的回顶（防跳顶模块据此放行）
 
-  // 归一化：确保每个已注册模块的命名空间存在且字段齐全，未知名单一律丢弃
+  // 调试日志：仅在配置 debug=true 时输出到 Console，默认完全静默。
+  // tag 用模块 id 或 "lifecycle" / "ui"，便于在 Console 里按前缀过滤。
+  function wbDebug(tag, msg, data) {
+    if (!config || !config.debug) return;
+    try {
+      if (data === undefined) console.debug("[网页定制助手][" + tag + "] " + msg);
+      else console.debug("[网页定制助手][" + tag + "] " + msg, data);
+    } catch (e) { /* 无 console 时忽略 */ }
+  }
+
+  // 旧版兼容：站点专属模块没有模块黑名单，旧配置里对作用域站点的拉黑按「关闭该模块」回收
+  function legacyHostsDisabled(def, patterns) {
+    return !!(def && def.hosts && hostListHitsPatterns(def.hosts, patterns));
+  }
+
+  // 归一化：确保每个已注册模块的命名空间存在且字段齐全，未知名单一律丢弃。
+  // 同时回收早期版本的遗留字段：全局黑名单、站点专属模块的旧黑名单、独立 scrollGuard 模块。
   function normalizeConfig(saved) {
     saved = saved && typeof saved === "object" ? saved : {};
-    var out = { modules: {} };
+    var legacyGlobal = sanitizeList(saved.globalBlacklist);
+    var legacyGuard = (saved.modules && saved.modules.scrollGuard &&
+      typeof saved.modules.scrollGuard === "object") ? saved.modules.scrollGuard : null;
+    var upgrading = saved.schema !== CONFIG_SCHEMA;
+    var out = {
+      schema: CONFIG_SCHEMA,
+      debug: saved.debug === true,
+      theme: (saved.theme === "light" || saved.theme === "dark" || saved.theme === "auto")
+        ? saved.theme : "auto",
+      modules: {}
+    };
     MODULE_DEFS.forEach(function (def) {
       var s = (saved.modules && saved.modules[def.id] && typeof saved.modules[def.id] === "object")
         ? saved.modules[def.id] : {};
+      // 2.7 起防跳顶内嵌进 xueqiuWide：旧 scrollGuard 开关 / 阈值并入，已有新键优先
+      if (def.id === "xueqiuWide" && legacyGuard) {
+        var copied = {};
+        for (var sk in s) if (Object.prototype.hasOwnProperty.call(s, sk)) copied[sk] = s[sk];
+        s = copied;
+        if (s.jumpGuard === undefined) {
+          var sgOn = parseBoolCompat(legacyGuard.enabled);
+          if (sgOn === false || legacyHostsDisabled(def, legacyGuard.blacklist)) s.jumpGuard = false;
+        }
+        if (s.minJump === undefined && legacyGuard.minJump !== undefined) s.minJump = legacyGuard.minJump;
+        if (s.quietMs === undefined && legacyGuard.quietMs !== undefined) s.quietMs = legacyGuard.quietMs;
+      }
       // 只保留模块声明过的设置键（历史遗留字段如 dicePos 迁移后自动丢弃）；
-      // hosts 模块不设黑名单，历史遗留条目一并丢弃
-      var m = { enabled: typeof s.enabled === "boolean" ? s.enabled : true };
-      if (!def.hosts) m.blacklist = sanitizeList(s.blacklist);
+      // 开关兼容旧版 0/1 / 字符串布尔值，无法识别或缺失时默认启用
+      var enabled = parseBoolCompat(s.enabled);
+      var m = { enabled: enabled === null ? true : enabled };
+      if (def.hosts) {
+        // 旧版全局 / 模块黑名单命中作用域站点：等价关闭本模块
+        if (legacyHostsDisabled(def, legacyGlobal) || legacyHostsDisabled(def, s.blacklist)) {
+          m.enabled = false;
+        }
+      } else {
+        // 全站模块：旧版全局黑名单并入本模块黑名单
+        m.blacklist = sanitizeList((Array.isArray(s.blacklist) ? s.blacklist : []).concat(legacyGlobal));
+      }
       var d = def.defaults || {};
       for (var mk in d) {
         if (!Object.prototype.hasOwnProperty.call(d, mk)) continue;
-        m[mk] = (s[mk] !== undefined) ? s[mk] : d[mk];
+        var spec = findSettingSpec(def, mk);
+        // 声明了 settings spec 的数值项在读入时就按 min/max 夹取；其余字段保持原值
+        if (spec) {
+          m[mk] = normalizeSettingValue(spec, s[mk], d[mk]).value;
+        } else if (typeof d[mk] === "number") {
+          // 未在面板声明的数字字段（如 showThreshold）：同样归一到有限数字，
+          // 旧版存的字符串数字、null 或非法值不会在运行时退化
+          var nv = (typeof s[mk] === "number") ? s[mk] : parseFloat(s[mk]);
+          m[mk] = (typeof nv === "number" && isFinite(nv)) ? nv : d[mk];
+        } else {
+          m[mk] = (s[mk] !== undefined) ? s[mk] : d[mk];
+        }
       }
+      // 悬浮球位置：只保留合法坐标，旧配置里的缺失 / 损坏值回退默认位置
+      if (def.id === "backToTop" && Object.prototype.hasOwnProperty.call(d, "btnPos")) {
+        m.btnPos = sanitizeBallPos(s.btnPos);
+      }
+      // 旧版默认 800 迁移到新默认 900（仅首次升级执行；升级后再设 800 不受影响）
+      if (upgrading && def.id === "zhihuWide" && m.contentWidth === 800) m.contentWidth = 900;
       out.modules[def.id] = m;
     });
     return out;
@@ -55,32 +120,113 @@
   function migrateLegacy(o) {
     o = o && typeof o === "object" ? o : {};
     var f = o.features || {};
+    // 阈值 0 是合法配置（始终显示悬浮球），不能用 `|| 200` 会把它改回 200
+    var thRaw = o.showThreshold;
+    var th = 200;
+    if (thRaw !== undefined && thRaw !== null && thRaw !== "") {
+      var n = (typeof thRaw === "number") ? thRaw : parseFloat(thRaw);
+      if (typeof n === "number" && isFinite(n)) th = n;
+    }
+    // v1 开关兼容 0/1 / 字符串布尔；缺失或其他值默认启用
+    function feat(v) {
+      var b = parseBoolCompat(v);
+      return b === null ? true : b;
+    }
     return normalizeConfig({
+      theme: o.theme,
+      debug: o.debug,
+      // v1 的全局黑名单与模块黑名单一并回收（由 normalizeConfig 按模块分流）
+      globalBlacklist: o.blacklist || [],
       modules: {
         backToTop: {
-          enabled: f.backToTop !== false,
-          showThreshold: o.showThreshold || 200,
+          enabled: feat(f.backToTop),
+          showThreshold: th,
           btnPos: o.btnPos || null
         },
         biliRandom: {
-          enabled: f.biliRandom !== false
+          enabled: feat(f.biliRandom)
         }
       }
     });
   }
 
+  // 多个旧版键并存时合并：较新的主配置覆盖较早的独立键，对象字段按一层合并
+  // （避免丢失较早键独有的阈值 / 悬浮球位置）
+  function mergeLegacyConfigs(older, newer) {
+    if (!older) return newer;
+    if (!newer) return older;
+    var out = {}, k, j;
+    for (k in older) if (Object.prototype.hasOwnProperty.call(older, k)) out[k] = older[k];
+    for (k in newer) {
+      if (!Object.prototype.hasOwnProperty.call(newer, k)) continue;
+      var ov = out[k], nv = newer[k];
+      if (ov && nv && typeof ov === "object" && typeof nv === "object" &&
+          !Array.isArray(ov) && !Array.isArray(nv)) {
+        var mixed = {};
+        for (j in ov) if (Object.prototype.hasOwnProperty.call(ov, j)) mixed[j] = ov[j];
+        for (j in nv) if (Object.prototype.hasOwnProperty.call(nv, j)) mixed[j] = nv[j];
+        out[k] = mixed;
+      } else {
+        out[k] = nv;
+      }
+    }
+    return out;
+  }
+
+  // 是否带有待回收的旧版字段（全局黑名单 / 旧模块黑名单 / 独立 scrollGuard）
+  function hasLegacyConfigFields(o) {
+    if (!o || typeof o !== "object") return false;
+    if (sanitizeList(o.globalBlacklist).length) return true;
+    var mods = (o.modules && typeof o.modules === "object") ? o.modules : {};
+    if (mods.scrollGuard && typeof mods.scrollGuard === "object") return true;
+    for (var id in mods) {
+      if (!Object.prototype.hasOwnProperty.call(mods, id)) continue;
+      var def = moduleDef(id);
+      if (def && def.hosts && mods[id] && sanitizeList(mods[id].blacklist).length) return true;
+    }
+    return false;
+  }
+
+  // 存储值可能是对象，也可能被备份 / 导入工具写成 JSON 字符串；无法解析视为无配置
+  function readStoredConfig(key) {
+    var v = GM_getValue(key, null);
+    if (typeof v === "string") {
+      try { v = JSON.parse(v); } catch (e) { return null; }
+    }
+    return (v && typeof v === "object" && !Array.isArray(v)) ? v : null;
+  }
+
   function loadConfig() {
     try {
-      var saved = GM_getValue(STORAGE_KEY, null);
-      if ((!saved || typeof saved !== "object") && LEGACY_KEYS.length) {
-        for (var i = 0; i < LEGACY_KEYS.length; i++) {
-          var legacy = GM_getValue(LEGACY_KEYS[i], null);
-          if (legacy && typeof legacy === "object") { saved = migrateLegacy(legacy); break; }
+      var saved = readStoredConfig(STORAGE_KEY);
+      var configIn = null, migrated = false;
+      if (saved) {
+        if (saved.modules && typeof saved.modules === "object") {
+          configIn = saved;
+        } else {
+          // 无 modules 的 v1 结构（v2 键下的旧数据兜底）：按 v1 迁移
+          configIn = migrateLegacy(saved);
+          migrated = true;
+        }
+      } else if (LEGACY_KEYS.length) {
+        // 多个旧版键并存时合并（较早的 wb_backtop_config_v1 作底，主配置覆盖）
+        var merged = null;
+        for (var i = LEGACY_KEYS.length - 1; i >= 0; i--) {
+          var legacy = readStoredConfig(LEGACY_KEYS[i]);
+          if (legacy) merged = mergeLegacyConfigs(merged, legacy);
+        }
+        if (merged) {
+          configIn = migrateLegacy(merged);
+          migrated = true;
         }
       }
-      if (saved && typeof saved === "object") {
-        if (saved.modules && typeof saved.modules === "object") return normalizeConfig(saved);
-        return migrateLegacy(saved); // v1 结构兜底
+      if (configIn) {
+        var out = normalizeConfig(configIn);
+        // 迁移 / 旧字段回收 / 结构修订后写回 v2 键（保留旧键），后续加载直接命中 v2
+        if (migrated || configIn.schema !== CONFIG_SCHEMA || hasLegacyConfigFields(configIn)) {
+          try { GM_setValue(STORAGE_KEY, out); } catch (e) { /* 写回失败不影响本次加载 */ }
+        }
+        return out;
       }
     } catch (e) { /* 读取异常时回退默认 */ }
     return normalizeConfig({});
@@ -149,6 +295,80 @@
     var on = computeModuleEnabled(id);
     enabledCache[id] = on;
     return on;
+  }
+
+  /* ---------------- 模块生命周期：按当前站点与配置启停 ---------------- */
+  // 每个模块运行时状态：{ active, cleanup: [] }
+  // mount 只构建 UI；activate 在模块于当前站点生效时启动定时任务 / 观察器 /
+  // 事件监听并应用当前样式，可返回清理函数；deactivate 负责额外收尾。
+  // 关闭开关、拉黑站点或 UI 重建时框架调用 deactivate 并执行全部清理函数，
+  // 监听与定时任务真正撤销，不再靠回调里各自判断开关。
+  var moduleStates = Object.create(null);
+
+  function moduleState(id) {
+    return moduleStates[id] || (moduleStates[id] = { active: false, cleanup: [] });
+  }
+
+  function isModuleActive(id) {
+    var st = moduleStates[id];
+    return !!(st && st.active);
+  }
+
+  function disposeModule(def, st) {
+    var list = st.cleanup;
+    st.cleanup = [];
+    for (var i = list.length - 1; i >= 0; i--) {
+      try { list[i](); } catch (e) { /* 单个清理异常不影响其它清理 */ }
+    }
+    if (typeof def.deactivate === "function") {
+      try { def.deactivate(); } catch (e) { /* ignore */ }
+    }
+  }
+
+  function activateModule(def) {
+    var st = moduleState(def.id);
+    if (st.active) return;
+    st.active = true;
+    try {
+      var cleanup = typeof def.activate === "function" ? def.activate() : null;
+      if (typeof cleanup === "function") st.cleanup.push(cleanup);
+      wbDebug("lifecycle", "激活模块 " + def.id);
+    } catch (e) {
+      wbDebug("lifecycle", "激活失败 " + def.id, e && e.message);
+      st.active = false; // 启动失败不留下半套监听
+      disposeModule(def, st);
+    }
+  }
+
+  function deactivateModule(def) {
+    var st = moduleStates[def.id];
+    if (!st || !st.active) return;
+    st.active = false;
+    disposeModule(def, st);
+    wbDebug("lifecycle", "停用模块 " + def.id);
+  }
+
+  // 把各模块激活状态对齐到当前配置：启用 → activate（一次），
+  // 关闭 / 黑名单 / 不在作用域 → deactivate（撤销任务、观察器、监听与样式）
+  function syncModuleLifecycle() {
+    if (!config) return;
+    for (var i = 0; i < MODULE_DEFS.length; i++) {
+      var def = MODULE_DEFS[i];
+      var st = moduleStates[def.id];
+      if (isModuleEnabledHere(def.id)) {
+        if (!st || !st.active) activateModule(def);
+      } else if (st && st.active) {
+        deactivateModule(def);
+      }
+    }
+  }
+
+  function deactivateAllModules() {
+    for (var i = 0; i < MODULE_DEFS.length; i++) {
+      var def = MODULE_DEFS[i];
+      var st = moduleStates[def.id];
+      if (st && st.active) deactivateModule(def);
+    }
   }
 
   function moduleStatusHere(id) {

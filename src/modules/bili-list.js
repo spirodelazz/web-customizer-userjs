@@ -1,5 +1,5 @@
   /* ==========================================================
-   * 八、B站视频列表播放页随机播放（/list/<mid>，modules.biliRandom 场景二）
+   * 十、B站视频列表播放页随机播放（/list/<mid>，modules.biliRandom 场景二）
    * ----------------------------------------------------------
    * 列表播放页右侧「UP主的全部视频」面板，B 站只提供 顺序/倒序 两种顺序，
    * 没有随机。这里在面板头部（顺序播放图标右侧）注入「随机播放」：
@@ -194,6 +194,7 @@
 
   // 打乱顺序里的下一集；未启用 / 当前集不在顺序里 / 已到边界都返回 null
   function listNeighbor(step) {
+    if (!isModuleEnabledHere("biliRandom")) return null;
     var st = loadListState();
     if (!st || st.mid !== listMid()) return null;
     var i = st.order.indexOf(listActiveBvid());

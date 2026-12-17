@@ -1,0 +1,215 @@
+"""平台专版冒烟回归（`npm run test:browser`）。
+
+覆盖四个平台专版产物在各自站点独立初始化：宿主建立、仅注册设置菜单、面板只含本平台
+模块、平台效果生效（侧栏隐藏 / 几何兜底）、无未捕获异常；并验证聚合版与平台专版在
+同一页面同时注入时后加载者整体让位（不重复样式 / 不产生悬浮球 / 不新增菜单）。
+使用无头浏览器 + 本地夹具，不依赖线上页面，也不进入 CI。
+"""
+import copy
+import json
+import sys
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _harness import DEFAULT_CONFIG, GM_STUBS, launch
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def read_script(name):
+    return (ROOT / name).read_text(encoding="utf-8")
+
+
+ZH_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;font:14px/1.5 sans-serif}
+.css-layout{display:flex;align-items:flex-start}
+.css-main{width:900px;min-height:700px;background:#fff}
+.css-side{width:300px;min-height:650px;background:#eee}
+</style></head><body>
+<div class="css-layout"><div class="css-main">主栏</div><div class="css-side" id="side">右侧栏</div></div>
+</body></html>"""
+
+XQ_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;font:14px/1.5 sans-serif}
+#xq-fallback{display:flex;align-items:flex-start}
+.xq-main{width:900px;min-height:700px;background:#fff}
+.xq-side{width:300px;min-height:650px;background:#eee}
+</style></head><body>
+<div id="xq-fallback"><div class="xq-main">主栏</div><div class="xq-side" id="xqside">侧栏</div></div>
+</body></html>"""
+
+BILI_HTML = """<!doctype html><html><head><meta charset="utf-8"></head>
+<body><div id="app">bilibili fixture</div></body></html>"""
+
+X_HTML = """<!doctype html><html><head><meta charset="utf-8"></head><body>
+<div data-testid="primaryColumn" id="primary">timeline</div>
+<div data-testid="sidebarColumn" id="xside">search / trends</div>
+</body></html>"""
+
+INSTRUMENT = r"""
+window.__gmMenu = {};
+window.GM_registerMenuCommand = function (n, fn) { window.__gmMenu[n] = fn; };
+"""
+
+results = []
+errors = []
+
+
+def check(name, ok, detail=""):
+    results.append((name, bool(ok), detail))
+    print(("PASS " if ok else "FAIL ") + name + ("  -> " + str(detail) if detail else ""))
+
+
+def open_page(browser, host, html, script_text, cfg=None, second_script=None):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    ctx.add_init_script(GM_STUBS)
+    ctx.add_init_script(INSTRUMENT)
+    ctx.add_init_script(
+        "window.__store = window.__store || {};"
+        "window.__store['wb_web_customizer_config_v2'] = %s;" % json.dumps(
+            cfg or copy.deepcopy(DEFAULT_CONFIG), ensure_ascii=False)
+    )
+
+    def handle(route):
+        if route.request.url.endswith("/us2.js"):
+            route.fulfill(status=200, content_type="application/javascript; charset=utf-8",
+                          body=second_script or "")
+        elif route.request.url.endswith("/us.js"):
+            route.fulfill(status=200, content_type="application/javascript; charset=utf-8",
+                          body=script_text)
+        else:
+            route.fulfill(status=200, content_type="text/html; charset=utf-8", body=html)
+
+    ctx.route("https://%s/**" % host, handle)
+    pg = ctx.new_page()
+    pg.on("pageerror", lambda e: errors.append("%s: %s" % (host, e)))
+    pg.goto("https://%s/" % host, wait_until="load")
+    pg.add_script_tag(url="https://%s/us.js" % host)
+    pg.wait_for_function("() => !!document.getElementById('wb-customizer-shadow-host')")
+    pg.wait_for_timeout(250)
+    return ctx, pg
+
+
+def menus(pg):
+    return pg.evaluate("Object.keys(window.__gmMenu)")
+
+
+def panel_modules(pg):
+    pg.evaluate("window.__gmMenu['⚙️ 设置 / 管理黑名单']()")
+    pg.wait_for_timeout(150)
+    return pg.evaluate("""() => {
+      const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
+      return Array.from(root.querySelectorAll('section[data-module]')).map(s => s.getAttribute('data-module'));
+    }""")
+
+
+def host_state(pg):
+    return pg.evaluate("""() => {
+      const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
+      return {
+        styles: root.querySelectorAll('style').length,
+        hasBall: !!root.querySelector('#wb-ball'),
+        hostCount: document.querySelectorAll('#wb-customizer-shadow-host').length
+      };
+    }""")
+
+
+with sync_playwright() as p:
+    browser = launch(p)
+    try:
+        ZH = read_script("web-customizer-zhihu.user.js")
+        XQ = read_script("web-customizer-xueqiu.user.js")
+        BILI = read_script("web-customizer-bilibili.user.js")
+        X = read_script("web-customizer-x.user.js")
+        AGG = read_script("web-customizer.user.js")
+
+        # ---------- A: 知乎专版 ----------
+        try:
+            ctx, pg = open_page(browser, "www.zhihu.com", ZH_HTML, ZH)
+            ms = menus(pg)
+            check("A1 知乎专版：只注册设置菜单（无回到顶部）", ms == ["⚙️ 设置 / 管理黑名单"], ms)
+            mods = panel_modules(pg)
+            check("A2 知乎专版：面板只含 zhihuWide 区块", mods == ["zhihuWide"], mods)
+            pg.wait_for_function(
+                "() => getComputedStyle(document.getElementById('side')).display === 'none'",
+                timeout=2500)
+            check("A3 知乎专版：几何兜底隐藏右侧栏", True)
+            ctx.close()
+        except Exception as e:
+            check("A 知乎专版流程", False, str(e))
+
+        # ---------- B: 雪球专版 ----------
+        try:
+            ctx, pg = open_page(browser, "xueqiu.com", XQ_HTML, XQ)
+            mods = panel_modules(pg)
+            check("B1 雪球专版：面板含 xueqiuWide + xueqiuNav",
+                  sorted(mods) == ["xueqiuNav", "xueqiuWide"], mods)
+            pg.wait_for_function(
+                "() => getComputedStyle(document.getElementById('xqside')).display === 'none'",
+                timeout=2500)
+            check("B2 雪球专版：几何兜底隐藏右侧栏", True)
+            ctx.close()
+        except Exception as e:
+            check("B 雪球专版流程", False, str(e))
+
+        # ---------- C: B站专版 ----------
+        try:
+            ctx, pg = open_page(browser, "www.bilibili.com", BILI_HTML, BILI)
+            mods = panel_modules(pg)
+            check("C1 B站专版：面板只含 biliRandom 区块", mods == ["biliRandom"], mods)
+            ctx.close()
+        except Exception as e:
+            check("C B站专版流程", False, str(e))
+
+        # ---------- D: X 专版 ----------
+        try:
+            ctx, pg = open_page(browser, "x.com", X_HTML, X)
+            mods = panel_modules(pg)
+            check("D1 X 专版：面板只含 xSidebarHide 区块", mods == ["xSidebarHide"], mods)
+            disp = pg.evaluate("getComputedStyle(document.getElementById('xside')).display")
+            check("D2 X 专版：右侧栏被隐藏", disp == "none", disp)
+            ctx.close()
+        except Exception as e:
+            check("D X 专版流程", False, str(e))
+
+        # ---------- E: 同页互斥（先平台专版，后聚合版）----------
+        try:
+            ctx, pg = open_page(browser, "www.zhihu.com", ZH_HTML, ZH, second_script=AGG)
+            before = host_state(pg)
+            pg.add_script_tag(url="https://www.zhihu.com/us2.js")
+            pg.wait_for_timeout(250)
+            after = host_state(pg)
+            ms = menus(pg)
+            check("E1 平台专版先运行：聚合版后加载时被让位",
+                  after == before and after["hasBall"] is False and after["hostCount"] == 1
+                  and ms == ["⚙️ 设置 / 管理黑名单"], {"before": before, "after": after, "menus": ms})
+            ctx.close()
+        except Exception as e:
+            check("E1 互斥流程", False, str(e))
+
+        # ---------- F: 同页互斥（先聚合版，后平台专版）----------
+        try:
+            ctx, pg = open_page(browser, "www.zhihu.com", ZH_HTML, AGG, second_script=ZH)
+            before = host_state(pg)
+            ms_before = menus(pg)
+            pg.add_script_tag(url="https://www.zhihu.com/us2.js")
+            pg.wait_for_timeout(250)
+            after = host_state(pg)
+            ms_after = menus(pg)
+            check("F1 聚合版先运行：平台专版后加载时被让位",
+                  after == before and after["hasBall"] is True and after["hostCount"] == 1
+                  and ms_after == ms_before and len(ms_after) == 2,
+                  {"before": before, "after": after, "menus": ms_after})
+            ctx.close()
+        except Exception as e:
+            check("F1 互斥流程", False, str(e))
+
+        check("G1 无未捕获页面异常", len(errors) == 0, errors[:3])
+    finally:
+        browser.close()
+
+failed = [r for r in results if not r[1]]
+print("\n%d/%d passed" % (len(results) - len(failed), len(results)))
+sys.exit(1 if failed else 0)

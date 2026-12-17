@@ -1,11 +1,12 @@
 {
   "name": "web-customizer-userjs",
   "private": true,
-  "description": "网页定制化脚本工具箱（Tampermonkey 用户脚本）",
+  "description": "网页定制化脚本工具箱（Tampermonkey 用户脚本，聚合版 + 平台专版）",
   "license": "MIT",
   "author": "spirodelazz",
   "scripts": {
     "build": "node build.js",
-    "test": "node --test \"test/**/*.test.js\""
+    "test": "node --test \"test/**/*.test.js\"",
+    "test:browser": "node diagnostic/run-browser-test.js"
   }
 }

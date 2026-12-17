@@ -2,6 +2,174 @@
 
 本项目所有版本变更记录。版本号遵循语义化版本，最新条目在最前。
 
+## [2.24.0] - 2026-12-17
+
+按平台拆分为单平台专版（同时保留聚合版）：
+
+- **构建目标拆分**：`build.js` 改为多目标清单（`TARGETS`），一次构建产出聚合版 `web-customizer.user.js` 与四个平台专版：`web-customizer-zhihu.user.js`（`zhihuWide`）、`web-customizer-xueqiu.user.js`（`xueqiuWide` + `xueqiuNav`）、`web-customizer-bilibili.user.js`（`biliRandom`）、`web-customizer-x.user.js`（`xSidebarHide`）。
+- **独立元数据头部**：新增 `src/header-<平台>.user.js`，各专版有独立 `@name`（网页定制助手 · 平台）、`@namespace`（带平台后缀）、`@match`（仅平台域名）、`@description` 与指向自身产物的 `@downloadURL` / `@updateURL`；聚合版 `@name` 与更新地址不变，老用户继续自动更新。
+- **专版范围与入口**：平台专版只打包框架核心与对应平台模块，不含全站回到顶部悬浮球；设置面板仍由 Tampermonkey 菜单「⚙️ 设置 / 管理黑名单」打开（专版不注册「回到顶部」菜单项）。
+- **同页互斥**：所有变体共用宿主 id；`init` 在脚本加载时检测页面是否已存在宿主，若已有其它「网页定制助手」脚本（聚合版或平台专版）运行则整体让位（不初始化、不注册菜单），避免重复注入样式、面板与监听。
+- **构建断言扩到全部产物**：每个目标分别校验元数据指向自身产物、模块清单与注册模块 id 一致、hosts 形态、语法、顶层声明重名、样式表 id 与模块声明自检；所有产物 `@version` 彼此一致并与 README 徽章 / CHANGELOG 首条一致；脚本名全局唯一。
+- 单测新增平台专版产物验证（模块清单 / 声明合法性 / 独立配置读写）；README 增加专版安装表、适用范围与新增平台指引。
+
+## [2.23.2] - 2026-12-17
+
+旧版遗留配置兼容补齐（旧功能仍存在的字段全部回收，不再丢弃）：
+
+- **独立 `scrollGuard` 配置并入雪球优化**：`xueqiuWide` 新增防跳顶设置 `jumpGuard`（默认开启）、`minJump`（默认 1200px）、`quietMs`（默认 800ms）并在面板暴露；旧 `modules.scrollGuard` 的开关、黑名单、`minJump`、`quietMs` 加载时并入，已有新键优先；单独的 `scrollGuard` 配置在写回后移除。
+- **旧黑名单回收**：旧版全局黑名单（v2 `globalBlacklist`、v1 顶层 `blacklist`）并入回到顶部模块黑名单；对站点专属模块，旧模块黑名单或全局黑名单与作用域域名有交集时关闭该模块（无按子域单独禁用的表达位）。
+- **知乎默认宽度升级**：配置新增顶层 `schema`（当前 `2`）；无 `schema` 的旧配置中 `zhihuWide.contentWidth === 800` 按新默认升级为 `900`，升级后用户再设 800 保持不变。
+- **旧键合并**：`wb_web_customizer_config_v1` 与 `wb_backtop_config_v1` 并存时按「独立键作底、主配置覆盖」合并，保留独立键独有的悬浮球位置等字段。
+- **旧字段清理写回**：迁移 / 回收旧字段后写回 v2 键（带 `schema`，保留旧键），后续加载直接命中 v2；`btnPos` 非法坐标在归一化阶段即清理为 `null`。
+- 单元测试增至 37 项（新增 `hostListHitsPatterns` 与上述迁移、schema 升级断言）。
+
+## [2.23.1] - 2026-12-17
+
+旧版配置读取兼容加固：
+
+- **模块开关兼容 0/1**：`normalizeConfig` 与 `migrateLegacy` 的 `enabled`（含 v1 `features.*`）统一经 `parseBoolCompat` 解析，`0 / "0" / "false"` 视为关闭，`1 / "1" / "true"` 视为开启，缺失或其他值默认开启。
+- **未声明设置控件的数字字段归一**：`defaults` 中为数字但无 `settings` 声明的字段（`showThreshold`）加载时同样解析为有限数字：旧版字符串数字保留，`null` 或非法值回退默认值。
+- **`btnPos` 坐标校验**：新增 `sanitizeBallPos`，仅接受 `{ left, top }` 且可转为有限数字的坐标（兼容字符串数字）；旧配置缺字段或 `10px` 这类无法解析的坐标回退默认位置，避免 `NaNpx` 导致悬浮球定位失效。
+- **JSON 字符串化配置**：`loadConfig` 读取当前键与旧版键时先尝试 `JSON.parse` 字符串值；损坏字符串按无配置回退默认，不再整份配置丢失。
+- **迁移结果写回 v2**：旧版扁平配置（旧键，或 v2 键下的无 `modules` 结构）迁移后写回 `wb_web_customizer_config_v2`（旧键保留），后续加载直接命中 v2；v1 携带的 `theme` / `debug` 一并保留。
+- 单元测试增至 31 项（新增 `parseBoolCompat`、`sanitizeBallPos`、开关 / 阈值归一、JSON 字符串配置与迁移写回断言）。
+
+## [2.23.0] - 2026-12-17
+
+配置迁移修正、构建期一致性校验、调试开关、样式拆分、主题与键盘焦点：
+
+- **旧版迁移修正**：`migrateLegacy` 不再用 `o.showThreshold || 200`，阈值 `0`（始终显示悬浮球）与数字字符串 `"0"` 会保留为 `0`；缺省 / 空串 / 非法值才回退 `200`。
+- **构建期一致性校验**（`build.js`）：顶层 `function` / `var` 声明跨分片查重；注入样式表 id 查重并与宿主 id 冲突检查；`@version` 与 README 版本徽章、CHANGELOG 首条版本三处一致；`diagnostic/_harness.py` 的 `DEFAULT_CONFIG` 解析后与各模块 `defaults` 逐字段一致（无漏字段 / 多字段 / 未注册模块）。任一漂移直接构建失败。
+- **调试日志开关**：配置新增顶层 `debug`（默认 `false`）与面板底部「调试日志（Console 输出）」开关，随「保存」立即生效；`wbDebug(tag, msg, data)` 统一输出 `[网页定制助手][tag] ...` 到 `console.debug`，覆盖模块激活 / 停用、共享几何配对 / 复检撤销、B 站播放器 `next/prev` 接管与恢复、B 站路由监听、雪球防跳顶与导航定位、设置保存；关闭时完全静默。
+- **样式拆分**：新增 `src/core/styles.js` 承载 Shadow DOM 全部 CSS 与主题判定，`ui.js` 的 `buildStyles` 只负责创建 `<style id="wb-customizer-shadow-style">` 注入，CSS 统一改用 `:host` CSS 变量。
+- **界面主题**：配置新增顶层 `theme`（`auto` 默认 / `light` / `dark`）与面板「界面主题」下拉；`auto` 优先按页面 `body` / `html` 实际背景亮度判定（站点自带深色主题时面板跟随），无实色背景时回退系统 `prefers-color-scheme`；打开面板、保存配置或系统配色变化时即时刷新，手动 `light` / `dark` 可覆盖页面主题。
+- **键盘焦点**：面板按钮、数字 / 下拉 / 文本框增加 `:focus-visible` 焦点轮廓；隐藏 checkbox 的开关通过滑块外圈高亮体现焦点。
+- **元数据精简**：`@description` 收敛为一句概述，细节保留在 README。
+- 单元测试增至 26 项（新增旧版迁移 `showThreshold=0`、`debug` / `theme` 归一用例）；新增 `diagnostic/test-ui-preferences.py` 浏览器冒烟（14 项断言：浅 / 深页面自动主题、手动主题覆盖、`:focus-visible` 轮廓、调试开关保存与生命周期 / 几何日志、关闭后静默），并接入 `npm run test:browser`。
+- README / CHANGELOG / 扩展点文档与诊断底座默认配置同步。
+
+## [2.22.0] - 2026-12-17
+
+DOM 变更按相关性过滤，避免无关更新触发整轮样式与几何复算：
+
+- **调度层过滤接口**：`onBodyMutation(fn, filter)` 支持传入过滤函数，只有返回 `true` 才派发给订阅者，不再先启动模块防抖定时器；`scheduler.js` 新增 `mutationRelevant(records, opts)` 与 `mutationRecordHasElement`，统一判定变更批次是否包含有效元素增删（自动忽略纯文本 / 注释节点、脚本样式标签、宿主自身，以及 `ignoreTargetSel` / `ignoreNodeSel` 命中区域；支持 `onlyInside` 只关注某元素内部、`force` 优先判定；忽略区域命中 body / html 时不生效，避免 `modal-open` 这类状态类误伤全页）。过滤函数异常时按「相关」派发，确保不漏布局更新。
+- **知乎优化**：正文、操作栏、评论、弹窗、卡片及其内部的动态刷新（点赞 / 评论 / 评论展开 / 内嵌组件等）和新增回答卡片不再触发 500ms 防抖调度；左导航重建创作按钮、页面级布局容器变化仍正常派发并重新应用。
+- **雪球优化**：主栏（已标记主栏与 `home__col--lf` / `stock__main` / `user__col--middle` / 用户主页主列）内部的信息流更新与正文 / 弹窗内容刷新不再触发调度；作用域容器脱离文档、页面级布局容器新增或替换仍正常派发。
+- **雪球精简导航**：导航列已定位时只关心列内部的元素增删，信息流与页面其它区域更新全部跳过；导航列在列内新增入口、整体被替换（脱离文档）时仍会重新扫描并标记隐藏新入口。
+- 新增 `diagnostic/test-mutation-filter.py` 浏览器冒烟（13 项断言：知乎正文 / 操作栏 / 评论 / 弹窗 / 文本 / 卡片增删被过滤、创作按钮重建与雪球导航入口/布局变化正常派发），并接入 `npm run test:browser`。
+- README / 扩展点文档补充 `onBodyMutation` 过滤函数与 `mutationRelevant` 用法。
+
+## [2.21.0] - 2026-12-17
+
+模块启停生命周期（`activate` / `deactivate` / disposer）：
+
+- **框架统一启停**：`defineModule` 新增 `activate` / `deactivate` 约定。`mount` 只构建 UI；`activate` 在模块于当前站点生效时启动定时任务、观察器与事件监听并应用状态，可返回清理函数；关闭开关、黑名单生效或 UI 重建时框架执行清理函数与 `deactivate`，随后才重新激活。`refresh` 仅对已激活模块调用，`onScroll` / `onResize` 也只派发给已激活模块。
+- **共享调度器可注销**：`everyTask` / `onBodyMutation` 返回注销函数；任务清空时停掉共享定时器，订阅清空时断开 body 观察器；延迟调度（雪球 / 知乎 / 雪球导航的合并定时器）在停用时一并取消。
+- **六个模块接入**：知乎优化、雪球优化（含防跳顶交互监听）、雪球精简导航、X 隐藏右侧栏、回到顶部悬浮球改为真正的启停与还原；B 站随机播放停用时恢复 `history.pushState` / `replaceState` 原方法与 `player.next` / `prev` 接管，移除注入按钮，播放器导航与连播兜底在未启用时回退原生逻辑。
+- **UI 自愈调整**：宿主重建前先停用全部模块、重建后再统一激活；滚动时的 UI 自愈检查改到每帧最多一次并由框架负责，不再依赖回到顶部模块是否启用。
+- 新增 `diagnostic/test-module-lifecycle.py` 浏览器冒烟（24 项断言：开关切换下定时器 / 观察器 / 样式 / 历史路由 / 播放器接管的撤销与恢复、共享资源不重复、UI 重建无泄漏）；`npm run test:browser` 顺序运行几何与生命周期两份冒烟。
+- README / 扩展点文档同步生命周期约定。
+
+## [2.20.1] - 2026-12-17
+
+测试与回归：
+
+- **新增共享几何识别浏览器冒烟脚本** `diagnostic/test-layout-geometry.py`：本地夹具覆盖知乎随机类名布局几何兜底（侧栏隐藏、宽度 900 居中、卡片样式、左导航隐藏 + 创作按钮右下角）、弹窗内两列布局不被误标、模块关闭完整还原、雪球 `skipPair` 豁免与布局翻转后的复检撤标，共 13 项断言。
+- **新增 `npm run test:browser`**：`diagnostic/run-browser-test.js` 自动挑选取装有 playwright 的 Python 解释器运行冒烟脚本；脚本基于 `diagnostic/_harness.py`，不纳入 CI。
+- 无用户脚本行为变更，仅同步版本号并重新构建产物。
+
+## [2.20.0] - 2026-12-17
+
+设置项控件类型与设置面板懒构建：
+
+- **设置项支持 `boolean` / `select`**：`settings` 新增 `type` 字段（缺省为 `number`）。`boolean` 在面板渲染为开关并存储 `true / false`（加载时兼容旧版 `1 / 0`）；`select` 渲染为下拉框并按 `options` 校验；`number` 仍按 `min / max / step` 夹取。知乎优化的 `hideSideNav`、`cardStyle` 改为布尔开关，存量配置自动归一。
+- **模块声明自检**：`util.js` 新增 `validateModuleSpecs`，检查模块 id 形态 / 重复、`settings.key` 必须在 `defaults` 中、设置项 label 与控件配置（数字 min/max/step、布尔默认值、下拉 options 及默认值）是否自洽；`build.js` 在隔离上下文中执行产物并运行该校验，不通过直接构建失败；新增 `test/modules.test.js` 对构建产物做同类回归。
+- **设置面板懒构建**：页面加载只创建 Shadow 宿主、样式、Toast 与各模块 UI，设置面板推迟到首次打开时构建；宿主或内部节点被页面脚本清空后，已构建过的面板随 `ensureUI` 一起重建，若原本处于打开状态则自动恢复。
+- 补充布尔 / 下拉校验与模块声明校验单元测试（共 24 项）；README 与扩展点示例同步更新。
+
+## [2.19.1] - 2026-12-17
+
+内部重构：抽取共享几何识别模块，并统一配置校验：
+
+- **新增 `src/core/layout-geometry.js`**：把「主栏 + 侧栏」的页面级几何扫描、配对打标、标记复检和清理抽成 `wbLayoutGeometry(opts)`，雪球（`xueqiu-wide.js`）和知乎（`zhihu-wide.js`）共用同一套实现；站点差异通过属性前缀、`denySel`、`skipPair`、扫描深度等参数传入。两模块分别减少约 130 / 115 行重复代码，后续几何判定只改一处。
+- **配置校验统一**：`util.js` 新增 `findSettingSpec` / `normalizeSettingValue`；`registry.js` 加载配置时按各模块 `settings` 声明的 `min / max` 自动夹取数值、非法输入回退默认值；`panel.js` 保存时复用同一函数，不再各自维护一套解析逻辑。
+- 补充设置校验与查找的单元测试；README 项目结构收录 `layout-geometry.js`。
+
+## [2.19.0] - 2026-12-17
+
+知乎优化模块 `zhihuWide` 移除收起回答相关功能，回到「隐藏侧栏 / 自定义内容宽度 / 卡片式分隔 / 左导航隐藏 + 创作按钮右下角」：
+
+- 移除默认收起长回答（`autoCollapse`）、左键两侧快捷收起回答/评论（`quickCollapse`）、双击两侧空白折叠回答（`dblclickFold`）三项设置与全部事件监听、DOM 标记及对应样式。
+- 清理 `zhihuWide` 相关的收起/展开控件查找、回答卡片几何定位、折叠条样式和额外 CSS，页面不再注入任何与回答收起/折叠相关的行为。
+
+## [2.18.1] - 2026-12-17
+
+修复知乎问题页「双击两侧空白折叠回答 / 左键快捷收起 / 默认收起」在页面布局类名随机化后失效的问题：
+
+- **改为几何定位，不再依赖布局类名**：两侧空白范围改由当前回答卡片的横向区间计算，不再查询 `.Question-main` / `.Question-mainColumn` / `.Question` 布局容器；回答节点按鼠标纵坐标直接在回答卡片矩形中匹配。
+- **回答包装自动回溯**：回答外层不一定是 `.List-item` / `.AnswerCard`，找不到稳定包装类时向上回溯到单条回答的外层容器（遇到多条回答的列表或主列即停），避免折叠整列或只折内层。
+- **回答节点兜底**：`.AnswerItem` 不存在时回退到 `.ContentItem`，收起按钮归属判断同步兼容，防止类名改版后找不到原生「收起 / 收起评论」控件。
+- **双击与单击冲突处理**：双击的第二次 `click` 立即取消第一次单击排队的快捷收起；单击空白清除已有文字选区后的首次点击也能正常触发快捷收起；`zhFindCollapseControl` 兼容非 `button` 的 `[data-zop-retract-question]` 节点。
+
+## [2.18.0] - 2026-12-17
+
+知乎优化模块 `zhihuWide` 新增默认收起长回答与左键两侧快捷收起：
+
+- **默认收起长回答**（`autoCollapse`，默认开启）：问题页主列中高度 ≥400px 且有原生「收起」按钮的回答，加载后自动点击原生收起；每条回答只处理一次，用户之后手动展开不会被反复收起；SPA 路由切换后重新计算。
+- **左键两侧快捷收起回答/评论**（`quickCollapse`，默认开启）：左键单击主列左右空白处（含原有容器外侧余白），按点击纵向高度投影定位当前回答；点击落在评论区则点「收起评论」，否则收起当前回答。延迟 220ms 执行，与已有的双击折叠手势互不冲突；会过滤文字选区、拖拽、修饰键、点击交互元素及脚本自身 UI。
+- 诊断底座与 README / 设置面板同步新增 `autoCollapse` / `quickCollapse` 开关。
+
+## [2.17.0] - 2026-12-17
+
+知乎优化模块 `zhihuWide` 新增双击侧边折叠回答（`dblclickFold`，默认开启）：
+
+- **双击两侧空白折叠 / 展开**：问题页中双击正文主列（`.Question-mainColumn`）左右两侧的空白区域，按鼠标纵向位置匹配对应的回答容器（`.List-item` / `.AnswerCard` / `.Card`，`.AnswerItem` 兜底），将其折叠为一条虚线边框提示条「▸ 已折叠回答：作者 · 双击展开」。再次双击两侧空白，或直接双击折叠条，即可展开原回答。
+- **不改动知乎原生内容**：折叠仅通过 `data-wb-zh-folded` 标记与 CSS 隐藏子节点，作者名从 `.AuthorInfo-name` 等节点读取后写入提示条；滚动、切换页面后不影响原数据。
+- **防误触**：主列内部正文双击不处理（折叠条本身除外）；导航栏、链接、按钮、输入框、脚本悬浮 UI 等可交互元素上的双击忽略。
+- 设置项「双击两侧折叠回答 (0=关闭，1=开启)」默认 `1`；关闭或模块停用时清除全部折叠标记并恢复回答。
+
+## [2.16.0] - 2026-12-17
+
+知乎优化模块 `zhihuWide` 默认值与卡片风格调整：
+
+- **中间内容宽度默认 900px**：`contentWidth` 默认值由 `800` 调整为 `900`（仍可改为 0 = 自适应铺满或任意固定像素居中）。
+- **卡片样式改为简约风**：去掉 `box-shadow` 与悬停阴影/边框变色动效；卡片仅保留 12px 圆角、1px 半透明细边框、12px 间距与 16px/18px 内边距，视觉更轻更干净。`cardStyle` 仍可设 0 关闭卡片分隔。
+
+## [2.15.0] - 2026-12-17
+
+知乎优化模块 `zhihuWide` 新增卡片式内容分隔（`cardStyle`，默认开启）：
+
+- **每条回答 / 动态 / 搜索结果成为独立卡片**：`html[data-wb-zh-card="1"]` 下对 `.Topstory-mainColumn .TopstoryItem`、`.Question-mainColumn .List-item`、`.Profile-mainColumn .List-item`、`.ProfileMain .List-item`、`.SearchMain .SearchResult-Card` 施加 14px 圆角、1px 细边框、轻阴影、12px 底部间距与 18px/20px 内边距，不再上下连成一片。
+- **悬停反馈**：鼠标悬停时阴影加深、边框带淡蓝色，不改变尺寸避免内容抖动。
+- **可关闭**：设置项「卡片式分隔 (0=关闭，1=开启)」默认 `1`；关闭时移除标记恢复知乎原生连续列表；模块关闭或不适用站点同样还原。
+
+## [2.14.0] - 2026-12-17
+
+知乎优化模块 `zhihuWide` 调整左侧导航与右下角悬浮入口：
+
+- **左侧导航改为默认永久隐藏**：去掉左缘悬停浮出方案（浮出时会展开成带文字的大导航，干扰阅读），`aside:has(nav)` 保持 `visibility:hidden` 永久隐藏，保留原生 `--sidenav-width` 占位避免顶栏与正文错位。
+- **看山悬浮按钮隐藏，原「创作」按钮移到右下角**：隐藏 `.CornerButtons--kanshan` / `.CornerAnimayedFlex--kanshan` 等右下角看山入口；在隐藏的左导航里找到原生蓝色「＋ 创作」按钮（按文字 / `href` 含 `/creator` / `aria-label` 含「创作」打分定位），打标 `data-wb-zh-create` 后用 CSS 将其固定到右下角（24px 边距、圆角胶囊、阴影），父级 `visibility:hidden` 下以 `visibility:visible` 单独显示，点击仍走知乎原生逻辑与创作菜单。同时放开 `aside` / `div` / `nav` 的裁剪与层叠上下文，防止 fixed 被裁切。
+- 设置项 `hideSideNav` 语义简化为 `1`（默认，永久隐藏 + 创作按钮右下角） / `0`（左导航常显）；关闭或面板改 0 时清除标记并恢复看山按钮。
+
+## [2.13.0] - 2026-12-17
+
+知乎优化模块 `zhihuWide` 调整默认布局并新增左侧导航隐藏：
+
+- **中间内容宽度默认 800px**：`contentWidth` 默认值由 `0` 改为 `800`（仍可在面板改为 0 = 自适应铺满，或任意固定像素居中）。
+- **左侧导航默认隐藏，左缘悬停浮出**：适配 2026-11 新 T 形布局的 `aside:has(nav)`；用 `visibility` 保留 `--sidenav-width` 原生占位，避免顶栏与正文错位。鼠标移到屏幕左边缘 18px 热区（或保留在导航矩形附近）时浮出完整原生导航，包括蓝色「＋」创作按钮；移开后 350ms 收起。点击导航后保留 1.5s，菜单 `aria-expanded="true"` 时持续保持，便于操作创作菜单。收起状态在屏幕左缘显示一条 4px 提示细条。
+- **新增设置项 `hideSideNav`**：`1`（默认）隐藏 + 悬停唤出，`0` 保持左侧导航常显；诊断底座默认配置同步更新。
+
+## [2.12.0] - 2026-12-17
+
+新增「知乎优化」模块 `zhihuWide`（作用域 `zhihu.com`，含 `zhuanlan.zhihu.com`）：隐藏右侧栏，并可设置中间内容宽度（`contentWidth`，0 = 自适应铺满原页面容器，>0 = 固定像素并居中）。
+
+- **覆盖页面与选择器**：首页 / 关注页（`.Topstory-mainColumn` + `.Topstory-sideColumn` / `.GlobalSideBar`）、问题页（`.Question-mainColumn` + `.Question-sideColumn`）、用户主页（`.Profile-mainColumn` + `.Profile-sideColumn`）、搜索页（`.SearchMain` + `.Search-sideColumn` / `.SearchSideBar`）、专栏页（`.Post-Main` / `.Post-RichTextContainer` + `.Post-Side` / `.Post-SideColumn` 等），并隐藏通用右侧栏标记 `[data-za-detail-view-path-module="RightSideBar"]`。
+- **宽度实现**：固定像素时放开外层容器（`.Topstory-container` / `.Question-main` / `.Profile-main` / `.Search-container`）的宽度上限并居中主栏；`max-width:100%` 保证窄视口不横向溢出。自适应时保持原容器宽度，隐藏侧栏后主栏直接铺满。
+- **几何兜底**：类名改版时在页面级布局层（body 往下 5 层、宽 ≥900px、高 ≥200px、子元素 ≤40）识别「左宽右窄且垂直并排」的两列并打标；弹窗 / 抽屉内部跳过，标记每 1s 复检、不满足几何特征自动撤销；滚动 / 触底加载期间暂停改写布局。
+- **关闭还原**：模块关闭或不在知乎域名时撤下两张样式表与全部数据标记，页面恢复原状。
+- 调度复用 `everyTask`（2s）+ `onBodyMutation`（500ms 防抖），仅在知乎域名注册；诊断底座 `DEFAULT_CONFIG` 同步加入 `zhihuWide`。
+
 ## [2.11.2] - 2026-12-12
 
 - **合集头部「随机播放」按钮不再被标题挤成竖排**：B站合集头 `.header-top .left` 是可收缩 flex 项，合集标题一长（长标题 + 分集计数）会把注入的按钮压成竖排换行。按钮本身加 `white-space:nowrap; flex-shrink:0`（挤压由标题的省略号承担），注入位置优先选 `.header-top .right` 控件区（展开/收起按钮左边，不与标题抢宽度），旧版 DOM 无 `.right` 时回落标题区。已在真实合集页实测按钮单行横排，父容器为 `.right`。

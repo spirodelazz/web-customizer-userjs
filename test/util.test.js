@@ -67,6 +67,50 @@ test("clamp 夹取", () => {
   assert.equal(util.clamp(99, 0, 10), 10);
 });
 
+test("parseBoolCompat：布尔 / 0/1 / 字符串兼容解析", () => {
+  const f = util.parseBoolCompat;
+  assert.equal(f(true), true);
+  assert.equal(f(false), false);
+  assert.equal(f(1), true);
+  assert.equal(f(0), false);
+  assert.equal(f("1"), true);
+  assert.equal(f("0"), false);
+  assert.equal(f(" true "), true);
+  assert.equal(f("FALSE"), false);
+  assert.equal(f(2), null);
+  assert.equal(f("yes"), null);
+  assert.equal(f(""), null);
+  assert.equal(f(null), null);
+  assert.equal(f(undefined), null);
+});
+
+test("sanitizeBallPos：合法坐标保留，缺失 / 损坏回退 null", () => {
+  const f = util.sanitizeBallPos;
+  assert.deepEqual(f({ left: 100, top: 200 }), { left: 100, top: 200 });
+  assert.deepEqual(f({ left: "120", top: " 80 " }), { left: 120, top: 80 });
+  assert.equal(f(null), null);
+  assert.equal(f(undefined), null);
+  assert.equal(f({}), null);
+  assert.equal(f({ left: 10 }), null);
+  assert.equal(f({ left: "10px", top: 5 }), null);
+  assert.equal(f({ left: NaN, top: 5 }), null);
+  assert.equal(f({ left: 1, top: Infinity }), null);
+  assert.equal(f([10, 20]), null);
+});
+
+test("hostListHitsPatterns：作用域域名与黑名单条目有交集即命中", () => {
+  const f = util.hostListHitsPatterns;
+  assert.equal(f(["x.com", "twitter.com"], ["x.com"]), true);
+  assert.equal(f(["www.bilibili.com", "space.bilibili.com"], ["www.bilibili.com"]), true);
+  assert.equal(f(["zhihu.com"], ["*.zhihu.com", "baidu.com"]), true);
+  assert.equal(f(["zhihu.com"], ["zhuanlan.zhihu.com"]), true, "条目是作用域子域名也算命中");
+  assert.equal(f(["zhihu.com"], ["www.zhihu.com"]), true);
+  assert.equal(f(["zhihu.com"], ["baidu.com"]), false);
+  assert.equal(f(["zhihu.com"], []), false);
+  assert.equal(f([], ["*"]), false);
+  assert.equal(f(["x.com"], ["*"]), true);
+});
+
 test("normalizeP：无 p / p=1 视为同一集", () => {
   assert.equal(util.normalizeP(null), null);
   assert.equal(util.normalizeP(""), null);
@@ -109,4 +153,156 @@ test("xqnavMatches：前缀匹配 + 尾巴长度上限", () => {
   assert.equal(m("行情1234567890123", "行情", 12), false); // 超长说明不是这个入口
   assert.equal(m("自选行情", "行情", 12), false);          // 不是前缀
   assert.equal(m("我的消息", "我的资产", 12), false);
+});
+
+test("findSettingSpec：按 key 命中 / 缺省返回 null", () => {
+  const def = {
+    settings: [
+      { key: "contentWidth", label: "宽度", min: 0, max: 2000, step: 10 },
+      { key: "hideSideNav", min: 0, max: 1, step: 1 }
+    ]
+  };
+  assert.equal(util.findSettingSpec(def, "contentWidth").max, 2000);
+  assert.equal(util.findSettingSpec(def, "hideSideNav").key, "hideSideNav");
+  assert.equal(util.findSettingSpec(def, "unknown"), null);
+  assert.equal(util.findSettingSpec({}, "contentWidth"), null);
+  assert.equal(util.findSettingSpec(null, "contentWidth"), null);
+});
+
+test("normalizeSettingValue：缺省值 / 非法输入回退", () => {
+  const spec = { key: "w", min: 0, max: 2000, step: 10 };
+  const def = util.normalizeSettingValue(spec, undefined, 900);
+  assert.deepEqual(def, { value: 900, fixed: false });
+  assert.deepEqual(util.normalizeSettingValue(spec, null, 900), { value: 900, fixed: false });
+  assert.deepEqual(util.normalizeSettingValue(spec, "", 900), { value: 900, fixed: true });
+  assert.deepEqual(util.normalizeSettingValue(spec, "   ", 900), { value: 900, fixed: true });
+  assert.deepEqual(util.normalizeSettingValue(spec, "abc", 900), { value: 900, fixed: true });
+  assert.deepEqual(util.normalizeSettingValue(spec, NaN, 900), { value: 900, fixed: true });
+  assert.deepEqual(util.normalizeSettingValue(spec, Infinity, 900), { value: 900, fixed: true });
+  assert.deepEqual(util.normalizeSettingValue(spec, true, 900), { value: 900, fixed: true });
+});
+
+test("normalizeSettingValue：合法值 / 字符串数字原样解析", () => {
+  const spec = { key: "w", min: 0, max: 2000, step: 10 };
+  assert.deepEqual(util.normalizeSettingValue(spec, 900, 0), { value: 900, fixed: false });
+  assert.deepEqual(util.normalizeSettingValue(spec, "900", 0), { value: 900, fixed: false });
+  assert.deepEqual(util.normalizeSettingValue(spec, " 1200 ", 0), { value: 1200, fixed: false });
+  assert.deepEqual(util.normalizeSettingValue(spec, "905", 0), { value: 905, fixed: false });
+});
+
+test("normalizeSettingValue：按 min / max 夹取并标记 fixed", () => {
+  const spec = { key: "w", min: 0, max: 2000, step: 10 };
+  assert.deepEqual(util.normalizeSettingValue(spec, -5, 900), { value: 0, fixed: true });
+  assert.deepEqual(util.normalizeSettingValue(spec, "9999", 900), { value: 2000, fixed: true });
+  assert.deepEqual(util.normalizeSettingValue(spec, 2001, 900), { value: 2000, fixed: true });
+  assert.deepEqual(util.normalizeSettingValue(spec, -0.5, 900), { value: 0, fixed: true });
+  assert.deepEqual(util.normalizeSettingValue({ min: 0, max: 1 }, 1, 0), { value: 1, fixed: false });
+  assert.deepEqual(util.normalizeSettingValue({ min: 0, max: 1 }, 2, 0), { value: 1, fixed: true });
+});
+
+test("normalizeSettingValue：无 spec 时只做数字解析，不夹取", () => {
+  assert.deepEqual(util.normalizeSettingValue(null, 42, 10), { value: 42, fixed: false });
+  assert.deepEqual(util.normalizeSettingValue(null, "42", 10), { value: 42, fixed: false });
+  assert.deepEqual(util.normalizeSettingValue(null, "x", 10), { value: 10, fixed: true });
+});
+
+test("normalizeSettingValue：boolean 类型兼容旧版 0/1 与非法输入回退", () => {
+  const spec = { key: "flag", type: "boolean" };
+  assert.deepEqual(util.normalizeSettingValue(spec, true, false), { value: true, fixed: false });
+  assert.deepEqual(util.normalizeSettingValue(spec, false, true), { value: false, fixed: false });
+  assert.deepEqual(util.normalizeSettingValue(spec, 1, false), { value: true, fixed: false });
+  assert.deepEqual(util.normalizeSettingValue(spec, 0, true), { value: false, fixed: false });
+  assert.deepEqual(util.normalizeSettingValue(spec, "1", false), { value: true, fixed: false });
+  assert.deepEqual(util.normalizeSettingValue(spec, "0", true), { value: false, fixed: false });
+  assert.deepEqual(util.normalizeSettingValue(spec, "true", false), { value: true, fixed: false });
+  assert.deepEqual(util.normalizeSettingValue(spec, undefined, true), { value: true, fixed: false });
+  assert.deepEqual(util.normalizeSettingValue(spec, null, true), { value: true, fixed: false });
+  assert.deepEqual(util.normalizeSettingValue(spec, "", true), { value: true, fixed: true });
+  assert.deepEqual(util.normalizeSettingValue(spec, 2, true), { value: true, fixed: true });
+  assert.deepEqual(util.normalizeSettingValue(spec, "yes", false), { value: false, fixed: true });
+});
+
+test("normalizeSettingValue：select 类型按 options 校验", () => {
+  const spec = {
+    key: "mode", type: "select",
+    options: [{ value: 0, label: "关" }, { value: 1, label: "开" }, { value: "auto", label: "自动" }]
+  };
+  assert.deepEqual(util.normalizeSettingValue(spec, 1, 0), { value: 1, fixed: false });
+  assert.deepEqual(util.normalizeSettingValue(spec, "auto", 0), { value: "auto", fixed: false });
+  assert.deepEqual(util.normalizeSettingValue(spec, "1", 0), { value: 1, fixed: false });
+  assert.deepEqual(util.normalizeSettingValue(spec, 9, 0), { value: 0, fixed: true });
+  assert.deepEqual(util.normalizeSettingValue(spec, "bad", "auto"), { value: "auto", fixed: true });
+});
+
+test("validateModuleSpecs：合法模块声明返回空数组", () => {
+  const defs = [
+    {
+      id: "demo",
+      defaults: { width: 100, hide: true, mode: "a" },
+      settings: [
+        { key: "width", label: "宽度：", min: 0, max: 500, step: 10 },
+        { key: "hide", label: "隐藏", type: "boolean" },
+        {
+          key: "mode", label: "模式：", type: "select",
+          options: [{ value: "a", label: "A" }, { value: "b", label: "B" }]
+        }
+      ]
+    },
+    { id: "plain", defaults: {} }
+  ];
+  assert.deepEqual(util.validateModuleSpecs(defs), []);
+  assert.deepEqual(util.validateModuleSpecs(null), []);
+});
+
+test("validateModuleSpecs：报出缺省值 / 类型 / 控件配置问题", () => {
+  const errs = util.validateModuleSpecs([
+    { id: "bad-id", defaults: {} },
+    {
+      id: "demo",
+      defaults: { width: "100", hide: 1, mode: "c" },
+      settings: [
+        { key: "missing", label: "无默认值", min: 0, max: 1 },
+        { key: "width", label: "宽度", min: 10, max: 5, step: 0 },
+        { key: "width", label: "重复", min: 0, max: 5 },
+        { key: "hide", label: "隐藏", type: "boolean" },
+        {
+          key: "mode", label: "模式", type: "select",
+          options: [{ value: "a", label: "A" }, { value: "b", label: "B" }]
+        }
+      ]
+    },
+    {
+      id: "demo2",
+      defaults: { x: 1 },
+      settings: [
+        { key: "x", label: "未声明范围" },
+        { key: "x", label: "未知类型", type: "color", min: 0, max: 1 }
+      ]
+    },
+    {
+      id: "demo3",
+      defaults: { x: "a" },
+      settings: [
+        {
+          key: "x", label: "重复选项", type: "select",
+          options: [{ value: "a", label: "A" }, { value: "a", label: "B" }]
+        }
+      ]
+    },
+    { id: "demo4", defaults: {}, settings: "nope" }
+  ]);
+  const all = errs.join("\n");
+  assert.match(all, /模块 id 非法：bad-id/);
+  assert.match(all, /demo\.missing 不在 defaults 中/);
+  assert.match(all, /demo\.width 重复声明/);
+  assert.match(all, /demo\.width 默认值应为数字/);
+  assert.match(all, /demo\.width min 不能大于 max/);
+  assert.match(all, /demo\.width step 必须为正数/);
+  assert.match(all, /demo\.hide 默认值应为 true \/ false/);
+  assert.match(all, /demo\.mode 默认值不在 options 中/);
+  assert.match(all, /demo2\.x 数字设置必须声明 min \/ max/);
+  assert.match(all, /demo2\.x 重复声明/);
+  assert.match(all, /demo2\.x 未知设置类型：color/);
+  assert.match(all, /demo3\.x option 值重复/);
+  assert.match(all, /demo4\.settings 必须是数组/);
 });

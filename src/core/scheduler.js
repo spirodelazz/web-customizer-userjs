@@ -5,7 +5,7 @@
    * 三个模块就是三个定时器、两个全量观察器，各自唤醒、各自排队，页面越复杂
    * 空转越贵。这里收敛成：
    *   - 单个粗粒度 tick（500ms），任务按自己声明的周期判定是否到期
-   *   - 单个 body 观察器，回调只把「有变化」转告订阅者，防抖仍由模块自己做
+   *   - 单个 body 观察器，回调按订阅者传入的过滤函数剔除无关变更后再派发
    *   - 标签页隐藏时整体停摆，回到前台立刻补跑一轮（不等下一个周期）
    * 注册是幂等的：ensureUI 重建 UI 会重新 mount，重复注册不会叠加任务。
    * ========================================================== */
@@ -13,8 +13,12 @@
   var schedTasks = [];       // [{ fn, every, lastAt }]
   var schedTimer = null;
   var schedVisHooked = false;
-  var bodySubs = [];         // 订阅 body 变更的函数（各自负责防抖）
+  var bodySubs = [];         // [{ fn, filter }] body 变更订阅（各自负责防抖）
   var bodyObs = null;
+
+  function stopSchedTick() {
+    if (schedTimer) { clearInterval(schedTimer); schedTimer = null; }
+  }
 
   function startSchedTick() {
     if (schedTimer) return;
@@ -37,30 +41,120 @@
     }
   }
 
-  // 注册周期任务：同一函数只注册一次（mount 可能被 ensureUI 重复触发）
+  // 注册周期任务：同一函数只注册一次（激活可能被 ensureUI 重复触发）；
+  // 返回注销函数，模块停用时调用后若已无任务则一并停掉定时器
   function everyTask(fn, ms) {
+    var off = function () {
+      for (var i = schedTasks.length - 1; i >= 0; i--) {
+        if (schedTasks[i].fn === fn) schedTasks.splice(i, 1);
+      }
+      if (!schedTasks.length) stopSchedTick();
+    };
     for (var i = 0; i < schedTasks.length; i++) {
-      if (schedTasks[i].fn === fn) { schedTasks[i].every = ms; startSchedTick(); return; }
+      if (schedTasks[i].fn === fn) { schedTasks[i].every = ms; startSchedTick(); return off; }
     }
     schedTasks.push({ fn: fn, every: ms, lastAt: 0 });
     startSchedTick();
+    return off;
   }
 
-  // 订阅 body 子树变更：同一函数只订阅一次；隐藏时不派发
-  function onBodyMutation(fn) {
-    for (var i = 0; i < bodySubs.length; i++) if (bodySubs[i] === fn) return;
-    bodySubs.push(fn);
-    if (bodyObs) return;
-    bodyObs = new MutationObserver(function () {
+  function dropBodySub(fn) {
+    for (var i = bodySubs.length - 1; i >= 0; i--) {
+      if (bodySubs[i].fn === fn) bodySubs.splice(i, 1);
+    }
+    if (!bodySubs.length && bodyObs) {
+      try { bodyObs.disconnect(); } catch (e) { /* ignore */ }
+      bodyObs = null;
+    }
+  }
+
+  // 单条 childList 记录里是否有「会影响布局的元素增删」：
+  // 纯文本 / 注释节点、脚本样式标签、宿主自身以及 ignoreNodeSel 命中的节点都不算
+  function mutationRecordHasElement(rec, ignoreNodeSel) {
+    var added = rec.addedNodes || [];
+    var removed = rec.removedNodes || [];
+    var total = added.length + removed.length;
+    for (var i = 0; i < total; i++) {
+      var node = i < added.length ? added[i] : removed[i - added.length];
+      if (!node || node.nodeType !== 1) continue;
+      if (node.id === HOST_ID) continue;
+      if (ignoreNodeSel && node.matches && node.matches(ignoreNodeSel)) continue;
+      return true;
+    }
+    return false;
+  }
+
+  // 节点是否处于忽略区域内（命中 body / html 时不算：站点常在 body 上挂
+  // modal-open 之类的状态类，不能因此把所有页内变化都过滤掉）
+  function closestMutationZone(el, sel) {
+    if (!el || !el.closest || !sel) return null;
+    var hit = el.closest(sel);
+    if (hit === document.body || hit === document.documentElement) return null;
+    return hit;
+  }
+
+  // 判断一批 DOM 变更里是否有需要模块重新应用的变化，供 onBodyMutation 的
+  // filter 使用。opts：
+  //   ignoreTargetSel：变更发生在其内部（含自身）时忽略，如弹窗、正文、卡片内容区
+  //   ignoreNodeSel：新增 / 移除节点命中该选择器时忽略，如脚本样式、卡片节点
+  //   onlyInside：只关心该元素内部的变更（雪球导航已定位时只看导航列内部）
+  //   force：额外优先判定，返回 true 直接视为相关（如布局容器已脱离文档）
+  function mutationRelevant(records, opts) {
+    if (!records || !records.length) return false;
+    opts = opts || {};
+    if (typeof opts.force === "function") {
+      try { if (opts.force(records)) return true; } catch (e) { /* ignore */ }
+    }
+    var ignoreTarget = opts.ignoreTargetSel || "";
+    var onlyInside = opts.onlyInside || null;
+    for (var i = 0; i < records.length; i++) {
+      var rec = records[i];
+      if (!rec || (rec.type && rec.type !== "childList")) continue;
+      var t = rec.target;
+      var tel = t && t.nodeType === 1 ? t : (t && t.parentElement);
+      if (onlyInside && (!tel || !onlyInside.contains || !onlyInside.contains(tel))) continue;
+      if (ignoreTarget && closestMutationZone(tel, ignoreTarget)) continue;
+      if (mutationRecordHasElement(rec, opts.ignoreNodeSel)) return true;
+    }
+    return false;
+  }
+
+  // 订阅 body 子树变更：返回注销函数；无订阅者时断开观察器（隐藏时不派发）。
+  // filter 可选：function (records) 返回 false 时本次批次不派发给 fn，
+  // 模块用它跳过与自身无关的 DOM 更新，不必等到回调里再启动防抖定时器
+  function onBodyMutation(fn, filter) {
+    var off = function () { dropBodySub(fn); };
+    var hasFilter = typeof filter === "function" ? filter : null;
+    for (var i = 0; i < bodySubs.length; i++) {
+      if (bodySubs[i].fn === fn) {
+        bodySubs[i].filter = hasFilter;
+        return off;
+      }
+    }
+    bodySubs.push({ fn: fn, filter: hasFilter });
+    if (bodyObs) return off;
+    bodyObs = new MutationObserver(function (records) {
       if (document.hidden) return;
-      for (var j = 0; j < bodySubs.length; j++) {
-        try { bodySubs[j](); } catch (e) { /* ignore */ }
+      var subs = bodySubs.slice();
+      for (var j = 0; j < subs.length; j++) {
+        var sub = subs[j];
+        if (bodySubs.indexOf(sub) < 0) continue; // 本轮派发过程中已被注销
+        if (sub.filter) {
+          // 过滤函数异常时宁可派发也不能漏掉布局更新
+          var pass = true;
+          try { pass = !!sub.filter(records); } catch (e) { pass = true; }
+          if (!pass) continue;
+        }
+        try { sub.fn(records); } catch (e) { /* ignore */ }
       }
     });
+    var obs = bodyObs;
     var attach = function () {
-      if (document.body) bodyObs.observe(document.body, { childList: true, subtree: true });
+      if (bodyObs !== obs) return; // 挂载前订阅已全部注销，不再观察
+      if (document.body) obs.observe(document.body, { childList: true, subtree: true });
     };
     if (document.body) attach();
     else document.addEventListener("DOMContentLoaded", attach);
+    return off;
   }
 

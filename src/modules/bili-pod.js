@@ -1,5 +1,5 @@
   /* ==========================================================
-   * 七、B站合集 / 分P 随机播放（/video/ 页，modules.biliRandom 场景一）
+   * 九、B站合集 / 分P 随机播放（/video/ 页，modules.biliRandom 场景一）
    * ----------------------------------------------------------
    * 参考 Chrome 扩展 BilibiliPlaylistController 的合作式交互模型：
    *   - 数据层：维护合集「当前播放顺序」数组，一键随机打乱（当前视频置顶）
@@ -397,7 +397,8 @@
   // player.next/prev 的替换实现：自定义顺序启用时按 biliOrder 导航，
   // 否则回退 B 站原生方法（行为与默认完全一致）
   function biliNavigate(direction, origFn, self, args) {
-    if (orderMode === "custom" && biliOrder && biliOrder.length > 1) {
+    if (isModuleEnabledHere("biliRandom") && orderMode === "custom" &&
+        biliOrder && biliOrder.length > 1) {
       var idx = currentOrderIndex();
       if (idx !== -1) {
         var n = direction === "next" ? idx + 1 : idx - 1;
@@ -421,7 +422,9 @@
   // 自动连播兜底：视频播放结束时按自定义顺序继续（仅 custom 模式生效）
   function hookBiliVideoEnded() {
     hookVideoEnded("wbEndedHooked", function () {
-      if (orderMode === "custom") biliNavigate("next", null, null, null);
+      if (isModuleEnabledHere("biliRandom") && orderMode === "custom") {
+        biliNavigate("next", null, null, null);
+      }
     });
   }
 

@@ -16,9 +16,10 @@ jobs:
           node-version: 22
       - name: Build userscript from src/
         run: node build.js
-      - name: Check committed artifact is up to date
-        run: git diff --exit-code web-customizer.user.js
+      - name: Check committed artifacts are up to date
+        run: git diff --exit-code
       - name: Unit tests (pure helpers)
         run: node --test "test/**/*.test.js"
       - name: Validate userscript syntax
-        run: node --check web-customizer.user.js
+        run: |
+          for f in web-customizer*.user.js; do node --check "$f"; done

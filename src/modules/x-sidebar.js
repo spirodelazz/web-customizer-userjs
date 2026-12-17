@@ -1,5 +1,5 @@
   /* ==========================================================
-   * 十二、模块：X（推特）隐藏右侧栏（配置命名空间 modules.xSidebarHide）
+   * 十四、模块：X（推特）隐藏右侧栏（配置命名空间 modules.xSidebarHide）
    * ----------------------------------------------------------
    * X 桌面版是三栏布局：左侧导航 header[role=banner]、中间主栏
    * [data-testid="primaryColumn"]、右侧栏 [data-testid="sidebarColumn"]
@@ -18,14 +18,15 @@
     return hostIs("x.com") || hostIs("twitter.com");
   }
 
+  function removeXSidebarCss() {
+    var existing = document.getElementById(X_STYLE_ID);
+    if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+  }
+
   function applyXSidebarHide() {
     if (!isXHost()) return; // 其他站点零开销
-    var existing = document.getElementById(X_STYLE_ID);
-    if (!isModuleEnabledHere("xSidebarHide")) {
-      if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
-      return;
-    }
     if (!document.head) return;
+    var existing = document.getElementById(X_STYLE_ID);
     var rules = ['[data-testid="sidebarColumn"]{display:none!important;}'];
     var m = (config && config.modules.xSidebarHide) || {};
     var w = parseFloat(m.mainWidth);
@@ -55,7 +56,12 @@
     settings: [
       { key: "mainWidth", label: "主栏宽度 (px，0=X 默认)：", min: 0, max: 1600, step: 10 }
     ],
-    mount: function () { applyXSidebarHide(); },
+    // 纯 CSS 应用：激活时注入，停用时由返回的清理函数撤下样式表
+    activate: function () {
+      if (!isXHost()) return null;
+      applyXSidebarHide();
+      return removeXSidebarCss;
+    },
     refresh: function () { applyXSidebarHide(); }
   });
 
