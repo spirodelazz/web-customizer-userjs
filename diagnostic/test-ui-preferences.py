@@ -4,7 +4,7 @@
 - 主题：auto 跟随页面背景亮度（浅色 / 深色站点），手动 light / dark 覆盖
 - 键盘焦点：面板按钮 :focus-visible 可见轮廓
 - 调试开关：面板保存后立即生效，生命周期与几何日志按前缀输出，关闭后静默
-使用无头浏览器 + 本地夹具，不依赖线上页面，也不进入 CI。
+使用无头浏览器 + 本地夹具，不依赖线上页面；CI 的 Browser smoke tests job 与本地 npm run test:browser 均会运行。
 """
 import copy
 import json

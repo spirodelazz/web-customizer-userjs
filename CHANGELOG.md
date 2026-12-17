@@ -2,6 +2,14 @@
 
 本项目所有版本变更记录。版本号遵循语义化版本，最新条目在最前。
 
+## [2.25.0] - 2026-12-17
+
+知乎新版问题页（`QuestionPage` 布局）适配：
+
+- **回答区铺满内容宽度**：新版问题页将问题头部与回答区拆到多个仍沿用旧版心（约 694px）的定宽子区块，只拉宽 `.Question-mainColumn` 时会出现「问题头部变宽、回答区缩在左侧」。现将 `.QuestionPage > div:has(.Question-mainColumn)` 纳入外层容器，并让主栏内的 `QuestionHeader-*`、`QuestionAnswer-content`、`List`、`List-item`、`Card`、`ContentItem`、`RichContent`、`RichContent-inner` 与 `ListShortcut` 统一铺满主栏，回答内容与「查看全部回答」分隔线随配置宽度（默认 900px）一起居中。
+- **新版问题页回答卡片**：卡片式分隔补充 `.Question-mainColumn .Card:has(.AnswerItem)`（含几何兜底主栏下的同类 `.Card`），每条回答同样成为独立的圆角细边框卡片。
+- 侧栏隐藏补充 `.QuestionHeader-side`；新增新版问题页本地夹具浏览器冒烟（`G1–G3`，浏览器冒烟合计 78 项全部通过）。
+
 ## [2.24.1] - 2026-12-17
 
 开发与发布质量门禁：

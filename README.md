@@ -4,7 +4,7 @@
 
 **模块化的网页定制工具箱 · Tampermonkey 用户脚本**
 
-[![Version](https://img.shields.io/badge/version-2.24.1-0078D4.svg)](web-customizer.user.js)
+[![Version](https://img.shields.io/badge/version-2.25.0-0078D4.svg)](web-customizer.user.js)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Tampermonkey](https://img.shields.io/badge/requires-Tampermonkey-00485B.svg)](https://www.tampermonkey.net/)
 [![CI](https://github.com/spirodelazz/web-customizer-userjs/actions/workflows/ci.yml/badge.svg)](https://github.com/spirodelazz/web-customizer-userjs/actions/workflows/ci.yml)
@@ -24,7 +24,7 @@
 | 随机播放 | `biliRandom` | B 站 | 合集标题旁注入「随机播放」，当前视频置顶、其余随机；SPA 免刷新连播，顺序跨刷新续播。视频列表页（`/list/…`）面板头部注入同名按钮，打乱全量列表后按随机顺序连播；UP 主投稿页「播放全部」旁同理 |
 | 雪球精简左侧导航 | `xueqiuNav` | 雪球 | 摘掉左侧导航里的「行情 / 基金 / 私募 / 我的资产 / 创作者中心」入口，只留首页、自选与我的消息分组；按导航文字定位（不绑 CSS Module hash 类名），顶部标签栏的同名项不受影响，SPA 换页重渲染后自动补做 |
 | X 隐藏右侧栏 | `xSidebarHide` | x.com / twitter.com | 纯 CSS 隐藏 `[data-testid="sidebarColumn"]`，无定时器、无 DOM 扫描 |
-| 知乎优化 | `zhihuWide` | zhihu.com（含 zhuanlan 子域） | 隐藏首页 / 问题页 / 用户主页 / 搜索页 / 专栏页的右侧栏，中间内容宽度默认 900px 居中（0=自适应铺满原页面容器，窄视口按 100% 收缩）；左侧导航默认永久隐藏（原生占位保留，顶栏与正文不错位），隐藏导航里的原生「创作」按钮单独保留并固定到右下角、替代看山悬浮按钮（保留原生点击与创作菜单）；默认开启简约卡片式分隔（每条动态 / 回答 / 搜索结果成为独立卡片：12px 圆角 + 1px 细边框 + 12px 间距，无阴影与悬停动效）；面板开关可关闭卡片分隔或恢复左侧导航常显；按页面类名隐藏并带几何兜底识别 |
+| 知乎优化 | `zhihuWide` | zhihu.com（含 zhuanlan 子域） | 隐藏首页 / 问题页 / 用户主页 / 搜索页 / 专栏页的右侧栏，中间内容宽度默认 900px 居中（0=自适应铺满原页面容器，窄视口按 100% 收缩）；问题页（含新版 `QuestionPage` 布局）的回答区、回答卡片与「查看全部回答」分隔线一并铺满配置宽度，不再固定在约 694px；左侧导航默认永久隐藏（原生占位保留，顶栏与正文不错位），隐藏导航里的原生「创作」按钮单独保留并固定到右下角、替代看山悬浮按钮（保留原生点击与创作菜单）；默认开启简约卡片式分隔（每条动态 / 回答 / 搜索结果成为独立卡片：12px 圆角 + 1px 细边框 + 12px 间距，无阴影与悬停动效，含新版问题页的 `.Card` 回答卡片）；面板开关可关闭卡片分隔或恢复左侧导航常显；按页面类名隐藏并带几何兜底识别 |
 
 框架级能力：
 

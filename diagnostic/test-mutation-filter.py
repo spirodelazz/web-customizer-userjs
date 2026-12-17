@@ -3,7 +3,7 @@
 验证共享调度器的变更过滤：正文 / 操作栏 / 评论 / 弹窗等无关区域的
 childList 变化不会触发模块的防抖调度，而布局、导航入口、创作按钮等
 真正相关的变化仍会被派发并完成重新应用。使用无头浏览器 + 本地夹具，
-不依赖线上页面，也不进入 CI。
+不依赖线上页面；CI 的 Browser smoke tests job 与本地 npm run test:browser 均会运行。
 """
 import copy
 import json

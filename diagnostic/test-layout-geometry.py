@@ -3,7 +3,7 @@
 覆盖雪球 / 知乎两个布局改写模块在「布局类名随机化」时的共享几何兜底
 （src/core/layout-geometry.js）：扫描配对、打标隐藏、复检撤销，以及
 弹窗不误伤、skipPair 豁免、模块关闭还原。使用无头浏览器 + 本地夹具，
-不依赖线上页面，也不进入 CI（需要 Python + playwright + 本机 Chrome/Edge）。
+不依赖线上页面；CI 的 Browser smoke tests job 与本地 npm run test:browser 均会运行（需要 Python + playwright + 本机 Chrome/Edge）。
 """
 import copy
 import json
@@ -58,6 +58,40 @@ aside{position:fixed;left:0;top:60px;width:72px;height:400px}
   <div class="dlg-row">
     <div class="dlg-main">弹窗主区</div>
     <div class="dlg-side">弹窗侧区</div>
+  </div>
+</div>
+</body></html>"""
+
+ZH_NEW_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;font:14px/1.5 sans-serif}
+.QuestionPage{width:1000px;margin:0 auto}
+.QuestionPage > div{display:flex;align-items:flex-start;width:1000px}
+.ListShortcut{width:694px}
+.Question-mainColumn{width:694px;min-height:600px;background:#fff}
+.Question-sideColumn{width:300px;min-height:600px;background:#eee}
+.QuestionHeader-content{width:694px;margin:0 auto}
+.QuestionAnswer-content{width:694px}
+.Question-mainColumn .Card{width:694px;background:#fff;border-radius:0;border:0 solid transparent}
+.RichContent{width:600px}
+aside{position:fixed;left:0;top:60px;width:72px;height:400px}
+</style></head><body>
+<aside><div><nav><a href="/creator" id="create">创作</a></nav></div></aside>
+<div class="CornerButtons--kanshan" id="kanshan">看山</div>
+<div class="QuestionPage">
+  <div>
+    <div class="ListShortcut">
+      <div class="Question-mainColumn">
+        <div class="QuestionHeader"><div class="QuestionHeader-content" id="qheader">问题头部</div></div>
+        <div class="QuestionAnswer-content" id="qanswers">
+          <div class="List" id="qlist">
+            <div class="Card" id="qcard">
+              <div class="ContentItem AnswerItem"><div class="RichContent"><div class="RichContent-inner"><p>回答内容</p></div></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="Question-sideColumn" id="qside">侧栏</div>
   </div>
 </div>
 </body></html>"""
@@ -262,6 +296,49 @@ with sync_playwright() as p:
             check("D/E 雪球共享几何与复检", False, repr(e))
 
         check("F1 无未捕获页面异常", len(errors) == 0, errors[:3])
+
+        # ---- G: 新版知乎问题页（QuestionPage 布局）：回答区铺满主栏 + 卡片样式 ----
+        try:
+            ctx, pg = open_page(browser, "www.zhihu.com", "/question/19550225",
+                                ZH_NEW_HTML, copy.deepcopy(DEFAULT_CONFIG))
+            wait_for(pg, "() => !!document.querySelector('#wb-zh-wide-style')")
+            pg.wait_for_timeout(300)
+            st = pg.evaluate("""() => {
+              const rect = (sel) => {
+                const el = document.querySelector(sel);
+                const r = el.getBoundingClientRect();
+                return { w: Math.round(r.width), x: Math.round(r.left) };
+              };
+              const card = getComputedStyle(document.querySelector('#qcard'));
+              return {
+                side: getComputedStyle(document.querySelector('#qside')).display,
+                main: rect('.Question-mainColumn'),
+                header: rect('#qheader'),
+                answers: rect('#qanswers'),
+                list: rect('#qlist'),
+                card: rect('#qcard'),
+                rich: rect('.RichContent'),
+                radius: card.borderRadius,
+                border: card.borderTopWidth + ' ' + card.borderTopStyle,
+                pad: card.paddingLeft + ' ' + card.paddingRight,
+                vw: document.documentElement.clientWidth
+              };
+            }""")
+            check("G1 新版问题页：侧栏隐藏，主栏按配置宽度 900 居中",
+                  st["side"] == "none" and abs(st["main"]["w"] - 900) <= 2
+                  and abs(st["main"]["x"] - round((st["vw"] - st["main"]["w"]) / 2)) <= 2, st)
+            check("G2 问题头部 / 回答区内部定宽子区块全部铺满主栏（原约 694px）",
+                  abs(st["header"]["w"] - 900) <= 2
+                  and abs(st["answers"]["w"] - 900) <= 2
+                  and abs(st["list"]["w"] - 900) <= 2
+                  and abs(st["card"]["w"] - 900) <= 2
+                  and st["rich"]["w"] > 800, st)
+            check("G3 新版问题页回答卡片套用简约卡片样式（圆角 / 细边框 / 内边距）",
+                  st["radius"] == "12px" and st["border"] == "1px solid"
+                  and st["pad"] == "18px 18px", st)
+            ctx.close()
+        except Exception as e:  # noqa: BLE001
+            check("G 新版知乎问题页回答区", False, repr(e))
     finally:
         browser.close()
 

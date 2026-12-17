@@ -3,7 +3,7 @@
 验证 activate / deactivate / disposer 约定：开关切换时定时器、body 观察器、
 history 路由挂钩、播放器接管与模块 UI 真正撤销或恢复；共享调度器在无任务时
 停掉定时器、无订阅时断开观察器；UI 重建后模块重新激活且不泄漏资源。
-使用无头浏览器 + 本地夹具，不依赖线上页面，也不进入 CI。
+使用无头浏览器 + 本地夹具，不依赖线上页面；CI 的 Browser smoke tests job 与本地 npm run test:browser 均会运行。
 """
 import copy
 import json

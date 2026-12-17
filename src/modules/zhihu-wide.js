@@ -5,7 +5,9 @@
    * 两层策略：
    * 1) 精确选择器：按页面枚举主栏 / 侧栏类名，纯 CSS 隐藏并调整宽度：
    *    首页/关注  Topstory-container > Topstory-mainColumn + Topstory-sideColumn / GlobalSideBar
-   *    问题页     Question-main > Question-mainColumn + Question-sideColumn
+   *    问题页     QuestionPage > div > Question-mainColumn + Question-sideColumn /
+   *               QuestionHeader-side（新版布局内部 QuestionAnswer-content / Card 等
+   *               原为约 694px 定宽，需一并放开铺满主栏）
    *    用户主页   Profile-main > Profile-mainColumn + Profile-sideColumn
    *    搜索页     SearchMain + Search-sideColumn / SearchSideBar
    *    专栏页     Post-Main / Post-RichTextContainer + Post-Side / Post-SideColumn
@@ -35,6 +37,7 @@
     ".Topstory-sideColumn",
     ".Topstory-sidebar",
     ".Question-sideColumn",
+    ".QuestionHeader-side",
     ".Question-sidebar",
     ".Profile-sideColumn",
     ".Profile-sidebar",
@@ -62,8 +65,31 @@
   var ZH_CONTAINER_SEL = [
     ".Topstory-container",
     ".Question-main",
+    ".QuestionPage > div:has(.Question-mainColumn)",
     ".Profile-main",
     ".Search-container"
+  ].join(",");
+
+  // 新版问题页（QuestionPage 布局）内部仍按旧版心宽度（约 694px）约束的子区块：
+  // QuestionHeader-content / QuestionAnswer-content / Card / RichContent 等保持自身
+  // 定宽，只拉宽 Question-mainColumn 时会出现「问题头部变宽、回答区仍缩在左侧」。
+  // 统一放开这些子区块宽度，让回答区与问题头部一起铺满配置的内容宽度。
+  var ZH_QUESTION_FILL_SEL = [
+    ".Question-mainColumn .QuestionHeader",
+    ".Question-mainColumn .QuestionHeader-content",
+    ".Question-mainColumn .QuestionHeader-main",
+    ".Question-mainColumn .QuestionHeader-footer",
+    ".Question-mainColumn .QuestionHeader-footer-inner",
+    ".Question-mainColumn .QuestionHeader-footer-main",
+    ".Question-mainColumn .QuestionAnswer-content",
+    ".Question-mainColumn .MoreAnswers",
+    ".Question-mainColumn .List",
+    ".Question-mainColumn .List-item",
+    ".Question-mainColumn .Card",
+    ".Question-mainColumn .ContentItem",
+    ".Question-mainColumn .RichContent",
+    ".Question-mainColumn .RichContent-inner",
+    ".QuestionPage .ListShortcut"
   ].join(",");
 
   var ZH_DENY_SEL = '[role="dialog"],[aria-modal="true"],[class*="Modal"],' +
@@ -178,10 +204,18 @@
       // 看山悬浮按钮隐藏，位置让给创作按钮（仅当已找到并标记原生创作按钮时才隐藏）
       'html[data-wb-zh-nav="hide"]:has([data-wb-zh-create="1"]) :is(' +
         ZH_KANSHAN_SEL + "){display:none!important;}",
+      // 问题页回答区内部定宽子区块铺满主栏（否则回答区被固定在约 694px）
+      ZH_QUESTION_FILL_SEL + "{width:100%!important;max-width:100%!important;" +
+        "min-width:0!important;box-sizing:border-box!important;float:none!important;" +
+        "margin-left:0!important;margin-right:0!important;}",
       // 卡片式分隔：简约样式，每个回答 / 动态 / 搜索结果仅用圆角细边框与间距区分
       'html[data-wb-zh-card="1"] :is(.Topstory-mainColumn .TopstoryItem,' +
-        '.Question-mainColumn .List-item,[data-wb-zh-main] .List-item,' +
+        '.Question-mainColumn .List-item,' +
+        '.Question-mainColumn .AnswerCard,' +
+        '.Question-mainColumn .Card:has(.AnswerItem),' +
+        '[data-wb-zh-main] .List-item,' +
         '[data-wb-zh-main] .AnswerCard,' +
+        '[data-wb-zh-main] .Card:has(.AnswerItem),' +
         '.Profile-mainColumn .List-item,' +
         '.ProfileMain .List-item,.SearchMain .SearchResult-Card){' +
         'border:1px solid rgba(128,128,128,.16)!important;' +
