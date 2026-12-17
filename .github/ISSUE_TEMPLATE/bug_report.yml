@@ -1,0 +1,61 @@
+name: 问题反馈
+description: 脚本未生效、样式异常、页面报错或站点改版导致功能失效
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！带齐环境信息与 Console 日志能大幅缩短定位时间。
+        提交前请先确认：已阅读 README 的「兼容性与已知限制」，并已更新到最新版本（含平台专版）。
+  - type: input
+    id: version
+    attributes:
+      label: 脚本版本
+      description: Tampermonkey 脚本详情里的版本，或 Console 中 `[网页定制助手] vX.Y.Z 已加载`
+      placeholder: 2.24.0
+    validations:
+      required: true
+  - type: dropdown
+    id: variant
+    attributes:
+      label: 使用的脚本
+      options:
+        - 聚合版 web-customizer.user.js
+        - 知乎专版 web-customizer-zhihu.user.js
+        - 雪球专版 web-customizer-xueqiu.user.js
+        - B站专版 web-customizer-bilibili.user.js
+        - X 专版 web-customizer-x.user.js
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: 浏览器与脚本管理器
+      placeholder: Chrome 131 + Tampermonkey 5.3.0
+    validations:
+      required: true
+  - type: input
+    id: url
+    attributes:
+      label: 出问题的页面 URL
+      placeholder: https://www.zhihu.com/question/...
+    validations:
+      required: true
+  - type: textarea
+    id: symptom
+    attributes:
+      label: 问题描述与复现步骤
+      description: 做了什么、预期是什么、实际发生了什么、能否稳定复现
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Console 日志 / 调试日志
+      description: 可在设置面板底部开启「调试日志（Console 输出）」后复现，把以 `[网页定制助手]` 开头的日志贴在这里
+      render: text
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充信息
+      description: 截图、是否同时安装同站点的其它脚本、或是否只装了某个平台专版等

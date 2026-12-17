@@ -1,0 +1,28 @@
+name: 功能建议
+description: 新模块、新设置项或交互改进
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 想解决的问题
+      description: 当前使用中遇到的痛点或希望定制的页面（越具体越好）
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的行为
+      description: 希望脚本怎样表现；若涉及页面，请附上站点与页面类型
+    validations:
+      required: true
+  - type: input
+    id: site
+    attributes:
+      label: 相关站点 / 页面
+      placeholder: https://www.zhihu.com/...
+  - type: textarea
+    id: alternative
+    attributes:
+      label: 考虑过的替代方案
+      description: 例如用其它扩展、自带设置或 Stylus 样式实现过什么

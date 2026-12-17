@@ -236,7 +236,7 @@ function checkModuleSpecs(target, code) {
   return defs;
 }
 
-// 版本号全书一致：各目标 header @version 彼此相同，且与 README 徽章、CHANGELOG 首条一致
+// 版本号全书一致：各目标 header @version 彼此相同，且与 package.json、README 徽章、CHANGELOG 首条一致
 function checkVersionConsistency(headers) {
   var version = null;
   headers.forEach(function (item) {
@@ -247,6 +247,14 @@ function checkVersionConsistency(headers) {
       fail("版本不一致：" + item.out + " @version=" + vm[1] + "，其它产物=" + version);
     }
   });
+  var pkgVersion = null;
+  try {
+    pkgVersion = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version;
+  } catch (e) {
+    fail("package.json 解析失败：" + e.message);
+  }
+  if (!pkgVersion) fail("package.json 缺少 version");
+  if (pkgVersion !== version) fail("版本不一致：@version=" + version + "，package.json version=" + pkgVersion);
   var readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
   var badge = readme.match(/badge\/version-(.+?)-[0-9a-fA-F]{6}\.svg/);
   if (!badge) fail("README.md 缺少版本徽章（badge/version-X-xxxxxx.svg）");

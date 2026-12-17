@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 安全漏洞（请勿公开提交 Issue）
+    url: https://github.com/spirodelazz/web-customizer-userjs/blob/main/SECURITY.md
+    about: 按 SECURITY.md 中的私密方式反馈安全或权限问题
+  - name: 使用说明与兼容性
+    url: https://github.com/spirodelazz/web-customizer-userjs#readme
+    about: 安装方式、专版说明、设置项与已知限制

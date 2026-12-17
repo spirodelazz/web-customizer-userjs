@@ -1,0 +1,33 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Verify and publish release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build and verify artifacts
+        run: |
+          node build.js
+          git diff --exit-code
+          for f in web-customizer*.user.js; do node --check "$f"; done
+      - name: Unit tests
+        run: node --test "test/**/*.test.js"
+      - name: Extract release notes from CHANGELOG
+        run: node scripts/release-notes.js "${GITHUB_REF_NAME#v}" > release-notes.md
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" web-customizer*.user.js \
+            --title "$GITHUB_REF_NAME" --notes-file release-notes.md

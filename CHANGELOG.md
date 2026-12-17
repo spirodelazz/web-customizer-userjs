@@ -12,6 +12,8 @@
 - **同页互斥**：所有变体共用宿主 id；`init` 在脚本加载时检测页面是否已存在宿主，若已有其它「网页定制助手」脚本（聚合版或平台专版）运行则整体让位（不初始化、不注册菜单），避免重复注入样式、面板与监听。
 - **构建断言扩到全部产物**：每个目标分别校验元数据指向自身产物、模块清单与注册模块 id 一致、hosts 形态、语法、顶层声明重名、样式表 id 与模块声明自检；所有产物 `@version` 彼此一致并与 README 徽章 / CHANGELOG 首条一致；脚本名全局唯一。
 - 单测新增平台专版产物验证（模块清单 / 声明合法性 / 独立配置读写）；README 增加专版安装表、适用范围与新增平台指引。
+- **仓库治理与发布**：新增 `CONTRIBUTING.md`、`SECURITY.md`、`CODE_OF_CONDUCT.md`、Issue 表单（问题反馈 / 功能建议）与 PR 模板；新增 `release.yml`（推送 `v*` 标签后校验构建与单测、从 `CHANGELOG.md` 抽取当前版本说明并创建附带全部 `.user.js` 产物的 GitHub Release）与 `scripts/release-notes.js`；`package.json` 增加 `version` 并纳入构建版本一致性校验。
+- **权限收敛**：知乎 / 雪球 / X 专版移除未使用的 `@grant unsafeWindow`（仅聚合版与 B站专版保留，用于接管 B 站播放器与读取 `__INITIAL_STATE__`）；README 新增「隐私与权限」说明。
 
 ## [2.23.2] - 2026-12-17
 

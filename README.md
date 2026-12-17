@@ -210,8 +210,16 @@ web-customizer-userjs/
 ├── diagnostic/watch-user-page-scroll.py 用户主页滚动采样（需人工过一次滑屏验证）
 ├── diagnostic/test-bili-list-shuffle.py B站列表页随机播放验证（注入产物 → 点按钮 → 断言连播接管）
 ├── diagnostic/test-bili-space-shuffle.py B站投稿页随机播放按钮位置与跳转验证
+├── scripts/release-notes.js          从 CHANGELOG 抽取当前版本说明（Release workflow 用）
+├── CONTRIBUTING.md                   贡献指南（开发流程 / 源码约定 / 版本发布）
+├── SECURITY.md                       安全策略与私密漏洞反馈方式
+├── CODE_OF_CONDUCT.md                贡献者行为准则
 ├── CHANGELOG.md
-└── .github/workflows/ci.yml         CI：构建一致性校验 + node --check
+└── .github/
+    ├── workflows/ci.yml              CI：构建一致性校验 + 单测 + 全部产物语法检查
+    ├── workflows/release.yml         标签发布：校验 → 提取 CHANGELOG → GitHub Release
+    ├── ISSUE_TEMPLATE/               问题反馈 / 功能建议表单
+    └── PULL_REQUEST_TEMPLATE.md
 ```
 
 ## 兼容性与已知限制
@@ -219,6 +227,14 @@ web-customizer-userjs/
 - 面向 Chrome / Edge + Tampermonkey，其他脚本管理器未验证。
 - 站点改版可能导致选择器失效：雪球有几何识别兜底，B 站与 X 依赖当前 DOM 契约，需要时请提 Issue。
 - 随机播放依赖 B 站播放器的 `player.next/prev` 与 `reload`，属非公开行为，接口变动会导致模块失效。
+
+## 隐私与权限
+
+- **零网络请求**：脚本不发起网络请求、不加载远程代码、不采集或上传任何数据，所有逻辑都在页面本地运行。
+- **本地存储**：设置保存在 Tampermonkey 的脚本存储（`GM_getValue` / `GM_setValue`）；B 站随机播放顺序与列表缓存使用浏览器 `sessionStorage` / `localStorage`（仅本机，关闭标签页或清理浏览器数据即清除）。
+- **权限最小化**：基础权限为 `GM_getValue`、`GM_setValue`、`GM_registerMenuCommand`；`unsafeWindow` 仅在聚合版与 B站专版申请（用于接管 B 站 `window.player` 与读取 `__INITIAL_STATE__`），知乎 / 雪球 / X 专版不申请。
+- **本机地址禁用**：`localhost`、内网 IP、`*.local` 等地址上所有功能自动禁用。
+- 发现安全或权限相关问题请按 [SECURITY.md](SECURITY.md) 私密反馈，不要公开提交 Issue。
 
 ## 开发
 
@@ -246,13 +262,13 @@ node --test "test/**/*.test.js"
 npm run test:browser
 ```
 
-`build.js` 自带断言（分片存在、行尾归一、结尾换行、元数据在首行、`@downloadURL` / `@updateURL` 指向自身产物、脚本名全局唯一、顶层 `function` / `var` 声明不重名、样式表 id 不重复、各目标模块 id 清单与注册结果一致、hosts 形态、模块声明自检：settings 与 defaults 对应及控件类型、所有产物 `@version` 彼此一致且与 README 徽章 / CHANGELOG 首条一致、`diagnostic/_harness.py` 的 `DEFAULT_CONFIG` 与模块 defaults 一致、产物可编译），违反约束会直接构建失败。诊断脚本共用 `diagnostic/_harness.py` 的 GM 打桩与产物注入，不要再各写一份。
+`build.js` 自带断言（分片存在、行尾归一、结尾换行、元数据在首行、`@downloadURL` / `@updateURL` 指向自身产物、脚本名全局唯一、顶层 `function` / `var` 声明不重名、样式表 id 不重复、各目标模块 id 清单与注册结果一致、hosts 形态、模块声明自检：settings 与 defaults 对应及控件类型、所有产物 `@version` 彼此一致且与 `package.json` version / README 徽章 / CHANGELOG 首条一致、`diagnostic/_harness.py` 的 `DEFAULT_CONFIG` 与模块 defaults 一致、产物可编译），违反约束会直接构建失败。诊断脚本共用 `diagnostic/_harness.py` 的 GM 打桩与产物注入，不要再各写一份。
 
-调整版本时同步更新头部 `@version` 与 [CHANGELOG.md](CHANGELOG.md)。
+**版本与发布**：调整版本时同步 `package.json` 的 `version`、各 `src/header*.user.js` 的 `@version`、README 徽章与 [CHANGELOG.md](CHANGELOG.md) 顶部条目（构建会校验一致）。推送形如 `vX.Y.Z` 的 Git 标签后，`release.yml` 会自动重新构建校验、运行单测、用 `node scripts/release-notes.js X.Y.Z` 从 CHANGELOG 抽取当前版本说明并创建附带全部 `.user.js` 产物的 GitHub Release。完整流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 贡献
 
-欢迎 Issue 与 PR。反馈站点适配问题时请附浏览器与脚本版本、出问题的 URL 与页面结构特征、Console 报错信息。
+欢迎 Issue 与 PR：问题反馈与功能建议请使用仓库的 Issue 表单，并尽量附上浏览器与脚本版本、出问题的 URL、页面结构特征与 Console / 调试日志。开发流程、源码约定与版本发布见 [CONTRIBUTING.md](CONTRIBUTING.md)；参与即表示遵守 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)；安全漏洞请勿公开提交，按 [SECURITY.md](SECURITY.md) 反馈。
 
 ## 许可证
 
