@@ -91,6 +91,11 @@
     label: "回到顶部悬浮球",
     icon: "⬆️",
     defaults: { showThreshold: 200, btnPos: null },
+    // 悬浮球位置：只保留合法坐标，旧配置里的缺失 / 损坏值回退默认位置
+    migrate: function (m) {
+      if (Object.prototype.hasOwnProperty.call(m, "btnPos")) m.btnPos = sanitizeBallPos(m.btnPos);
+      return m;
+    },
     mount: function (root) { buildBall(root); applyBallPos(); },
     activate: activateBackToTop,
     refresh: function () { applyBallPos(); updateBallState(); },

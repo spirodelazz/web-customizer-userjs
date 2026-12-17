@@ -2,6 +2,17 @@
 
 本项目所有版本变更记录。版本号遵循语义化版本，最新条目在最前。
 
+## [2.26.0] - 2026-12-17
+
+工程收尾：配置迁移下沉、测试收敛、诊断归档、文档拆分与 CI 升级：
+
+- **模块迁移钩子下沉**：`defineModule` 新增可选 `migrate(m, ctx)`，`ctx` 提供 `{ schema, upgrading, legacy, legacyModules, legacyGlobalBlacklist, hostsHit(patterns) }`；`registry.js` 移除对 `scrollGuard` / `backToTop` / `zhihuWide` 的硬编码特例，各模块自行处理专属旧配置迁移（`xueqiuWide` 并入旧 `scrollGuard`、`zhihuWide` 旧默认宽度 800→900、`backToTop` 校验 `btnPos`）；`hasLegacyConfigFields` 改为通用识别已移除模块命名空间；`validateModuleSpecs` 校验 `migrate` 必须为函数。
+- **雪球共享常量抽离**：新增 `src/modules/xueqiu-common.js` 承载 `XQ_DENY_SEL` / `XQ_MUTATION_IGNORE_SEL` / `XQ_MUTATION_IGNORE_NODE_SEL`，聚合版与雪球专版构建清单都在两个雪球模块之前拼接，不再依赖模块文件声明顺序。
+- **测试补强**：新增 `test/scheduler.test.js`（`everyTask` 注册去重与停表、`onBodyMutation` 单观察器 / filter 过滤 / 异常兜底 / 注销断开）；`test/modules.test.js` 增加配置迁移矩阵（v1 扁平 / v2 无 schema / 当前 schema / 幂等）、迁移钩子归属与非法 `migrate` 校验；浏览器冒烟 `test-ui-preferences.py` 增加面板保存越界数值夹取与提示断言（单测 48 项、浏览器冒烟 79 项）。
+- **诊断目录归档**：`diagnostic/` 拆分为 `smoke/`（5 个自动化浏览器冒烟）、`live/`（真实站点 / 登录态 / webpool / 控制台手动诊断）、`archive/`（历史一次性排查脚本），新增 `diagnostic/README.md` 索引；更新 `run-browser-test.js`、移动后脚本的相对导入路径与使用说明，移除过时的「不进入 CI」描述。
+- **文档拆分与自动生成**：README 精简为项目入口与安装/隐私/快速开发；新增 `docs/usage.md`、`docs/settings.md`、`docs/architecture.md`（mermaid 构建管线 / 生命周期 / 几何识别图）、`docs/development.md`、`docs/faq.md`；`CONTRIBUTING.md` 精简并指向开发指南。新增 `scripts/module-docs.js` 与 `scripts/gen-module-docs.js`，`docs/settings.md` 的模块总览与设置表由 `defineModule` 生成，`build.js` 断言文档与代码同步；新增 `npm run docs:gen` / `npm run docs:check`。
+- **CI 与依赖维护**：GitHub Actions `checkout` / `setup-node` / `setup-python` 升级到 `v7`；CI 与 Release 增加 `docs:check` 步骤；新增 `.github/dependabot.yml`（npm 与 GitHub Actions 每周检查）。
+
 ## [2.25.0] - 2026-12-17
 
 知乎新版问题页（`QuestionPage` 布局）适配：

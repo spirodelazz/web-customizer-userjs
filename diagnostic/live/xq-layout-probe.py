@@ -1,7 +1,7 @@
 """雪球页面布局探针：查看 xueqiuWide 的 CSS 在指定页面命中了哪些元素、命中后页面高度变化
 
 用法：
-    docker cp diagnostic/xq-layout-probe.py webpool:/tmp/probe.py
+    docker cp diagnostic/live/xq-layout-probe.py webpool:/tmp/probe.py
     docker exec webpool python /tmp/probe.py [URL]
 """
 import json

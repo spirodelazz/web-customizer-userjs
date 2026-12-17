@@ -8,6 +8,10 @@
    *   defaults: { yourSetting: 1 },  // 模块专属默认配置（自动隔离存储与迁移）
    *   hosts: ["example.com"],        // 可选：作用域名白名单（含子域名）。声明后模块
    *                                  // 仅在命中域名的站点生效，面板不再生成模块黑名单
+   *   migrate: function (m, ctx) {   // 可选：模块专属旧配置迁移，在默认值归一前调用；
+   *     if (ctx.upgrading && m.foo === 800) m.foo = 900; // 返回迁移后的模块配置即可。
+   *     return m;                    // ctx: { schema, upgrading, legacy, legacyModules,
+   *   },                             //        legacyGlobalBlacklist, hostsHit(patterns) }
    *   mount: function (shadowRoot) { /* 只构建模块 UI（不启后台任务） *\/ },
    *   activate: function () {        // 模块在当前站点生效时调用：启动任务/监听并应用状态
    *     var offTask = everyTask(fn, 2000);

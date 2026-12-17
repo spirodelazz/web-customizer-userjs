@@ -1,0 +1,58 @@
+# 诊断与回归脚本
+
+本目录存放开发期验证、真实页面巡检与历史排查脚本，按维护状态分成三组：
+
+| 目录 | 用途 | 是否纳入 `npm run test:browser` / CI |
+| --- | --- | --- |
+| [`smoke/`](smoke/) | 基于本地夹具的无头浏览器冒烟回归，改代码后必须跑 | 是（CI 的 `Browser smoke tests` job 执行全部 5 个脚本） |
+| [`live/`](live/) | 需要真实站点 / 登录态 / webpool 容器 / 人工操作的手动诊断 | 否 |
+| [`archive/`](archive/) | 已结束问题的一次性排查脚本，仅作留档 | 否 |
+
+公共底座：
+
+- `_harness.py`：统一 GM_* 打桩（`GM_STUBS`，配置存放在 `window.__store`）、浏览器启动（`launch`，依次尝试本机 Chrome / Edge / Playwright 自带 Chromium）、产物注入（`inject_userscript` / `US_PATH`）与首次安装默认配置（`DEFAULT_CONFIG`，由 `build.js` 校验与模块 `defaults` 一致）。
+- `run-browser-test.js`：挑选装有 playwright 的 Python 解释器（Windows 优先 `py -3.12`），依次运行 `smoke/` 下固定清单。
+
+## smoke/
+
+| 文件 | 覆盖内容 | 断言数 |
+| --- | --- | --- |
+| `test-layout-geometry.py` | 共享几何识别（知乎 / 雪球随机类名兜底）、弹窗不误伤、skipPair 豁免、布局翻转复检、模块关闭还原、新版知乎问题页回答区铺满与卡片样式 | 16 |
+| `test-module-lifecycle.py` | 模块 activate / deactivate / disposer：开关切换时定时器、body 观察器、history 路由、播放器接管与样式真正撤销或恢复 | 24 |
+| `test-mutation-filter.py` | `mutationRelevant` 相关性与忽略区域过滤：无关区域变更不触发调度，布局 / 导航 / 创作按钮变更仍派发 | 13 |
+| `test-ui-preferences.py` | 主题 auto / light / dark、`:focus-visible` 焦点轮廓、调试日志开关、面板保存越界数值修正与提示 | 15 |
+| `test-platform-scripts.py` | 四个平台专版独立初始化、只注册设置菜单、面板只含对应模块、平台效果生效、聚合版与专版同页互斥、无异常 | 11 |
+
+运行方式（需要 Python 3 + `pip install playwright`，本机有 Chrome / Edge 时优先复用，否则用 Playwright 自带 Chromium）：
+
+```bash
+npm run test:browser
+```
+
+## live/
+
+真实站点 / 登录态 / 人工操作相关，不进入自动回归；脚本可能依赖 webpool 容器、`patchright` 或本机路径（如 `E:/00-PersonalSpace/Agent-Tools/webpool/.data/profiles`），运行前按文件头说明确认环境。
+
+| 文件 | 用途 |
+| --- | --- |
+| `live-check-xq.py` | 匿名访问雪球公开页面，检查右栏是否隐藏、是否误标记（可能落到滑块验证页） |
+| `live-logged-in-xq.py` | 带登录态检查雪球个股页 / 用户页的右栏隐藏与误标记（需先有 webpool 登录 profile） |
+| `watch-user-page-scroll.py` | 用户主页右栏闪烁现场采样（需要人工在弹出窗口过一次滑块） |
+| `test-bili-list-shuffle.py` | B 站 `/list/...` 列表页注入随机播放并验证点按钮后按打乱顺序连播 |
+| `test-bili-space-shuffle.py` | B 站 UP 主投稿页随机播放按钮位置、点击跳转与 `#wb-shuffle` 标记 |
+| `test-scroll-guard.py` | 雪球真实页面复现「内容塌陷 → scrollTop 归零」，验证防自动跳顶还原位置（需 `patchright` + webpool） |
+| `xq-layout-probe.py` | 雪球页面布局探针：查看 `xueqiuWide` 的 CSS 命中了哪些元素、命中后高度变化（需 webpool） |
+| `xq-console-diagnostic.js` | 雪球个股页诊断：浏览器 F12 Console 粘贴执行，输出布局标记与命中链并复制到剪贴板 |
+| `scroll-jump-trace.js` | 控制台追踪脚本：监控滚动位置归零来源，抓出触发自动跳顶的调用栈 |
+
+## archive/
+
+历史一次性排查脚本，保留当时的复现步骤与现场结论，不再维护；脚本内的站点结构、旧提交号或环境路径可能已失效。
+
+| 文件 | 历史用途 |
+| --- | --- |
+| `perf-compare-xq.py` | 对比旧提交 `d8e5ea0` 与当前产物的雪球布局读取次数 |
+| `repro-with-userscript.py` | 在 webpool 容器里对比「带脚本 / 不带脚本」的雪球底部跳顶行为 |
+| `xq-bottom-scroll-repro.py` | 在 webpool 容器里复现雪球用户主页「滑到底部跳回顶部」并打印跳顶事件 |
+| `verify-xq-fixes.py` | 雪球随机类名布局（首页 / 帖子详情页）本地夹具验证，已被 `smoke/test-layout-geometry.py` 取代 |
+| `verify-xq-nav.py` | 雪球精简左侧导航本地夹具手动验证，已被 `smoke/test-module-lifecycle.py` 等覆盖 |

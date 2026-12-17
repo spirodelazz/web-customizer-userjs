@@ -4,7 +4,7 @@
 sessionStorage → 读顺序前几项 → 把视频跳到结尾触发 ended → 断言页面按打乱顺序
 跳到下一集。匿名会话可能偶发 geetest，脚本用 DOM click 触发，不受浮层拦截。
 
-用法：python diagnostic/test-bili-list-shuffle.py [完整URL]
+用法：python diagnostic/live/test-bili-list-shuffle.py [完整URL]
 """
 
 from __future__ import annotations
@@ -15,11 +15,13 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 US_PATH = ROOT / "web-customizer.user.js"
 URL = sys.argv[1] if len(sys.argv) > 1 else \
     "https://www.bilibili.com/list/3493093607213343?sort_field=pubtime&bvid=BV1H8sd64E7b"
 
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from _harness import GM_STUBS as STUBS
 
 

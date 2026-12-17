@@ -8,9 +8,11 @@
 import copy
 import json
 import sys
+from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from _harness import DEFAULT_CONFIG, GM_STUBS, US_PATH, launch
 
 with open(US_PATH, encoding="utf-8") as f:

@@ -96,8 +96,8 @@ module.exports = [
       "web-customizer*.user.js",
       "src/header*.user.js",
       "src/footer.user.js",
-      "diagnostic/scroll-jump-trace.js",
-      "diagnostic/xq-console-diagnostic.js"
+      "diagnostic/live/scroll-jump-trace.js",
+      "diagnostic/live/xq-console-diagnostic.js"
     ]
   }
 ].concat(buildSrcConfigs(), [

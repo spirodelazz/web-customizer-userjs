@@ -1,11 +1,15 @@
 import subprocess, sys
 from playwright.sync_api import sync_playwright
 
-NEW = open(r"E:/00-PersonalSpace/Github-Repository/web-customizer-userjs/web-customizer.user.js", encoding="utf-8").read()
-OLD = subprocess.run(["git", "-C", r"E:/00-PersonalSpace/Github-Repository/web-customizer-userjs",
+from pathlib import Path
+ROOT = Path(__file__).resolve().parent.parent.parent
+NEW = (ROOT / "web-customizer.user.js").read_text(encoding="utf-8")
+OLD = subprocess.run(["git", "-C", str(ROOT),
                       "show", "d8e5ea0:web-customizer.user.js"],
                      capture_output=True, text=True, encoding="utf-8").stdout
 
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from _harness import GM_STUBS as STUB, launch
 
 FEED = """<!doctype html><html><head><meta charset="utf-8"><style>

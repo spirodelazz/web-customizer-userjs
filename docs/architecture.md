@@ -1,0 +1,83 @@
+# 架构说明
+
+脚本是一个零运行时依赖的 Tampermonkey 用户脚本工程：`src/` 下的源码按构建目标拼接进同一个 IIFE，共享一个作用域；一份源码同时产出聚合版与四个平台专版，通过 `defineModule` 注册功能模块，框架统一提供配置、调度、生命周期、样式隔离与设置面板。
+
+## 构建管线
+
+```mermaid
+flowchart LR
+  P["package.json version"] --> B["build.js"]
+  H["src/header*.user.js"] --> B
+  C["src/core/*.js<br/>util / registry / scheduler<br/>layout-geometry / styles / ui / panel / init"] --> B
+  M["目标模块分片<br/>src/modules/*.js"] --> B
+  B --> A1["web-customizer.user.js<br/>聚合版 · 6 模块"]
+  B --> A2["platform 专版 ×4<br/>zhihu / xueqiu / bilibili / x"]
+  B -. 构建断言 .-> V["元数据 / 模块清单 / hosts / 顶层重名<br/>样式 id / 模块声明 / 版本一致<br/>诊断默认配置 / 文档模块表 / 语法"]
+```
+
+- **构建目标清单**：`build.js` 的 `TARGETS` 定义每个产物的输出文件、头部元数据、模块分片与应注册的模块 id。所有分片文本拼接，不做变量重命名或压缩，产物可读可 diff。
+- **版本注入**：`package.json` 的 `version` 是唯一手写版本号，构建时注入各产物头部的 `@version`；`scripts/set-version.js` 同步 `package.json`、`package-lock.json` 与 README 徽章，并前置校验 `CHANGELOG.md` 已有对应版本条目。
+- **源码约定**：`src/core` 与 `src/modules` 分片按 ES5 约束（ESLint 按分片自动收集跨分片共享声明）；顶层 `function` / `var` 统一两空格缩进且不得重名（构建断言拦截）。`src/` 不交给 Prettier（单独格式化会重排 IIFE 缩进与分片归属），`build.js`、`scripts/`、`test/` 走 Prettier。
+- **文档同步**：`docs/settings.md` 的模块总览与设置表由 `scripts/module-docs.js` 根据 `defineModule` 生成，`build.js` 校验其与代码一致（更新后运行 `npm run docs:gen`）。
+
+## 模块注册与生命周期
+
+```mermaid
+flowchart TD
+  L["loadConfig()<br/>读取 / 归一 / 迁移配置"] --> R["defineModule 注册模块"]
+  R --> M["mount(shadowRoot)<br/>只构建模块 UI"]
+  L --> S["syncModuleLifecycle()"]
+  S --> Q{"isModuleEnabledHere(id)?"}
+  Q -- 是 --> A["activate()<br/>启动定时任务 / 观察器 / 监听并应用样式"]
+  Q -- 否 --> D["deactivate()<br/>执行 activate 返回的清理函数 + 额外收尾"]
+  A --> Rf["refresh()<br/>配置保存后刷新已激活模块"]
+  A --> Sc["onScroll / onResize<br/>仅派发给已激活模块"]
+  D --> Cl["清理函数逆序执行<br/>样式 / 标记 / 监听全部撤销"]
+```
+
+每个模块通过 `defineModule({ id, label, icon, hosts?, defaults, settings?, migrate?, mount, activate, deactivate?, refresh?, onScroll?, onResize?, actions?, renderSettings? })` 注册：
+
+- **作用域与判定**：`isModuleEnabledHere(id)` = 模块开关开启 && 非本机地址 &&（未声明 `hosts` 或当前域名命中 `hosts`）&& 不在本模块黑名单。判定结果按 hostname 缓存，`saveConfig()` 时失效。
+- **生命周期**：`mount` 只建 UI；`activate` 在模块于当前站点生效时启动任务 / 监听 / 样式并返回清理函数（或声明 `deactivate`）；关闭开关、拉黑、不在作用域或 UI 重建时框架调用 `deactivateAllModules()` 并逆序执行清理，页面还原原状；UI 重建后重新 `activate`，不泄漏资源。
+- **共享调度器**：`everyTask(fn, ms)` 注册周期任务，同函数只注册一次（重复调用更新周期）；`onBodyMutation(fn, filter?)` 订阅 body 子树变化，同函数只保留一条订阅。两者都返回注销函数，无任务时停掉共享定时器、无订阅时断开共享观察器；标签页切后台时停摆、回到前台补跑。
+- **DOM 变更过滤**：`mutationRelevant(records, opts)` 支持 `ignoreTargetSel`（变更发生在其内部时忽略）、`ignoreNodeSel`（增删命中节点时忽略）、`onlyInside`（只看某元素内部）与 `force`（优先强制判定相关）；模块把它作为 `onBodyMutation` 的 `filter`，跳过正文 / 评论 / 卡片内容 / 弹窗等无关更新，减少防抖调度。
+
+## 配置与迁移
+
+- **配置结构**：配置按 `modules.<id>` 分命名空间存储；`normalizeConfig(saved)` 为每个已注册模块补齐字段、按 `settings` 声明校验类型与范围（数字夹取到 `[min, max]`，布尔兼容 `0 / 1` / 字符串，下拉限定选项）、丢弃未声明字段与未注册模块命名空间，并回收旧版全局黑名单与站点专属模块的旧黑名单。
+- **模块迁移钩子**：模块专属的旧配置兼容写在 `defineModule({ migrate(m, ctx) })` 中，在默认值归一之前调用；`ctx` 提供 `{ schema, upgrading, legacy, legacyModules, legacyGlobalBlacklist, hostsHit(patterns) }`。框架只负责调用钩子与通用归一，不在 `registry.js` 硬编码模块 id：
+  - `xueqiuWide.migrate`：旧独立 `scrollGuard` 的开关、黑名单、阈值并入 `jumpGuard / minJump / quietMs`（已有新键优先）；
+  - `zhihuWide.migrate`：无 `schema` 的旧配置中 `contentWidth === 800` 一次性升级为 `900`；
+  - `backToTop.migrate`：校验 `btnPos` 坐标，损坏 / 缺失回退默认位置。
+- **写回触发**：读取旧键（`wb_web_customizer_config_v1` / `wb_backtop_config_v1`）、无 `modules` 的旧结构、`schema` 低于当前修订，或检测到旧字段（全局黑名单 / 已移除模块命名空间 / 站点专属模块旧黑名单）时，归一结果写回 `wb_web_customizer_config_v2`（旧键保留）。
+- **结构修订**：`CONFIG_SCHEMA` 为当前配置修订号；需要一次性迁移时提升该值并在对应模块的 `migrate` 里依据 `ctx.upgrading` 处理。
+
+## 共享几何识别
+
+知乎 / 雪球页面改版可能替换类名或布局容器，`src/core/layout-geometry.js` 提供 `wbLayoutGeometry({ sideAttr, mainAttr, doneAttr, denySel, scanDepth, maxChildren, skipPair, tag })`：
+
+```mermaid
+flowchart LR
+  S["scan()<br/>body 往下 ≤5 层<br/>宽 ≥900 / 高 ≥200"] --> P["配对：左宽右窄且垂直并排"]
+  P --> M["打标 main / side / done<br/>样式隐藏侧栏并拉宽主栏"]
+  M --> C["revalidate(dirty)<br/>每 1s 复检布局或窗口变化"]
+  C -- 不再成立 --> U["撤销本容器标记与样式"]
+  C -- 仍成立 --> M
+  D["denySel / skipPair<br/>弹窗 · 正文 · 已命中类名容器"] -. 跳过 .-> S
+```
+
+- 只扫描页面级布局层（`body` 往下 5 层、宽度 ≥900px、高 ≥200px、子元素 ≤40），弹窗 / 抽屉 / 弹层内部跳过；`skipPair` 用于豁免已由精确类名规则处理的容器。
+- 知乎 / 雪球模块共用该算法，各自传入自己的属性名、忽略选择器与日志 tag；标记与样式在模块停用 / 关闭时由 `clearAll()` 撤销。
+- 知乎模块在精确类名兜底之外还处理新版问题页（`QuestionPage` 布局）内部沿用旧版心（约 694px）的定宽子区块，让回答区、卡片与分隔线铺满主栏。
+
+## 样式隔离与界面主题
+
+- UI 全部位于 Shadow DOM 宿主 `#wb-customizer-shadow-host` 内；`src/core/styles.js` 生成 Shadow DOM 的全部 CSS（`:host` 变量驱动颜色、`data-wb-theme="dark"` 覆盖深色、`:focus-visible` 键盘焦点轮廓），`ui.js` 只注入样式表。
+- 页面级样式各自使用独立 `<style>`（如 `#wb-zh-wide-style` / `#wb-zh-wide-dyn` / `#wb-xq-wide-style`），构建断言检查样式 id 不重复且不与宿主 id 冲突；模块停用时由清理函数移除。
+- 主题解析：`auto` 优先按页面实际背景亮度判断，回退系统 `prefers-color-scheme`；`light` / `dark` 手动覆盖。面板保存主题后立即应用，系统配色变化时同步更新。
+
+## 平台专版与同页互斥
+
+- 聚合版与四个专版由同一份源码按目标拼接：专版只包含框架核心与对应平台模块，不包含全站「回到顶部」；元数据头部声明独立的 `@name`、`@namespace`、`@match` 与指向自身产物的更新地址。
+- 所有变体共用宿主 id `#wb-customizer-shadow-host`；`init` 加载时检测宿主是否已存在，同页已有任何「网页定制助手」脚本运行时后加载者整体让位（不初始化、不注册菜单、不注入样式、不绑定监听）。
+- Tampermonkey 按脚本隔离存储：聚合版与各专版、各专版之间的配置互不影响；专版配置只包含本平台模块命名空间。

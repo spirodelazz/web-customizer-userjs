@@ -13,7 +13,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from _harness import DEFAULT_CONFIG, GM_STUBS, US_PATH, launch
 
 with open(US_PATH, encoding="utf-8") as f:
@@ -206,6 +206,32 @@ with sync_playwright() as p:
             st = panel_state(pg)
             check("A8 手动切回浅色主题生效",
                   st["theme"] == "light" and st["panelBg"] == "rgb(255, 255, 255)", st)
+
+            # 面板保存校验：越界数值被夹取到允许范围并提示修正项数，控件回填生效值
+            pg.evaluate("""() => {
+              const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
+              const inp = root.querySelector(
+                'input[data-mod-setting="zhihuWide"][data-setting-key="contentWidth"]');
+              inp.value = '99999';
+              root.querySelector('button[data-act="save"]').click();
+            }""")
+            pg.wait_for_timeout(150)
+            st = pg.evaluate("""() => {
+              const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
+              const inp = root.querySelector(
+                'input[data-mod-setting="zhihuWide"][data-setting-key="contentWidth"]');
+              const toast = root.querySelector('.wb-toast');
+              const cfg = window.__store['wb_web_customizer_config_v2'];
+              return {
+                saved: cfg.modules.zhihuWide.contentWidth,
+                input: inp.value,
+                toast: toast.textContent,
+                shown: toast.classList.contains('show')
+              };
+            }""")
+            check("A9 面板保存越界数值按范围夹取、回填并提示修正",
+                  st == {"saved": 2000, "input": "2000",
+                         "toast": "已按允许范围修正 1 项设置", "shown": True}, st)
             ctx.close()
         except Exception as e:  # noqa: BLE001
             check("A 浅色页面界面偏好", False, repr(e))

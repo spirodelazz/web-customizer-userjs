@@ -209,6 +209,9 @@
       }
       if (seenIds[id]) errs.push("模块 id 重复：" + id);
       seenIds[id] = true;
+      if (def.migrate !== undefined && typeof def.migrate !== "function") {
+        errs.push(id + ".migrate 必须是函数");
+      }
       var defaults = (def.defaults && typeof def.defaults === "object") ? def.defaults : {};
       var settings = def.settings === undefined ? [] : def.settings;
       if (!Array.isArray(settings)) { errs.push(id + ".settings 必须是数组"); return; }

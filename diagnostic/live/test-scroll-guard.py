@@ -2,7 +2,7 @@
 
 用法：
     docker cp web-customizer.user.js webpool:/tmp/wb.user.js
-    docker cp diagnostic/test-scroll-guard.py webpool:/tmp/test_guard.py
+    docker cp diagnostic/live/test-scroll-guard.py webpool:/tmp/test_guard.py
     docker exec webpool python /tmp/test_guard.py
 
 做法：滚到底部后把页面主体 display:none 约 250ms 再恢复，复刻"内容塌陷 →
@@ -14,6 +14,8 @@ from patchright.sync_api import sync_playwright
 
 URL = "https://www.xueqiu.com/u/9089343523"
 
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from _harness import GM_STUBS as US_STUBS
 
 COLLAPSE = """

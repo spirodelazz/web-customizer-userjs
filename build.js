@@ -9,13 +9,14 @@
 // 改了 src/ 之后运行 `node build.js` 重新生成全部产物，产物需一并提交。
 // 拼接前后做一遍断言（元数据位置、分片自洽、顶层声明不重名、样式表 id 不重复、
 // 模块 id 唯一且与目标清单一致、hosts 形态、模块声明自检、版本与 README/CHANGELOG
-// 一致、诊断底座默认配置与模块 defaults 一致、语法），把「以前只靠人工纪律」的
-// 约束变成构建失败。
+// 一致、诊断底座默认配置与模块 defaults 一致、文档模块表与 defineModule 一致、语法），
+// 把「以前只靠人工纪律」的约束变成构建失败。
 "use strict";
 
 var fs = require("fs");
 var path = require("path");
 var vm = require("vm");
+var moduleDocs = require("./scripts/module-docs.js");
 
 var ROOT = __dirname;
 var SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
@@ -58,6 +59,7 @@ var TARGETS = [
       "src/modules/bili-pod.js",
       "src/modules/bili-list.js",
       "src/modules/bili-space.js",
+      "src/modules/xueqiu-common.js",
       "src/modules/xueqiu-wide.js",
       "src/modules/xueqiu-nav.js",
       "src/modules/x-sidebar.js",
@@ -76,8 +78,12 @@ var TARGETS = [
     id: "xueqiu",
     out: "web-customizer-xueqiu.user.js",
     header: "src/header-xueqiu.user.js",
-    // 雪球导航复用雪球优化里声明的忽略区域常量，必须排在后面
-    parts: ["src/modules/xueqiu-wide.js", "src/modules/xueqiu-nav.js"],
+    // 共享选择器（xueqiu-common.js）必须排在两个雪球模块之前
+    parts: [
+      "src/modules/xueqiu-common.js",
+      "src/modules/xueqiu-wide.js",
+      "src/modules/xueqiu-nav.js"
+    ],
     modules: ["xueqiuWide", "xueqiuNav"]
   },
   {
@@ -445,9 +451,27 @@ function checkHarnessDefaults(target, defs) {
   });
 }
 
+// docs/settings.md 的模块总览 / 设置表由 defineModule 生成：文档与代码漂移时构建直接失败
+function checkModuleDocs(defs) {
+  var file = path.join(ROOT, "docs", "settings.md");
+  if (!fs.existsSync(file)) fail("缺少 docs/settings.md");
+  var text = fs.readFileSync(file, "utf8");
+  var current = moduleDocs.extractSection(text);
+  if (current === null) {
+    fail(
+      "docs/settings.md 缺少模块表标记 " + moduleDocs.MARKER_START + " / " + moduleDocs.MARKER_END
+    );
+  }
+  var expected = moduleDocs.renderModuleDocs(defs);
+  if (current !== expected) {
+    fail("docs/settings.md 的模块与设置表与 defineModule 不一致，请运行 npm run docs:gen 后提交");
+  }
+}
+
 // 构建全部目标
 var headers = [];
 var outputs = [];
+var allDefs = null;
 TARGETS.forEach(function (target) {
   var bundle = assemble(target);
   var headerText = bundle.texts[0];
@@ -460,9 +484,11 @@ TARGETS.forEach(function (target) {
   checkStyleIds(target, bundle.code);
   var defs = checkModuleSpecs(target, bundle.code);
   checkHarnessDefaults(target, defs);
+  if (target.id === "all") allDefs = defs;
   outputs.push({ target: target, code: bundle.code });
 });
 checkUniqueNames(headers);
+checkModuleDocs(allDefs);
 var version = checkVersionConsistency(headers);
 
 outputs.forEach(function (item) {

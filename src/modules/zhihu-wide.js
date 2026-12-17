@@ -432,6 +432,12 @@
     // hideSideNav：左侧导航常显（false）；默认 true = 永久隐藏（创作按钮移到右下角）
     // cardStyle：卡片式分隔，默认 true 开启
     defaults: { contentWidth: 900, hideSideNav: true, cardStyle: true },
+    // 旧版默认宽度 800 一次性迁移到新默认 900（升级后再手动设 800 保持不变）
+    migrate: function (m, ctx) {
+      var w = (typeof m.contentWidth === "number") ? m.contentWidth : parseFloat(m.contentWidth);
+      if (ctx.upgrading && w === 800) m.contentWidth = 900;
+      return m;
+    },
     settings: [
       { key: "contentWidth", label: "中间内容宽度 (px，0=自适应铺满)：", min: 0, max: 2000, step: 10 },
       { key: "hideSideNav", label: "隐藏左侧导航（创作按钮移到右下角）", type: "boolean" },

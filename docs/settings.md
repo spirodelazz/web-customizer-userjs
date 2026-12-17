@@ -1,0 +1,85 @@
+# 设置与配置
+
+所有设置保存在当前脚本变体自己的 Tampermonkey 存储中，键名 `wb_web_customizer_config_v2`：
+
+```javascript
+{
+  schema: 2,             // 配置结构修订号（一次性迁移依据）
+  debug: false,          // 调试日志：true 时向 Console 输出关键事件
+  theme: "auto",         // 界面主题：auto（跟随页面 / 系统）/ light / dark
+  modules: {
+    backToTop:    { enabled: true, blacklist: [], showThreshold: 200, btnPos: null },
+    biliRandom:   { enabled: true },
+    xueqiuWide:   { enabled: true, middleWidth: 0, maxWidth: 1000,
+                    jumpGuard: true, minJump: 1200, quietMs: 800 },
+    xueqiuNav:    { enabled: true },
+    xSidebarHide: { enabled: true, mainWidth: 0 },
+    zhihuWide:    { enabled: true, contentWidth: 900, hideSideNav: true, cardStyle: true }
+  }
+}
+```
+
+各平台专版只保留本平台模块的命名空间，读写时只规范化已注册模块，其它字段自动忽略。
+
+## 模块与设置项
+
+以下两节由 `npm run docs:gen` 从 `defineModule` 的 `label` / `hosts` / `defaults` / `settings` / `actions` 自动生成，构建时会校验与代码一致（不要手改表格内容）。
+
+<!-- BEGIN:MODULE_DOCS -->
+### 模块总览
+
+| 模块 | ID | 作用域 | 动作按钮 |
+| --- | --- | --- | --- |
+| ⬆️ 回到顶部悬浮球 | `backToTop` | 全站 | 重置悬浮球位置 |
+| 🎲 B站合集 / 列表随机播放 | `biliRandom` | `www.bilibili.com`、`space.bilibili.com` | — |
+| 📈 雪球优化（隐藏右侧栏 / 防跳顶） | `xueqiuWide` | `xueqiu.com` | — |
+| 🧭 雪球精简左侧导航（隐藏行情 / 基金 / 私募 / 我的资产 / 创作者中心） | `xueqiuNav` | `xueqiu.com` | — |
+| 🐦 X（推特）隐藏右侧栏 | `xSidebarHide` | `x.com`、`twitter.com` | — |
+| 📘 知乎优化（隐藏左右侧栏 / 自定义内容宽度） | `zhihuWide` | `zhihu.com` | — |
+
+### 设置项与默认值
+
+| 模块 | 字段 / 设置 key | 面板标签 | 类型 | 默认值 | 约束 / 选项 |
+| --- | --- | --- | --- | --- | --- |
+| backToTop | `showThreshold` | —（无面板控件） | — | `200` | 内部字段（不在面板展示） |
+| backToTop | `btnPos` | —（无面板控件） | — | `null` | 内部字段（不在面板展示） |
+| xueqiuWide | `middleWidth` | 中间栏宽度 (px，0=拉满，≥300 生效)： | number | `0` | min 0 ~ max 1600，步进 10 |
+| xueqiuWide | `maxWidth` | 正文最大宽度 (px，0=不限，≥400 生效)： | number | `1000` | min 0 ~ max 2400，步进 50 |
+| xueqiuWide | `jumpGuard` | 防页面自动跳顶 | boolean | `true` | true / false |
+| xueqiuWide | `minJump` | 跳顶判定下坠阈值 (px)： | number | `1200` | min 400 ~ max 8000，步进 100 |
+| xueqiuWide | `quietMs` | 点击 / 按键后静默 (ms)： | number | `800` | min 0 ~ max 3000，步进 100 |
+| xSidebarHide | `mainWidth` | 主栏宽度 (px，0=X 默认)： | number | `0` | min 0 ~ max 1600，步进 10 |
+| zhihuWide | `contentWidth` | 中间内容宽度 (px，0=自适应铺满)： | number | `900` | min 0 ~ max 2000，步进 10 |
+| zhihuWide | `hideSideNav` | 隐藏左侧导航（创作按钮移到右下角） | boolean | `true` | true / false |
+| zhihuWide | `cardStyle` | 卡片式分隔回答 / 动态 | boolean | `true` | true / false |
+<!-- END:MODULE_DOCS -->
+
+## 生效判定与黑名单
+
+模块在当前页面生效需同时满足：
+
+```text
+模块开关开启 && 非本机 / 内网地址 && （未声明 hosts 或当前域名命中 hosts）&& 不在本模块黑名单
+```
+
+- **站点专属模块**（`hosts` 非空）：面板不显示模块黑名单，作用域由 `hosts` 限定（含子域名）。
+- **全站模块**（目前仅回到顶部 `backToTop`）：面板提供本模块黑名单，规则支持：
+  - `example.com`：匹配 `example.com` 及其子域名；
+  - `*.example.com`：匹配子域名；
+  - `*`：匹配所有站点。
+- **本机地址**：`localhost`、`127.0.0.1`、`::1`、内网 IP（`10.x` / `172.16-31.x` / `192.168.x` / `169.254.x` / `0.x`）、`*.local` / `*.lan` / `*.home` / `*.arpa` 与 `file:` 页面上所有功能自动禁用（设置面板仍可打开）。
+
+设置面板中每个模块区块带启用开关、专属设置与当前网站状态标签；回到顶部区块另有「加入 / 移出黑名单」快捷按钮。修改后点「保存」写入配置，非法输入或越界数值按设置声明的范围修正并提示修正项数；关闭开关、拉黑或作用域不命中时，对应模块的定时器、DOM 观察器、事件监听与页面样式会真正撤销。
+
+## 旧版配置兼容
+
+读取到旧版本存储时自动归一为当前结构并写回 `wb_web_customizer_config_v2`（旧键保留）：
+
+- **v1 扁平配置**：`wb_web_customizer_config_v1` / `wb_backtop_config_v1` 的 `features` 开关、`showThreshold`、`btnPos`、`blacklist`、`theme`、`debug` 迁移为模块化配置；两个旧键并存时合并（主配置覆盖较早的独立键，独立键独有的字段保留）。
+- **旧字段回收**：旧全局黑名单并入全站模块黑名单；与站点专属模块作用域有交集的旧模块 / 全局黑名单条目转为关闭该模块（无按子域名单独禁用的表达位）；已移除模块（如独立 `scrollGuard`）的命名空间在写回时清理。
+- **模块专属迁移**：由各模块的 `migrate(m, ctx)` 钩子负责，例如旧独立 `scrollGuard` 的开关 / 阈值并入 `xueqiuWide` 防跳顶设置（已有新键优先）；无 `schema` 的旧配置中 `zhihuWide.contentWidth === 800` 一次性升级为 `900`（升级后再手动设 800 保持不变）。
+- **宽松解析**：模块开关与布尔设置兼容 `0 / 1` 与 `"true" / "false"`；字符串数字按数字解析；配置整体是 JSON 字符串时先解析；`btnPos` 非数字或残缺时回退默认位置。
+
+## 备份与恢复
+
+每个脚本变体在 Tampermonkey 中拥有独立存储空间（键名相同也不共享）；更换电脑或迁移浏览器时，在 Tampermonkey「实用工具」中导出 / 导入脚本数据，或使用「备份 / 恢复」功能。

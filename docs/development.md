@@ -1,0 +1,178 @@
+# 开发指南
+
+## 环境与命令
+
+环境要求 **Node.js 22**（与 CI 一致）与 npm；拉取后先安装开发依赖：
+
+```bash
+npm ci
+node build.js && node --check web-customizer.user.js
+npm run lint && npm run format:check && npm test
+npm run test:browser   # 浏览器冒烟回归，见下文
+```
+
+| 命令 | 作用 |
+| --- | --- |
+| `node build.js` / `npm run build` | 按 `TARGETS` 拼接 `src/`，生成聚合版与四个平台专版并执行全部构建断言 |
+| `npm test` | `node --test` 运行 `test/**/*.test.js` 单元测试（纯函数、迁移矩阵、产物声明、版本一致性、调度器） |
+| `npm run test:browser` | 运行 `diagnostic/smoke/` 下 5 个本地夹具浏览器冒烟脚本（详见 [diagnostic/README.md](../diagnostic/README.md)） |
+| `npm run lint` | ESLint（源码分片按 ES5、Node 文件按 ES2022 约束） |
+| `npm run format` / `format:check` | Prettier 格式化 / 校验（只覆盖 `build.js`、`scripts/`、`test/`、`diagnostic/run-browser-test.js`、`package.json`） |
+| `npm run version:set -- X.Y.Z` | 同步 `package.json`、`package-lock.json` 与 README 徽章（先校验 CHANGELOG 已有条目） |
+| `npm run docs:gen` / `docs:check` | 重新生成 / 校验 `docs/settings.md` 的模块与设置表 |
+
+CI 会重新构建并校验产物与仓库中的一致（`git diff --exit-code`），随后执行 lint、格式检查、文档模块表检查、单测，以及 Ubuntu + Playwright Chromium 下的浏览器冒烟回归。
+
+## 源码约定
+
+- **单 IIFE 共享作用域**：`build.js` 按分片顺序把 `src/` 文件拼接进同一个 IIFE（无模块系统、无运行时依赖、无编译步骤）。源码分片按 **ES5** 编写，顶层 `function` / `var` 统一两空格缩进且不得重名；构建会对重名、样式表 id、hosts 形态、模块声明、产物语法与文档模块表做断言。
+- **跨模块共享**：需要被多个模块复用的常量放在独立分片（如雪球模块共用的 `src/modules/xueqiu-common.js`）并加入对应构建目标的 `parts` 清单，不要依赖模块文件之间的拼接顺序。
+- **样式隔离**：界面样式在 Shadow DOM 内、页面级样式使用独立 `<style>`；样式表 id 不得重复，且模块停用 / 关闭时必须移除（配合清理函数还原标记与属性）。
+- **作者署名**：代码若携带 `@author` 等字段，统一为 `spirodelazz`。
+- **文档规范**：文档只描述当前最终状态，不写「原先 / 改为 / 新增了」之类的变更过程；历史变更只记录在 [CHANGELOG.md](../CHANGELOG.md)。
+- **行尾**：仓库用 `.gitattributes` 固定 LF（`* text=auto eol=lf`），`build.js` 拼接时也会逐文件把 CRLF 归一为 LF；产物只取决于内容，Windows 与 CI 构建出的字节完全相同。
+
+## 扩展新模块
+
+调用一次 `defineModule` 即可，面板区块、配置存储与文档表格自动生成：
+
+```javascript
+defineModule({
+  id: "yourFeature",             // 模块唯一 ID（配置命名空间）
+  label: "功能名称",
+  icon: "🔧",
+  hosts: ["example.com"],        // 可选：作用域名白名单（含子域名），声明后无模块黑名单
+  defaults: { yourSetting: 1 },  // 模块专属默认配置
+  migrate: function (m, ctx) {   // 可选：模块专属旧配置迁移，在默认值归一前调用
+    // ctx: { schema, upgrading, legacy, legacyModules, legacyGlobalBlacklist, hostsHit(patterns) }
+    if (ctx.upgrading && m.yourSetting === 0) m.yourSetting = 1;
+    return m;
+  },
+  mount: function (shadowRoot) { /* 只构建模块 UI，不启后台任务 */ },
+  activate: function () {        // 模块在站点生效时调用：启动任务/监听并应用状态
+    var offTask = everyTask(function () { /* 周期任务 */ }, 2000);
+    var offMutation = onBodyMutation(function () { /* DOM 变化 */ }, function (records) {
+      return mutationRelevant(records, {            // 过滤与模块无关的 DOM 变更
+        ignoreTargetSel: ".noise-area",             // 变更发生在其内部时忽略
+        ignoreNodeSel: "script,style,.card"         // 增删这些节点时忽略
+      });
+    });
+    return function () { offTask(); offMutation(); /* 撤销样式 / 标记 */ }; // 停用清理
+  },
+  deactivate: function () {},    // 可选：清理函数执行后的额外收尾
+  refresh: function () { /* 配置变化后刷新已激活模块 */ },
+  onScroll: function () {},      // 可选：仅激活时派发
+  onResize: function () {},      // 可选：仅激活时派发
+  settings: [                    // 可选：设置项（数字 / 布尔 / 下拉），面板自动渲染 + 校验
+    { key: "yourSetting", label: "数值项：", min: 0, max: 100, step: 1 },
+    { key: "yourFlag", label: "开关项", type: "boolean" },
+    { key: "yourMode", label: "下拉项：", type: "select",
+      options: [{ value: "a", label: "选项 A" }, { value: "b", label: "选项 B" }] }
+  ],
+  actions: [                     // 可选：面板底部按钮，执行模块自己的逻辑
+    { id: "reset", label: "重置位置", run: function () {} }
+  ],
+  renderSettings: function (box) { /* 面板里的自定义控件 */ }
+});
+```
+
+- 模块内用 `isModuleEnabledHere("yourFeature")` 判定是否生效；黑名单、本机地址与作用域管控对新模块自动生效，激活 / 停用由框架按该判定自动对齐，模块无需在定时回调里反复自查开关。
+- `everyTask` / `onBodyMutation` 返回注销函数；无任务 / 无订阅时共享定时器与观察器自动停止。`mutationRelevant(records, opts)` 支持 `ignoreTargetSel`、`ignoreNodeSel`、`onlyInside`（只看某元素内部）与 `force`（优先强制判定相关）。
+- `defaults` 的每个设置项如需在面板展示，必须在 `settings` 中声明（`number` 需 `min / max / step`，`boolean` 存 `true / false`，`select` 需 `options`）；`src/core/util.js` 的 `validateModuleSpecs` 会在构建与单测中校验声明自洽。
+- 新增模块后：在 `build.js` 的对应 `TARGETS.parts` 加入分片、更新 `modules` 清单；在 `diagnostic/_harness.py` 的 `DEFAULT_CONFIG` 同步默认值（构建断言校验一致）；更新 `docs/usage.md` 功能表并运行 `npm run docs:gen` 生成设置表。
+
+## 新增平台专版
+
+1. 在 `src/` 新增头部 `header-<平台>.user.js`：`@name`（网页定制助手 · 平台）、带平台后缀的 `@namespace`、限定平台的 `@match`，以及指向自身产物文件的 `@downloadURL` / `@updateURL`；**不要手写 `@version`**（由构建注入）。需要 `unsafeWindow` 时显式声明 `@grant`。
+2. 在 `build.js` 的 `TARGETS` 追加目标：`out`、`header`、`parts`（模块分片按依赖顺序）与 `modules`（应注册的模块 id 清单）。
+3. 在 `test/modules.test.js` 的 `PLATFORMS` 登记产物名、模块清单与 `@match`。
+4. 更新 README 平台专版表与 `docs/settings.md`（运行 `npm run docs:gen`），按需在 `diagnostic/smoke/test-platform-scripts.py` 增加该专版的初始化 / 互斥断言。
+
+## 测试体系
+
+- **单元测试**（`test/`）：
+  - `util.test.js`：纯函数（域名匹配、本机判定、列表归一、设置校验、雪球导航文本匹配等）；
+  - `modules.test.js`：构建产物中的模块声明、配置迁移矩阵（v1 扁平 / v2 无 schema / 当前 schema / 幂等）、迁移钩子归属、旧字段回收、平台专版清单与独立配置读写；
+  - `scheduler.test.js`：`everyTask` 去重与停表、`onBodyMutation` 单观察器 / 过滤 / 异常兜底 / 注销断开；
+  - `version.test.js`：`set-version.js` 纯函数与版本单一来源一致性。
+- **浏览器冒烟**（`diagnostic/smoke/`）：共享几何识别（含新版知乎问题页回答区）、模块生命周期、DOM 变更过滤、界面偏好（主题 / 焦点 / 调试 / 面板保存越界修正）、平台专版与同页互斥；需要 Python 3 + `pip install playwright`，本地有 Chrome / Edge 时复用，否则回退 Playwright 自带 Chromium。脚本清单与说明见 [diagnostic/README.md](../diagnostic/README.md)。
+- 修改页面选择器或模块行为时，优先在对应冒烟脚本补一条本地夹具断言，避免依赖线上页面（真实站点脚本放在 `diagnostic/live/`，一次性排查脚本放在 `diagnostic/archive/`）。
+
+## 项目结构
+
+```
+web-customizer-userjs/
+├── src/
+│   ├── header.user.js               聚合版 UserScript 元数据 + IIFE 开头
+│   ├── header-zhihu.user.js         知乎专版头部元数据（@name / @namespace / @match / 更新地址）
+│   ├── header-xueqiu.user.js        雪球专版头部
+│   ├── header-bilibili.user.js      B站专版头部
+│   ├── header-x.user.js             X 专版头部
+│   ├── footer.user.js               扩展点说明 + IIFE 结尾
+│   ├── core/
+│   │   ├── util.js                  纯函数工具（域名匹配 / 设置校验 / 模块声明检查 / 集数标识等，可被单测直接 require）
+│   │   ├── registry.js              模块注册表、配置存储与迁移、黑名单与站点判定、生命周期调度
+│   │   ├── scheduler.js             统一调度：单定时器 + 单 body 观察器 + 可见性暂停 + 变更相关性过滤
+│   │   ├── layout-geometry.js       共享几何识别：主栏 + 侧栏扫描 / 配对 / 复检 / 清理
+│   │   ├── styles.js                Shadow DOM 全部样式、CSS 变量主题与焦点样式
+│   │   ├── ui.js                    Shadow DOM 宿主、通用拖拽、Toast
+│   │   ├── panel.js                 设置面板（首次打开时懒构建）
+│   │   └── init.js                  初始化与油猴菜单
+│   └── modules/
+│       ├── back-to-top.js           回到顶部悬浮球（含 migrate 钩子校验 btnPos）
+│       ├── bili-core.js             B站随机播放共享底座：按钮 / 播放器接管 / 页面注册
+│       ├── bili-pod.js              合集 / 分P 随机播放（/video/ 页）
+│       ├── bili-list.js             视频列表页随机播放（/list/<mid>）
+│       ├── bili-space.js            投稿页随机入口（space.bilibili.com）
+│       ├── xueqiu-common.js         雪球模块共享选择器（忽略区域 / 变更过滤）
+│       ├── xueqiu-wide.js           雪球优化：隐藏右侧栏并拉宽正文 + 防页面自动跳顶（含 scrollGuard 并入钩子）
+│       ├── xueqiu-nav.js            雪球精简左侧导航
+│       ├── x-sidebar.js             X（推特）隐藏右侧栏
+│       └── zhihu-wide.js            知乎隐藏左右侧栏 + 卡片式排版 + 自定义内容宽度（含旧宽度迁移钩子）
+├── test/                            纯函数、配置迁移矩阵、调度器、产物声明与版本一致性单元测试（node --test）
+├── build.js                         构建脚本：按目标清单拼接 src/ → 聚合版 + 四个平台专版（含断言）
+├── scripts/
+│   ├── release-notes.js             从 CHANGELOG 抽取当前版本说明（Release workflow 用）
+│   ├── set-version.js               版本号唯一来源入口：同步 package.json / lock / README 徽章并校验 CHANGELOG
+│   ├── module-docs.js               模块总览 / 设置表生成逻辑（build.js 与 docs:gen 共用）
+│   └── gen-module-docs.js           写入或校验 docs/settings.md 的模块与设置表
+├── docs/
+│   ├── usage.md                     模块功能说明、常用操作、设置面板
+│   ├── settings.md                  配置结构、自动生成模块 / 设置表、黑名单与旧版迁移
+│   ├── architecture.md              构建管线、模块生命周期、调度、几何识别、样式隔离（含 mermaid 图）
+│   ├── development.md               本文件
+│   └── faq.md                       兼容性、已知限制、排查与调试日志、常见问题
+├── diagnostic/
+│   ├── README.md                    诊断脚本目录索引与运行前提
+│   ├── _harness.py                  诊断公共底座（GM 打桩 / 浏览器启动 / 产物注入 / DEFAULT_CONFIG）
+│   ├── run-browser-test.js          挑选装有 playwright 的 Python 并依次运行 smoke/ 回归
+│   ├── smoke/                       5 个本地夹具浏览器冒烟脚本（npm run test:browser / CI）
+│   ├── live/                        真实站点 / 登录态 / webpool / 人工操作的手动诊断脚本
+│   └── archive/                     历史一次性排查脚本留档
+├── eslint.config.js                 ESLint 扁平配置（源码分片 ES5、构建 / 脚本 / 测试 ES2022）
+├── .prettierrc.json / .prettierignore Prettier 配置（格式化 build.js / scripts / test 等独立文件）
+├── .editorconfig                    编辑器基础格式约定（UTF-8 / LF / 2 空格缩进）
+├── .gitattributes                   行尾统一为 LF（产物由源文件逐字拼接，行尾必须一致）
+├── web-customizer.user.js           聚合版产物（安装与分发用）
+├── web-customizer-zhihu.user.js     知乎专版产物
+├── web-customizer-xueqiu.user.js    雪球专版产物
+├── web-customizer-bilibili.user.js  B站专版产物
+├── web-customizer-x.user.js         X 专版产物
+├── package.json                     脚本入口、devDependencies 与唯一手写版本号 version
+├── package-lock.json                开发依赖锁定（npm ci）
+├── README.md / CONTRIBUTING.md / SECURITY.md / CODE_OF_CONDUCT.md / CHANGELOG.md / LICENSE
+└── .github/
+    ├── workflows/ci.yml             CI：构建一致性 + lint / 格式 / 文档表检查 + 单测 + 浏览器冒烟
+    ├── workflows/release.yml        标签发布：校验 → 提取 CHANGELOG → GitHub Release
+    ├── dependabot.yml               npm 与 GitHub Actions 依赖周更
+    ├── ISSUE_TEMPLATE/              问题反馈 / 功能建议表单
+    └── PULL_REQUEST_TEMPLATE.md
+```
+
+## 版本与发布
+
+1. 在 `CHANGELOG.md` 顶部新增 `## [X.Y.Z] - YYYY-MM-DD` 条目（`set-version.js` 的前置校验）。
+2. 若模块 / 设置项有变化，运行 `npm run docs:gen` 更新 `docs/settings.md`；若调整 `src/` 分片或平台目标，同步更新 `build.js`、`test/modules.test.js` 与文档。
+3. 运行 `npm run version:set -- X.Y.Z`：同步 `package.json`、`package-lock.json` 与 `README.md` 版本徽章；`src/header*.user.js` 不写 `@version`，由构建注入。
+4. 运行 `node build.js`、`npm run lint`、`npm run format:check`、`npm test` 与 `npm run test:browser`，提交全部产物。
+5. 打标签并推送：`git tag vX.Y.Z && git push origin main --tags`。`release.yml` 会重新校验构建 / lint / 格式 / 单测，从 `CHANGELOG.md` 抽取当前版本说明并创建附带全部 `.user.js` 产物的 GitHub Release。

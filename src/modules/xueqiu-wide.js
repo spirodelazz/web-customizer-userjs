@@ -29,26 +29,7 @@
   // 类名规则瞬间失效（右栏闪一下）。用 isConnected 是 O(1) 判断，比重新查询便宜
   var xqScopeEl = null;
 
-  // 这些容器内部一律不改写：弹窗、抽屉、浮层里也可能出现「左文右图」两列，
-  // 按几何特征会被误判成主栏 + 侧栏，隐藏掉的其实是真实内容。
-  // 注意不能按 class 含 "article" 来拦——雪球帖子详情页的页面级布局容器
-  // 本身就叫 article_out_container（article__page > article_out_container >
-  // 主内容列 + home__col--rt），按类名拦会把整个详情页的规则一起废掉。
-  // 正文内部的卡片靠另外两道闸挡住：容器宽度必须 ≥900px，且只扫 body 往下 5 层。
-  var XQ_DENY_SEL = 'article,[role="dialog"],[aria-modal="true"],' +
-    '[class*="modal"],[class*="Modal"],[class*="drawer"],[class*="Drawer"],' +
-    '[class*="popup"],[class*="Popup"]';
-
-  // DOM 变更过滤：这些区域里的 childList 变化只是内容刷新（信息流卡片、
-  // 正文、弹窗等），不会改变「主栏 + 侧栏」布局结构，也不是左侧导航入口；
-  // 雪球优化与雪球精简导航共用（两个模块在同一个 IIFE 作用域内）。
-  var XQ_MUTATION_IGNORE_SEL = XQ_DENY_SEL + ',' +
-    '[data-wb-xq-side],[data-wb-xq-main],[class*="home__col--lf"],' +
-    '[class*="home__col--rt"],[class*="stock__main"],[class*="stock__side"],' +
-    '[class*="user__col--middle"],[class*="user__col--right"],' +
-    '[class*="user__col--rt"],[class*="profiles__side"],' +
-    '[class*="profiles__main__container"] > div:not([class*="profiles__side"])';
-  var XQ_MUTATION_IGNORE_NODE_SEL = "script,style,link,template";
+  // 雪球优化与雪球精简导航共用的忽略区域 / 变更过滤选择器在 xueqiu-common.js。
 
   // 几何兜底：布局层扫描 / 配对 / 标记复检 / 清理统一交给共享模块。
   // 雪球精确类名页（home__col-- / stock__）布局容器命中精确规则，不再做配对扫描
@@ -406,6 +387,18 @@
     // maxWidth：拉宽后正文的版心宽度，0 = 不限制（拉满容器）
     // jumpGuard / minJump / quietMs：防页面自动跳顶开关与判定阈值（默认 1200px / 800ms）
     defaults: { middleWidth: 0, maxWidth: 1000, jumpGuard: true, minJump: 1200, quietMs: 800 },
+    // 旧版独立 scrollGuard 模块（2.7 前）的开关 / 阈值并入新设置，已有新键优先
+    migrate: function (m, ctx) {
+      var guard = ctx.legacyModules && ctx.legacyModules.scrollGuard;
+      if (!guard || typeof guard !== "object") return m;
+      if (m.jumpGuard === undefined) {
+        var sgOn = parseBoolCompat(guard.enabled);
+        if (sgOn === false || ctx.hostsHit(guard.blacklist)) m.jumpGuard = false;
+      }
+      if (m.minJump === undefined && guard.minJump !== undefined) m.minJump = guard.minJump;
+      if (m.quietMs === undefined && guard.quietMs !== undefined) m.quietMs = guard.quietMs;
+      return m;
+    },
     activate: activateXqWide,
     refresh: function () {
       xqDisplayDirty = true;

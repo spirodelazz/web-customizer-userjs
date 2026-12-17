@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 为浏览器冒烟脚本挑选装有 playwright 的 Python 解释器，依次运行 diagnostic/test-*.py。
+// 为浏览器冒烟脚本挑选装有 playwright 的 Python 解释器，依次运行 diagnostic/smoke/test-*.py。
 // Windows 上常同时装有多个 Python（py / python 指向不同版本），直接写死某个命令容易跑到没装依赖的那个。
 "use strict";
 
@@ -7,14 +7,14 @@ var cp = require("child_process");
 var fs = require("fs");
 var path = require("path");
 
-// 只跑基于本地夹具的冒烟回归；diagnostic/ 下其它脚本（线上巡检 / 手动诊断 / 多依赖）
-// 不自动运行。新增冒烟脚本时加入本列表。
+// 只跑基于本地夹具的冒烟回归（diagnostic/smoke/）；diagnostic/live/ 的线上巡检与
+// diagnostic/archive/ 的历史排查脚本不自动运行。新增冒烟脚本时加入本列表。
 var tests = [
-  "test-layout-geometry.py",
-  "test-module-lifecycle.py",
-  "test-mutation-filter.py",
-  "test-ui-preferences.py",
-  "test-platform-scripts.py"
+  "smoke/test-layout-geometry.py",
+  "smoke/test-module-lifecycle.py",
+  "smoke/test-mutation-filter.py",
+  "smoke/test-ui-preferences.py",
+  "smoke/test-platform-scripts.py"
 ];
 tests.forEach(function (f) {
   if (!fs.existsSync(path.join(__dirname, f))) {

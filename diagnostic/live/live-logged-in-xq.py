@@ -13,7 +13,7 @@ import json
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / ".." / ".." / "Agent-Tools" / "webpool"))
 
 from playwright.sync_api import sync_playwright  # noqa: E402
@@ -21,6 +21,8 @@ from playwright.sync_api import sync_playwright  # noqa: E402
 US_PATH = ROOT / "web-customizer.user.js"
 PROFILE = Path("E:/00-PersonalSpace/Agent-Tools/webpool/.data/profiles/xueqiu")
 
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from _harness import GM_STUBS as STUB
 
 PROBE = """() => {

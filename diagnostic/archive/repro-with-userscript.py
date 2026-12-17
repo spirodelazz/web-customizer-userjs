@@ -2,7 +2,7 @@
 
 用法：
     docker cp web-customizer.user.js webpool:/tmp/wb.user.js
-    docker cp diagnostic/repro-with-userscript.py webpool:/tmp/repro_real.py
+    docker cp diagnostic/archive/repro-with-userscript.py webpool:/tmp/repro_real.py
     docker exec webpool python /tmp/repro_real.py [URL] [--no-userscript]
 
 对比两种跑法（同一页面、同一滚动节奏）：
@@ -19,6 +19,8 @@ args_argv = [a for a in sys.argv[1:] if not a.startswith("--")]
 URL = args_argv[0] if args_argv else "https://www.xueqiu.com/u/9089343523"
 WITH_SCRIPT = "--no-userscript" not in sys.argv
 
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from _harness import GM_STUBS as US_STUBS
 
 INSTRUMENT = """

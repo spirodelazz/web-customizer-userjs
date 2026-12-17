@@ -1,8 +1,8 @@
 """线上真实页面巡检：把构建产物注入雪球页面，检查右栏是否隐藏、有没有误标记。
 
 用法（需要 playwright）：
-    python diagnostic/live-check-xq.py                       # 默认几个公开页面
-    python diagnostic/live-check-xq.py https://xueqiu.com/…  # 指定页面
+    python diagnostic/live/live-check-xq.py                       # 默认几个公开页面
+    python diagnostic/live/live-check-xq.py https://xueqiu.com/…  # 指定页面
 
 注意：个股页 / 用户页在无登录态的无头浏览器里可能落到「滑动验证」页，
 这种情况脚本不做任何动作是正确行为（输出里 rt=None、marks=[]）。
@@ -11,9 +11,11 @@ import sys
 import pathlib
 from playwright.sync_api import sync_playwright
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 US = (ROOT / "web-customizer.user.js").read_text(encoding="utf-8")
 
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from _harness import GM_STUBS as STUB, launch  # noqa: E402  （统一打桩）
 
 DEFAULT_URLS = [

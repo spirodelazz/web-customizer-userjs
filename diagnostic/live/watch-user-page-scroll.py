@@ -4,7 +4,7 @@
 让人把滑块拖过去（验证 cookie 会留在 profile 里），通过后自动重载页面、
 注入构建产物、边滚边采样，输出右栏 display 的时间线。
 
-用法：python diagnostic/watch-user-page-scroll.py [URL] [profile名]
+用法：python diagnostic/live/watch-user-page-scroll.py [URL] [profile名]
 """
 
 from __future__ import annotations
@@ -15,11 +15,13 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 US = (ROOT / "web-customizer.user.js").read_text(encoding="utf-8")
 PROFILE = Path("E:/00-PersonalSpace/Agent-Tools/webpool/.data/profiles") / (sys.argv[2] if len(sys.argv) > 2 else "xueqiu")
 URL = sys.argv[1] if len(sys.argv) > 1 else "https://xueqiu.com/u/5742069252"
 
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from _harness import GM_STUBS as STUB
 
 PROBE = """() => {

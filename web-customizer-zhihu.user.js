@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页定制助手 · 知乎
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs#zhihu
-// @version      2.25.0
+// @version      2.26.0
 // @description  网页定制助手知乎专版：隐藏左右侧栏、自定义中间内容宽度（默认 900px 居中）、左侧导航永久隐藏并保留右下角创作按钮、简约卡片式分隔回答。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
@@ -231,6 +231,9 @@
       }
       if (seenIds[id]) errs.push("模块 id 重复：" + id);
       seenIds[id] = true;
+      if (def.migrate !== undefined && typeof def.migrate !== "function") {
+        errs.push(id + ".migrate 必须是函数");
+      }
       var defaults = (def.defaults && typeof def.defaults === "object") ? def.defaults : {};
       var settings = def.settings === undefined ? [] : def.settings;
       if (!Array.isArray(settings)) { errs.push(id + ".settings 必须是数组"); return; }
@@ -365,12 +368,12 @@
   }
 
   // 归一化：确保每个已注册模块的命名空间存在且字段齐全，未知名单一律丢弃。
-  // 同时回收早期版本的遗留字段：全局黑名单、站点专属模块的旧黑名单、独立 scrollGuard 模块。
+  // 同时回收早期版本的遗留字段：全局黑名单、站点专属模块的旧黑名单；
+  // 模块专属的旧配置迁移由 defineModule({ migrate(m, ctx) }) 钩子自行处理，
+  // 框架只负责调用钩子与通用的默认值 / 开关 / 黑名单归一。
   function normalizeConfig(saved) {
     saved = saved && typeof saved === "object" ? saved : {};
     var legacyGlobal = sanitizeList(saved.globalBlacklist);
-    var legacyGuard = (saved.modules && saved.modules.scrollGuard &&
-      typeof saved.modules.scrollGuard === "object") ? saved.modules.scrollGuard : null;
     var upgrading = saved.schema !== CONFIG_SCHEMA;
     var out = {
       schema: CONFIG_SCHEMA,
@@ -382,18 +385,26 @@
     MODULE_DEFS.forEach(function (def) {
       var s = (saved.modules && saved.modules[def.id] && typeof saved.modules[def.id] === "object")
         ? saved.modules[def.id] : {};
-      // 2.7 起防跳顶内嵌进 xueqiuWide：旧 scrollGuard 开关 / 阈值并入，已有新键优先
-      if (def.id === "xueqiuWide" && legacyGuard) {
-        var copied = {};
-        for (var sk in s) if (Object.prototype.hasOwnProperty.call(s, sk)) copied[sk] = s[sk];
-        s = copied;
-        if (s.jumpGuard === undefined) {
-          var sgOn = parseBoolCompat(legacyGuard.enabled);
-          if (sgOn === false || legacyHostsDisabled(def, legacyGuard.blacklist)) s.jumpGuard = false;
-        }
-        if (s.minJump === undefined && legacyGuard.minJump !== undefined) s.minJump = legacyGuard.minJump;
-        if (s.quietMs === undefined && legacyGuard.quietMs !== undefined) s.quietMs = legacyGuard.quietMs;
+      // 浅拷贝一层：迁移钩子可安全改写 / 删除原始模块字段，不影响传入配置对象
+      var raw = {};
+      for (var rk in s) {
+        if (Object.prototype.hasOwnProperty.call(s, rk)) raw[rk] = s[rk];
       }
+      if (typeof def.migrate === "function") {
+        try {
+          var migrated = def.migrate(raw, {
+            schema: saved.schema,
+            upgrading: upgrading,
+            legacy: saved,
+            legacyModules: (saved.modules && typeof saved.modules === "object")
+              ? saved.modules : {},
+            legacyGlobalBlacklist: legacyGlobal,
+            hostsHit: function (patterns) { return legacyHostsDisabled(def, patterns); }
+          });
+          if (migrated && typeof migrated === "object") raw = migrated;
+        } catch (e) { /* 单个模块迁移异常不影响其它模块 */ }
+      }
+      s = raw;
       // 只保留模块声明过的设置键（历史遗留字段如 dicePos 迁移后自动丢弃）；
       // 开关兼容旧版 0/1 / 字符串布尔值，无法识别或缺失时默认启用
       var enabled = parseBoolCompat(s.enabled);
@@ -423,12 +434,6 @@
           m[mk] = (s[mk] !== undefined) ? s[mk] : d[mk];
         }
       }
-      // 悬浮球位置：只保留合法坐标，旧配置里的缺失 / 损坏值回退默认位置
-      if (def.id === "backToTop" && Object.prototype.hasOwnProperty.call(d, "btnPos")) {
-        m.btnPos = sanitizeBallPos(s.btnPos);
-      }
-      // 旧版默认 800 迁移到新默认 900（仅首次升级执行；升级后再设 800 不受影响）
-      if (upgrading && def.id === "zhihuWide" && m.contentWidth === 800) m.contentWidth = 900;
       out.modules[def.id] = m;
     });
     return out;
@@ -491,16 +496,17 @@
     return out;
   }
 
-  // 是否带有待回收的旧版字段（全局黑名单 / 旧模块黑名单 / 独立 scrollGuard）
+  // 是否带有待回收的旧版字段（全局黑名单 / 旧模块黑名单 / 已移除模块的命名空间）
   function hasLegacyConfigFields(o) {
     if (!o || typeof o !== "object") return false;
     if (sanitizeList(o.globalBlacklist).length) return true;
     var mods = (o.modules && typeof o.modules === "object") ? o.modules : {};
-    if (mods.scrollGuard && typeof mods.scrollGuard === "object") return true;
     for (var id in mods) {
       if (!Object.prototype.hasOwnProperty.call(mods, id)) continue;
       var def = moduleDef(id);
-      if (def && def.hosts && mods[id] && sanitizeList(mods[id].blacklist).length) return true;
+      // 已移除模块（如独立 scrollGuard）的命名空间在写回时清理
+      if (!def) return true;
+      if (def.hosts && mods[id] && sanitizeList(mods[id].blacklist).length) return true;
     }
     return false;
   }
@@ -1852,6 +1858,12 @@
     // hideSideNav：左侧导航常显（false）；默认 true = 永久隐藏（创作按钮移到右下角）
     // cardStyle：卡片式分隔，默认 true 开启
     defaults: { contentWidth: 900, hideSideNav: true, cardStyle: true },
+    // 旧版默认宽度 800 一次性迁移到新默认 900（升级后再手动设 800 保持不变）
+    migrate: function (m, ctx) {
+      var w = (typeof m.contentWidth === "number") ? m.contentWidth : parseFloat(m.contentWidth);
+      if (ctx.upgrading && w === 800) m.contentWidth = 900;
+      return m;
+    },
     settings: [
       { key: "contentWidth", label: "中间内容宽度 (px，0=自适应铺满)：", min: 0, max: 2000, step: 10 },
       { key: "hideSideNav", label: "隐藏左侧导航（创作按钮移到右下角）", type: "boolean" },
@@ -2348,6 +2360,10 @@
    *   defaults: { yourSetting: 1 },  // 模块专属默认配置（自动隔离存储与迁移）
    *   hosts: ["example.com"],        // 可选：作用域名白名单（含子域名）。声明后模块
    *                                  // 仅在命中域名的站点生效，面板不再生成模块黑名单
+   *   migrate: function (m, ctx) {   // 可选：模块专属旧配置迁移，在默认值归一前调用；
+   *     if (ctx.upgrading && m.foo === 800) m.foo = 900; // 返回迁移后的模块配置即可。
+   *     return m;                    // ctx: { schema, upgrading, legacy, legacyModules,
+   *   },                             //        legacyGlobalBlacklist, hostsHit(patterns) }
    *   mount: function (shadowRoot) { /* 只构建模块 UI（不启后台任务） *\/ },
    *   activate: function () {        // 模块在当前站点生效时调用：启动任务/监听并应用状态
    *     var offTask = everyTask(fn, 2000);

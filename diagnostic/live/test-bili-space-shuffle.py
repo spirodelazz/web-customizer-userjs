@@ -12,10 +12,12 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 US_PATH = ROOT / "web-customizer.user.js"
 SPACE = sys.argv[1] if len(sys.argv) > 1 else "https://space.bilibili.com/3493093607213343/upload/video"
 
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from _harness import GM_STUBS as STUBS  # noqa: E402  （统一打桩，不再解析别的脚本的源码）
 
 

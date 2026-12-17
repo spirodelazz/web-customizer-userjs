@@ -10,11 +10,12 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
-US = open(
-    r"E:/00-PersonalSpace/Github-Repository/web-customizer-userjs/web-customizer.user.js",
-    encoding="utf-8",
-).read()
+from pathlib import Path
+ROOT = Path(__file__).resolve().parent.parent.parent
+US = (ROOT / "web-customizer.user.js").read_text(encoding="utf-8")
 
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from _harness import GM_STUBS as STUB, launch
 
 # 登录态个人页：左侧 180px 导航 + 右侧主内容列（主内容列顶部有与导航同名的「自选/基金/私募」标签）

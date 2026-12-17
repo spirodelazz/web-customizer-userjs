@@ -1,7 +1,7 @@
 """雪球用户主页「滑到底部自动跳回顶部」复现脚本（在 webpool 容器里跑）
 
 用法（Windows 宿主机）：
-    docker cp diagnostic/xq-bottom-scroll-repro.py webpool:/tmp/xq_repro.py
+    docker cp diagnostic/archive/xq-bottom-scroll-repro.py webpool:/tmp/xq_repro.py
     docker exec webpool python /tmp/xq_repro.py
 
 输出：每步滚动后的 y / scrollHeight，出现跳顶时打印当时的大批量 DOM 移除事件。

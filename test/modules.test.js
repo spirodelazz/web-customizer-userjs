@@ -397,3 +397,107 @@ test("平台专版配置：独立存储只读写本平台模块并应用默认�
   assert.equal(xq.modules.xueqiuWide.jumpGuard, false);
   assert.equal(xq.modules.xueqiuWide.quietMs, 1500);
 });
+
+test("配置迁移矩阵：v1 扁平 / v2 无 schema / 当前 schema 快照归一稳定", () => {
+  const sb = loadSandbox();
+  const norm = sb.__wbNormalizeConfig;
+  const migrate = sb.__wbMigrateLegacy;
+
+  // 1) v1 扁平结构：features 布尔兼容 + 阈值 0 + 悬浮球坐标 + 全局黑名单 + 主题调试
+  const v1 = migrate({
+    features: { backToTop: 0, biliRandom: 1 },
+    showThreshold: "0",
+    btnPos: { left: "12", top: 30 },
+    blacklist: ["evil.com"],
+    theme: "dark",
+    debug: true
+  });
+  assert.equal(v1.schema, 2);
+  assert.equal(v1.theme, "dark");
+  assert.equal(v1.debug, true);
+  assert.deepEqual(v1.modules.backToTop, {
+    enabled: false,
+    blacklist: ["evil.com"],
+    showThreshold: 0,
+    btnPos: { left: 12, top: 30 }
+  });
+  assert.equal(v1.modules.biliRandom.enabled, true);
+
+  // 2) v2 无 schema：旧字段回收 + 模块迁移钩子 + 0/1 布尔 + 字符串数字
+  const v2old = norm({
+    theme: "dark",
+    globalBlacklist: ["xueqiu.com", "ads.example"],
+    modules: {
+      backToTop: { enabled: 0, showThreshold: "0", btnPos: { left: "bad", top: 10 } },
+      biliRandom: { enabled: "1" },
+      xueqiuWide: {},
+      scrollGuard: { enabled: "0", minJump: "1500", quietMs: 600, blacklist: ["xueqiu.com"] },
+      zhihuWide: { contentWidth: "800", hideSideNav: 1, cardStyle: "0" },
+      removedModule: { foo: 1 }
+    }
+  });
+  assert.equal(v2old.schema, 2);
+  assert.deepEqual(Object.keys(v2old.modules).sort(), [
+    "backToTop",
+    "biliRandom",
+    "xSidebarHide",
+    "xueqiuNav",
+    "xueqiuWide",
+    "zhihuWide"
+  ]);
+  assert.deepEqual(v2old.modules.backToTop, {
+    enabled: false,
+    blacklist: ["xueqiu.com", "ads.example"],
+    showThreshold: 0,
+    btnPos: null
+  });
+  assert.equal(v2old.modules.biliRandom.enabled, true);
+  assert.equal(v2old.modules.xueqiuWide.enabled, false, "旧全局黑名单命中作用域站点关闭模块");
+  assert.equal(v2old.modules.xueqiuWide.jumpGuard, false, "旧 scrollGuard 关闭并入");
+  assert.equal(v2old.modules.xueqiuWide.minJump, 1500);
+  assert.equal(v2old.modules.xueqiuWide.quietMs, 600);
+  assert.equal(v2old.modules.zhihuWide.contentWidth, 900, "旧默认 800 升级 900");
+  assert.equal(v2old.modules.zhihuWide.hideSideNav, true);
+  assert.equal(v2old.modules.zhihuWide.cardStyle, false);
+
+  // 3) 当前 schema：800 是用户主动设置，保持不变；坐标字符串数字归一
+  const current = norm({
+    schema: 2,
+    modules: { zhihuWide: { contentWidth: 800 }, backToTop: { btnPos: { left: "10", top: 20 } } }
+  });
+  assert.equal(current.modules.zhihuWide.contentWidth, 800);
+  assert.deepEqual(current.modules.backToTop.btnPos, { left: 10, top: 20 });
+
+  // 4) 幂等：归一结果再次归一不变
+  assert.deepEqual(norm(v2old), v2old);
+  assert.deepEqual(norm(current), current);
+});
+
+test("模块迁移钩子：归属模块定义且只处理自己的字段", () => {
+  const defs = loadModuleDefs();
+  const byId = Object.fromEntries(defs.map((d) => [d.id, d]));
+  for (const id of ["backToTop", "xueqiuWide", "zhihuWide"]) {
+    assert.equal(typeof byId[id].migrate, "function", id + " 应有 migrate 钩子");
+  }
+  for (const id of ["biliRandom", "xueqiuNav", "xSidebarHide"]) {
+    assert.equal(byId[id].migrate, undefined, id + " 没有专属旧配置");
+  }
+  const xq = byId.xueqiuWide.migrate(
+    {},
+    {
+      legacyModules: { scrollGuard: { enabled: "0", blacklist: [], minJump: 1600 } },
+      hostsHit: () => false
+    }
+  );
+  assert.equal(xq.jumpGuard, false);
+  assert.equal(xq.minJump, 1600);
+  assert.equal(
+    byId.zhihuWide.migrate({ contentWidth: 800 }, { upgrading: true }).contentWidth,
+    900
+  );
+  assert.equal(
+    byId.zhihuWide.migrate({ contentWidth: 800 }, { upgrading: false }).contentWidth,
+    800
+  );
+  assert.equal(util.validateModuleSpecs([{ id: "x", defaults: {}, migrate: "bad" }]).length, 1);
+});
