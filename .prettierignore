@@ -1,0 +1,15 @@
+# 生成产物与 IIFE 首尾半截文件不参与格式化
+web-customizer*.user.js
+src/header*.user.js
+src/footer.user.js
+
+# src/core 与 src/modules 是同一个 IIFE 作用域内的代码分片，单独交给 Prettier
+# 会被当成顶层脚本重新缩进（破坏构建脚本的顶层声明缩进约定与代码归属），
+# 这些分片由 ESLint 约束语法与静态检查，格式沿用仓库现有风格。
+src/
+
+# 诊断目录中的 Python 脚本与历史手动排查脚本
+diagnostic/
+node_modules/
+package-lock.json
+CHANGELOG.md

@@ -30,34 +30,53 @@ test("hostMatchesPattern 中间通配与正则元字符转义", () => {
   const m = util.hostMatchesPattern;
   assert.equal(m("www.bilibili.com", "www.*.com"), true);
   assert.equal(m("space.bilibili.com", "www.*.com"), false);
-  assert.equal(m("a.b", "a.b"), true);            // 点必须按字面匹配
-  assert.equal(m("axb", "a.b"), false);           // 不能被当成正则通配
-  assert.equal(m("a+b.com", "a+b.com"), true);    // + 不能被当成量词
+  assert.equal(m("a.b", "a.b"), true); // 点必须按字面匹配
+  assert.equal(m("axb", "a.b"), false); // 不能被当成正则通配
+  assert.equal(m("a+b.com", "a+b.com"), true); // + 不能被当成量词
 });
 
 test("isLocalHostname 覆盖本机与内网段", () => {
   const f = util.isLocalHostname;
-  for (const h of ["localhost", "127.0.0.1", "::1", "[::1]", "10.1.2.3", "192.168.1.1",
-    "172.16.0.1", "172.31.255.255", "169.254.1.1", "0.0.0.0",
-    "mac.local", "nas.lan", "box.home", "1.2.3.4.arpa"]) {
+  for (const h of [
+    "localhost",
+    "127.0.0.1",
+    "::1",
+    "[::1]",
+    "10.1.2.3",
+    "192.168.1.1",
+    "172.16.0.1",
+    "172.31.255.255",
+    "169.254.1.1",
+    "0.0.0.0",
+    "mac.local",
+    "nas.lan",
+    "box.home",
+    "1.2.3.4.arpa"
+  ]) {
     assert.equal(f(h), true, h + " 应判为本机/内网");
   }
 });
 
 test("isLocalHostname 不误伤公网段", () => {
   const f = util.isLocalHostname;
-  for (const h of ["example.com", "172.32.0.1", "172.15.0.1", "193.168.1.1",
-    "192.169.1.1", "11.0.0.1", "8.8.8.8", ""]) {
+  for (const h of [
+    "example.com",
+    "172.32.0.1",
+    "172.15.0.1",
+    "193.168.1.1",
+    "192.169.1.1",
+    "11.0.0.1",
+    "8.8.8.8",
+    ""
+  ]) {
     assert.equal(f(h), false, h + " 不应判为本机");
   }
 });
 
 test("sanitizeList / parseLines 归一去重", () => {
-  assert.deepEqual(util.sanitizeList([" A.com", "a.com", "", null, "b.com "]),
-    ["a.com", "b.com"]);
+  assert.deepEqual(util.sanitizeList([" A.com", "a.com", "", null, "b.com "]), ["a.com", "b.com"]);
   assert.deepEqual(util.sanitizeList("not-an-array"), []);
-  assert.deepEqual(util.parseLines("A.com\n\na.com\n b.com\r\n"),
-    ["a.com", "b.com"]);
+  assert.deepEqual(util.parseLines("A.com\n\na.com\n b.com\r\n"), ["a.com", "b.com"]);
   assert.deepEqual(util.parseLines(""), []);
 });
 
@@ -136,7 +155,10 @@ test("shuffleOf：同元素集合、不改原数组", () => {
   const out = util.shuffleOf(src);
   assert.notEqual(out, src);
   assert.deepEqual(src, [1, 2, 3, 4, 5, 6, 7, 8]);
-  assert.deepEqual(out.slice().sort((a, b) => a - b), src);
+  assert.deepEqual(
+    out.slice().sort((a, b) => a - b),
+    src
+  );
 });
 
 test("xqnavText 洗掉图标字形与空白", () => {
@@ -149,9 +171,9 @@ test("xqnavMatches：前缀匹配 + 尾巴长度上限", () => {
   const m = (t, label, tail) => util.xqnavMatches({ textContent: t }, label, tail);
   assert.equal(m("行情", "行情", 12), true);
   assert.equal(m("行情3", "行情", 12), true);
-  assert.equal(m("行情123456789012", "行情", 12), true);   // 正好 12 字尾巴
+  assert.equal(m("行情123456789012", "行情", 12), true); // 正好 12 字尾巴
   assert.equal(m("行情1234567890123", "行情", 12), false); // 超长说明不是这个入口
-  assert.equal(m("自选行情", "行情", 12), false);          // 不是前缀
+  assert.equal(m("自选行情", "行情", 12), false); // 不是前缀
   assert.equal(m("我的消息", "我的资产", 12), false);
 });
 
@@ -196,7 +218,10 @@ test("normalizeSettingValue：按 min / max 夹取并标记 fixed", () => {
   assert.deepEqual(util.normalizeSettingValue(spec, "9999", 900), { value: 2000, fixed: true });
   assert.deepEqual(util.normalizeSettingValue(spec, 2001, 900), { value: 2000, fixed: true });
   assert.deepEqual(util.normalizeSettingValue(spec, -0.5, 900), { value: 0, fixed: true });
-  assert.deepEqual(util.normalizeSettingValue({ min: 0, max: 1 }, 1, 0), { value: 1, fixed: false });
+  assert.deepEqual(util.normalizeSettingValue({ min: 0, max: 1 }, 1, 0), {
+    value: 1,
+    fixed: false
+  });
   assert.deepEqual(util.normalizeSettingValue({ min: 0, max: 1 }, 2, 0), { value: 1, fixed: true });
 });
 
@@ -215,7 +240,10 @@ test("normalizeSettingValue：boolean 类型兼容旧版 0/1 与非法输入回�
   assert.deepEqual(util.normalizeSettingValue(spec, "1", false), { value: true, fixed: false });
   assert.deepEqual(util.normalizeSettingValue(spec, "0", true), { value: false, fixed: false });
   assert.deepEqual(util.normalizeSettingValue(spec, "true", false), { value: true, fixed: false });
-  assert.deepEqual(util.normalizeSettingValue(spec, undefined, true), { value: true, fixed: false });
+  assert.deepEqual(util.normalizeSettingValue(spec, undefined, true), {
+    value: true,
+    fixed: false
+  });
   assert.deepEqual(util.normalizeSettingValue(spec, null, true), { value: true, fixed: false });
   assert.deepEqual(util.normalizeSettingValue(spec, "", true), { value: true, fixed: true });
   assert.deepEqual(util.normalizeSettingValue(spec, 2, true), { value: true, fixed: true });
@@ -224,8 +252,13 @@ test("normalizeSettingValue：boolean 类型兼容旧版 0/1 与非法输入回�
 
 test("normalizeSettingValue：select 类型按 options 校验", () => {
   const spec = {
-    key: "mode", type: "select",
-    options: [{ value: 0, label: "关" }, { value: 1, label: "开" }, { value: "auto", label: "自动" }]
+    key: "mode",
+    type: "select",
+    options: [
+      { value: 0, label: "关" },
+      { value: 1, label: "开" },
+      { value: "auto", label: "自动" }
+    ]
   };
   assert.deepEqual(util.normalizeSettingValue(spec, 1, 0), { value: 1, fixed: false });
   assert.deepEqual(util.normalizeSettingValue(spec, "auto", 0), { value: "auto", fixed: false });
@@ -243,8 +276,13 @@ test("validateModuleSpecs：合法模块声明返回空数组", () => {
         { key: "width", label: "宽度：", min: 0, max: 500, step: 10 },
         { key: "hide", label: "隐藏", type: "boolean" },
         {
-          key: "mode", label: "模式：", type: "select",
-          options: [{ value: "a", label: "A" }, { value: "b", label: "B" }]
+          key: "mode",
+          label: "模式：",
+          type: "select",
+          options: [
+            { value: "a", label: "A" },
+            { value: "b", label: "B" }
+          ]
         }
       ]
     },
@@ -266,8 +304,13 @@ test("validateModuleSpecs：报出缺省值 / 类型 / 控件配置问题", () =
         { key: "width", label: "重复", min: 0, max: 5 },
         { key: "hide", label: "隐藏", type: "boolean" },
         {
-          key: "mode", label: "模式", type: "select",
-          options: [{ value: "a", label: "A" }, { value: "b", label: "B" }]
+          key: "mode",
+          label: "模式",
+          type: "select",
+          options: [
+            { value: "a", label: "A" },
+            { value: "b", label: "B" }
+          ]
         }
       ]
     },
@@ -284,8 +327,13 @@ test("validateModuleSpecs：报出缺省值 / 类型 / 控件配置问题", () =
       defaults: { x: "a" },
       settings: [
         {
-          key: "x", label: "重复选项", type: "select",
-          options: [{ value: "a", label: "A" }, { value: "a", label: "B" }]
+          key: "x",
+          label: "重复选项",
+          type: "select",
+          options: [
+            { value: "a", label: "A" },
+            { value: "a", label: "B" }
+          ]
         }
       ]
     },

@@ -2,6 +2,14 @@
 
 本项目所有版本变更记录。版本号遵循语义化版本，最新条目在最前。
 
+## [2.24.1] - 2026-12-17
+
+开发与发布质量门禁：
+
+- **版本号单一来源**：`package.json` 的 `version` 成为唯一手写版本号，`build.js` 构建时把 `@version` 注入各产物头部，`src/header*.user.js` 不再手写版本；新增 `scripts/set-version.js`（`npm run version:set -- X.Y.Z`）同步 `package.json`、`package-lock.json` 与 README 徽章，写盘前校验 `CHANGELOG.md` 已有对应条目。
+- **静态检查与格式化**：新增 ESLint 扁平配置（`eslint.config.js`，源码分片按 ES5 约束并自动收集跨分片共享声明，构建 / 脚本 / 测试按 Node 22 约束）、Prettier 配置（`.prettierrc.json` / `.prettierignore`）与 `.editorconfig`；新增 `npm run lint`、`npm run format`、`npm run format:check`。
+- **CI 质量门禁**：`ci.yml` 与 `release.yml` 增加 lint 与格式检查，`ci.yml` 新增浏览器冒烟 job（Python + Playwright Chromium 运行全部本地夹具回归）；`package.json` 增加 `engines.node >= 22` 并提交 `package-lock.json`。
+
 ## [2.24.0] - 2026-12-17
 
 按平台拆分为单平台专版（同时保留聚合版）：

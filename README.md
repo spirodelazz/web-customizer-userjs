@@ -4,7 +4,7 @@
 
 **模块化的网页定制工具箱 · Tampermonkey 用户脚本**
 
-[![Version](https://img.shields.io/badge/version-2.24.0-0078D4.svg)](web-customizer.user.js)
+[![Version](https://img.shields.io/badge/version-2.24.1-0078D4.svg)](web-customizer.user.js)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Tampermonkey](https://img.shields.io/badge/requires-Tampermonkey-00485B.svg)](https://www.tampermonkey.net/)
 [![CI](https://github.com/spirodelazz/web-customizer-userjs/actions/workflows/ci.yml/badge.svg)](https://github.com/spirodelazz/web-customizer-userjs/actions/workflows/ci.yml)
@@ -188,8 +188,11 @@ web-customizer-userjs/
 │       ├── xueqiu-nav.js            雪球精简左侧导航
 │       ├── x-sidebar.js             X（推特）隐藏右侧栏
 │       └── zhihu-wide.js            知乎隐藏左右侧栏 + 卡片式排版 + 自定义内容宽度
-├── test/                            纯函数与构建产物单元测试（node --test）
+├── test/                            纯函数、构建产物与版本一致性单元测试（node --test）
 ├── build.js                         构建脚本：按目标清单拼接 src/ → 聚合版 + 四个平台专版（含断言）
+├── eslint.config.js                 ESLint 扁平配置（源码分片 ES5、构建 / 脚本 / 测试 ES2022）
+├── .prettierrc.json / .prettierignore Prettier 配置（格式化 build.js / scripts / test 等独立文件）
+├── .editorconfig                    编辑器基础格式约定（UTF-8 / LF / 2 空格缩进）
 ├── .gitattributes                   行尾统一为 LF（产物由源文件逐字拼接，行尾必须一致）
 ├── web-customizer.user.js           聚合版产物（安装与分发用）
 ├── web-customizer-zhihu.user.js     知乎专版产物
@@ -211,12 +214,15 @@ web-customizer-userjs/
 ├── diagnostic/test-bili-list-shuffle.py B站列表页随机播放验证（注入产物 → 点按钮 → 断言连播接管）
 ├── diagnostic/test-bili-space-shuffle.py B站投稿页随机播放按钮位置与跳转验证
 ├── scripts/release-notes.js          从 CHANGELOG 抽取当前版本说明（Release workflow 用）
+├── scripts/set-version.js            版本号唯一来源入口：同步 package.json / lock / README 徽章并校验 CHANGELOG
+├── package.json                      脚本入口、devDependencies 与唯一手写版本号 version
+├── package-lock.json                 开发依赖锁定（npm ci）
 ├── CONTRIBUTING.md                   贡献指南（开发流程 / 源码约定 / 版本发布）
 ├── SECURITY.md                       安全策略与私密漏洞反馈方式
 ├── CODE_OF_CONDUCT.md                贡献者行为准则
 ├── CHANGELOG.md
 └── .github/
-    ├── workflows/ci.yml              CI：构建一致性校验 + 单测 + 全部产物语法检查
+    ├── workflows/ci.yml              CI：构建一致性 + lint / 格式检查 + 单测 + 浏览器冒烟回归
     ├── workflows/release.yml         标签发布：校验 → 提取 CHANGELOG → GitHub Release
     ├── ISSUE_TEMPLATE/               问题反馈 / 功能建议表单
     └── PULL_REQUEST_TEMPLATE.md
@@ -238,33 +244,50 @@ web-customizer-userjs/
 
 ## 开发
 
-源码在 `src/` 下，所有文件共享同一个 IIFE 作用域（无模块系统、无依赖），构建只做文本拼接。修改 `src/` 后运行 `node build.js` 重新生成全部产物（聚合版 + 平台专版），产物与源码需一并提交：
+环境要求 Node.js 22（与 CI 一致）。源码在 `src/` 下，所有文件共享同一个 IIFE 作用域（无模块系统、无运行时依赖），构建只做文本拼接。修改 `src/` 后运行 `node build.js` 重新生成全部产物（聚合版 + 平台专版），产物与源码需一并提交：
 
 ```bash
+npm ci
 node build.js && node --check web-customizer.user.js
+npm run lint && npm run format:check && npm test
 ```
 
-CI 会重新构建并校验产物与仓库中的一致（`git diff --exit-code`），提交源码改动而未重新构建会直接失败。
+CI 会重新构建并校验产物与仓库中的一致（`git diff --exit-code`），并执行 lint、格式检查、单测与浏览器冒烟回归；未重新构建或检查未通过会直接失败。
 
 **新增平台专版**：在 `src/` 加一个 `header-<平台>.user.js`（`@name`、`@namespace`、`@match`、`@downloadURL` / `@updateURL` 指向自己的产物文件），在 `build.js` 的 `TARGETS` 清单追加目标（产物名、头部、模块分片与应注册的模块 id），并在 README 的专版表与 `test/modules.test.js` 的平台清单里登记即可，无需改动框架。
 
 仓库用 `.gitattributes` 固定 LF 行尾（`* text=auto eol=lf`），`build.js` 拼接时也会逐文件把 CRLF 归一为 LF——产物只取决于内容，Windows 与 CI 构建出的字节完全相同。
 
-纯函数与构建产物（模块声明）有单元测试，CI 同步执行：
+代码检查：`src/core` 与 `src/modules` 分片由 ESLint 按 ES5 语法与推荐规则约束（跨分片共享声明自动识别，重名由构建断言拦截）；`build.js`、`scripts/`、`test/` 同时走 Prettier 格式化。`src/` 分片不交给 Prettier（单独格式化会重排 IIFE 内缩进与分片归属），沿用仓库现有格式并由 ESLint 约束。
 
 ```bash
-node --test "test/**/*.test.js"
+npm run lint           # ESLint
+npm run format         # Prettier 写入
+npm run format:check   # Prettier 只校验（CI 使用）
 ```
 
-共享几何识别、模块生命周期、DOM 变更过滤、界面偏好（主题 / 键盘焦点 / 调试日志）与平台专版（独立运行 / 同页互斥）有本地夹具浏览器冒烟回归（不依赖线上页面，不纳入 CI；需要 Python + playwright + 本机 Chrome / Edge）：
+纯函数、构建产物（模块声明）与版本一致性有单元测试，CI 同步执行：
+
+```bash
+npm test
+```
+
+共享几何识别、模块生命周期、DOM 变更过滤、界面偏好（主题 / 键盘焦点 / 调试日志）与平台专版（独立运行 / 同页互斥）有本地夹具浏览器冒烟回归（不依赖线上页面；CI 的 `Browser smoke tests` job 安装 Python Playwright Chromium 后运行，本地需要 Python 3 + `pip install playwright`，本机装有 Chrome / Edge 时优先复用）：
 
 ```bash
 npm run test:browser
 ```
 
-`build.js` 自带断言（分片存在、行尾归一、结尾换行、元数据在首行、`@downloadURL` / `@updateURL` 指向自身产物、脚本名全局唯一、顶层 `function` / `var` 声明不重名、样式表 id 不重复、各目标模块 id 清单与注册结果一致、hosts 形态、模块声明自检：settings 与 defaults 对应及控件类型、所有产物 `@version` 彼此一致且与 `package.json` version / README 徽章 / CHANGELOG 首条一致、`diagnostic/_harness.py` 的 `DEFAULT_CONFIG` 与模块 defaults 一致、产物可编译），违反约束会直接构建失败。诊断脚本共用 `diagnostic/_harness.py` 的 GM 打桩与产物注入，不要再各写一份。
+`build.js` 自带断言（分片存在、行尾归一、结尾换行、元数据在首行、`@downloadURL` / `@updateURL` 指向自身产物、脚本名全局唯一、顶层 `function` / `var` 声明不重名、样式表 id 不重复、各目标模块 id 清单与注册结果一致、hosts 形态、模块声明自检：settings 与 defaults 对应及控件类型、产物 `@version` 由 `package.json` 的 `version` 注入且与 README 徽章 / CHANGELOG 首条一致、`diagnostic/_harness.py` 的 `DEFAULT_CONFIG` 与模块 defaults 一致、产物可编译），违反约束会直接构建失败。诊断脚本共用 `diagnostic/_harness.py` 的 GM 打桩与产物注入，不要再各写一份。
 
-**版本与发布**：调整版本时同步 `package.json` 的 `version`、各 `src/header*.user.js` 的 `@version`、README 徽章与 [CHANGELOG.md](CHANGELOG.md) 顶部条目（构建会校验一致）。推送形如 `vX.Y.Z` 的 Git 标签后，`release.yml` 会自动重新构建校验、运行单测、用 `node scripts/release-notes.js X.Y.Z` 从 CHANGELOG 抽取当前版本说明并创建附带全部 `.user.js` 产物的 GitHub Release。完整流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+**版本与发布**：`package.json` 的 `version` 是唯一手写版本号，各产物头部的 `@version` 由 `build.js` 在构建时注入。升级版本时先在 [CHANGELOG.md](CHANGELOG.md) 顶部写好新版本条目，再运行：
+
+```bash
+npm run version:set -- 2.25.0   # 同步 package.json、package-lock.json 与 README 徽章，并校验 CHANGELOG 条目
+node build.js
+```
+
+推送形如 `vX.Y.Z` 的 Git 标签后，`release.yml` 会重新构建校验、运行 lint / 格式检查 / 单测、用 `node scripts/release-notes.js X.Y.Z` 从 CHANGELOG 抽取当前版本说明并创建附带全部 `.user.js` 产物的 GitHub Release。完整流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 贡献
 

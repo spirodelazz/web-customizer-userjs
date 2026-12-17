@@ -5,7 +5,8 @@
 ## 检查清单
 
 - [ ] 已运行 `node build.js`，全部产物（聚合版 + 平台专版）已更新并提交
-- [ ] `node --test "test/**/*.test.js"` 通过
+- [ ] `npm run lint` 与 `npm run format:check` 通过
+- [ ] `npm test` 通过
 - [ ] 涉及框架 / 模块 / 面板行为时已运行 `npm run test:browser` 通过
 - [ ] 新增模块或设置项已同步 `diagnostic/_harness.py` 的 `DEFAULT_CONFIG` 与 README
 - [ ] 版本迭代信息只写入 `CHANGELOG.md`，文档只描述当前最终状态

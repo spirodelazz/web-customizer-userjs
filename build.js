@@ -18,6 +18,21 @@ var path = require("path");
 var vm = require("vm");
 
 var ROOT = __dirname;
+var SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+var PROGRAM_VERSION = readPackageVersion();
+
+function readPackageVersion() {
+  var pkg;
+  try {
+    pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  } catch (e) {
+    fail("package.json 解析失败：" + e.message);
+  }
+  if (typeof pkg.version !== "string" || !SEMVER_RE.test(pkg.version)) {
+    fail("package.json 的 version 缺失或不是合法语义化版本号：" + JSON.stringify(pkg.version));
+  }
+  return pkg.version;
+}
 
 // 所有变体共用的框架分片（顺序即作用域声明顺序）
 var CORE_PARTS = [
@@ -102,12 +117,26 @@ function readPart(rel) {
   return src;
 }
 
+// 版本号唯一来源是 package.json 的 version：头部源码不手写 @version，
+// 构建时注入到 @namespace 下一行（保持各头部原有元数据顺序）。
+function injectVersion(header, rel, version) {
+  if (/^\/\/ @version\b/m.test(header)) {
+    fail(rel + "：头部源码不应手写 @version，版本由 package.json 的 version 在构建时注入");
+  }
+  var nsRe = /^\/\/ @namespace\s+.*$/m;
+  if (!nsRe.test(header)) fail(rel + "：缺少 @namespace");
+  return header.replace(nsRe, function (line) {
+    return line + "\n// @version      " + version;
+  });
+}
+
 function assemble(target) {
   var rels = [target.header].concat(CORE_PARTS, target.parts, TAIL_PARTS);
   var texts = rels.map(readPart);
   if (texts[0].indexOf("// ==UserScript==") !== 0) {
     fail(target.out + "：第一个分片必须以 // ==UserScript== 开头");
   }
+  texts[0] = injectVersion(texts[0], target.header, PROGRAM_VERSION);
   return { rels: rels, texts: texts, code: texts.join("") };
 }
 
@@ -115,8 +144,12 @@ function assemble(target) {
 function checkHeader(target, header) {
   if (!/^\/\/ @name\s+\S+/m.test(header)) fail(target.out + "：缺少 @name");
   if (!/^\/\/ @match\s+\S+/m.test(header)) fail(target.out + "：缺少 @match");
-  var urlRe = new RegExp("^// @(?:downloadURL|updateURL)\\s+\\S+/" +
-    target.out.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*$", "m");
+  var urlRe = new RegExp(
+    "^// @(?:downloadURL|updateURL)\\s+\\S+/" +
+      target.out.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
+      "\\s*$",
+    "m"
+  );
   if (!urlRe.test(header)) {
     fail(target.out + "：@downloadURL / @updateURL 必须指向 " + target.out);
   }
@@ -140,8 +173,14 @@ function checkModuleManifest(target, code) {
   var expected = target.modules.slice().sort();
   var actual = ids.slice().sort();
   if (expected.join(",") !== actual.join(",")) {
-    fail(target.out + "：模块清单不一致（期望 " + expected.join(", ") +
-      "，实际 " + actual.join(", ") + "）");
+    fail(
+      target.out +
+        "：模块清单不一致（期望 " +
+        expected.join(", ") +
+        "，实际 " +
+        actual.join(", ") +
+        "）"
+    );
   }
 }
 
@@ -152,7 +191,10 @@ function checkHosts(target, code) {
   var m;
   while ((m = hostRe.exec(code))) {
     m[1].split(",").forEach(function (raw) {
-      var h = raw.trim().replace(/^["']|["']$/g, "").trim();
+      var h = raw
+        .trim()
+        .replace(/^["']|["']$/g, "")
+        .trim();
       if (!h) fail(target.out + "：hosts 里有空项");
       if (!hostOk.test(h)) fail(target.out + "：hosts 项不是合法域名：" + h);
     });
@@ -173,11 +215,12 @@ function checkSyntax(target, code) {
 function checkTopLevelDeclarations(target, rels, texts) {
   var seen = Object.create(null);
   for (var i = 0; i < texts.length; i++) {
-    var re = /^  (?:function|var)\s+([A-Za-z_$][\w$]*)/gm;
+    var re = /^ {2}(?:function|var)\s+([A-Za-z_$][\w$]*)/gm;
     var m;
     while ((m = re.exec(texts[i]))) {
       var name = m[1];
-      if (seen[name]) fail(target.out + "：顶层声明重名：" + name + "（" + seen[name] + " 与 " + rels[i] + "）");
+      if (seen[name])
+        fail(target.out + "：顶层声明重名：" + name + "（" + seen[name] + " 与 " + rels[i] + "）");
       seen[name] = rels[i];
     }
   }
@@ -191,7 +234,8 @@ function checkStyleIds(target, code) {
   var m;
   while ((m = re.exec(code))) {
     count++;
-    if (seen[m[2]]) fail(target.out + "：样式表 id 重复：" + m[2] + "（" + seen[m[2]] + " 与 " + m[1] + "）");
+    if (seen[m[2]])
+      fail(target.out + "：样式表 id 重复：" + m[2] + "（" + seen[m[2]] + " 与 " + m[1] + "）");
     seen[m[2]] = m[1];
   }
   if (!count) fail(target.out + "：没有解析到任何样式表 id 声明");
@@ -203,24 +247,37 @@ function checkStyleIds(target, code) {
 // validateModuleSpecs 校验每个模块的 settings 与 defaults 对应关系及控件类型
 function checkModuleSpecs(target, code) {
   var probe = code.replace(/\}\)\(\);\s*$/, function () {
-    return "  globalThis.__wbDefs = MODULE_DEFS;\n" +
-      "  globalThis.__wbValidate = validateModuleSpecs;\n})();\n";
+    return (
+      "  globalThis.__wbDefs = MODULE_DEFS;\n" +
+      "  globalThis.__wbValidate = validateModuleSpecs;\n})();\n"
+    );
   });
   if (probe === code) fail(target.out + "：产物结尾不是预期的 IIFE 收尾，无法执行模块声明自检");
   var sandbox = {
-    console: { log: function () {}, debug: function () {}, warn: function () {}, error: function () {} },
+    console: {
+      log: function () {},
+      debug: function () {},
+      warn: function () {},
+      error: function () {}
+    },
     document: {
       readyState: "loading",
       addEventListener: function () {},
-      getElementById: function () { return null; }
+      getElementById: function () {
+        return null;
+      }
     },
     location: { hostname: "", protocol: "https:", href: "" },
-    GM_getValue: function (k, d) { return d; },
+    GM_getValue: function (k, d) {
+      return d;
+    },
     GM_setValue: function () {},
     GM_registerMenuCommand: function () {},
     GM_info: { script: { version: "build" } },
-    setTimeout: setTimeout, clearTimeout: clearTimeout,
-    setInterval: setInterval, clearInterval: clearInterval,
+    setTimeout: setTimeout,
+    clearTimeout: clearTimeout,
+    setInterval: setInterval,
+    clearInterval: clearInterval,
     requestAnimationFrame: function () {}
   };
   sandbox.window = sandbox;
@@ -236,33 +293,27 @@ function checkModuleSpecs(target, code) {
   return defs;
 }
 
-// 版本号全书一致：各目标 header @version 彼此相同，且与 package.json、README 徽章、CHANGELOG 首条一致
+// 版本号全书一致：各产物注入的 @version 等于 package.json 的 version，
+// 且与 README 徽章、CHANGELOG 首条一致（package.json 是唯一手写来源）
 function checkVersionConsistency(headers) {
-  var version = null;
+  var version = PROGRAM_VERSION;
   headers.forEach(function (item) {
     var vm = item.text.match(/^\/\/ @version\s+(\S+)/m);
     if (!vm) fail(item.out + "：缺少 @version");
-    if (version === null) version = vm[1];
-    else if (vm[1] !== version) {
-      fail("版本不一致：" + item.out + " @version=" + vm[1] + "，其它产物=" + version);
+    if (vm[1] !== version) {
+      fail("版本不一致：" + item.out + " @version=" + vm[1] + "，package.json version=" + version);
     }
   });
-  var pkgVersion = null;
-  try {
-    pkgVersion = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version;
-  } catch (e) {
-    fail("package.json 解析失败：" + e.message);
-  }
-  if (!pkgVersion) fail("package.json 缺少 version");
-  if (pkgVersion !== version) fail("版本不一致：@version=" + version + "，package.json version=" + pkgVersion);
   var readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
   var badge = readme.match(/badge\/version-(.+?)-[0-9a-fA-F]{6}\.svg/);
   if (!badge) fail("README.md 缺少版本徽章（badge/version-X-xxxxxx.svg）");
-  if (badge[1] !== version) fail("版本不一致：@version=" + version + "，README 徽章=" + badge[1]);
+  if (badge[1] !== version)
+    fail("版本不一致：package.json version=" + version + "，README 徽章=" + badge[1]);
   var changelog = fs.readFileSync(path.join(ROOT, "CHANGELOG.md"), "utf8");
   var first = changelog.match(/^## \[([^\]]+)\]/m);
   if (!first) fail("CHANGELOG.md 没有版本条目");
-  if (first[1] !== version) fail("版本不一致：@version=" + version + "，CHANGELOG 首条=" + first[1]);
+  if (first[1] !== version)
+    fail("版本不一致：package.json version=" + version + "，CHANGELOG 首条=" + first[1]);
   return version;
 }
 
@@ -287,7 +338,8 @@ function sameValue(a, b) {
     return true;
   }
   if (a && b && typeof a === "object" && typeof b === "object") {
-    var ak = Object.keys(a), bk = Object.keys(b);
+    var ak = Object.keys(a),
+      bk = Object.keys(b);
     if (ak.length !== bk.length) return false;
     for (var j = 0; j < ak.length; j++) {
       if (!Object.prototype.hasOwnProperty.call(b, ak[j])) return false;
@@ -307,16 +359,21 @@ function readHarnessDefaults() {
   if (idx < 0) fail("diagnostic/_harness.py 缺少 DEFAULT_CONFIG");
   var start = src.indexOf("{", idx + key.length);
   if (start < 0) fail("diagnostic/_harness.py DEFAULT_CONFIG 缺少对象字面量");
-  var depth = 0, end = -1;
+  var depth = 0,
+    end = -1;
   for (var k = start; k < src.length; k++) {
     if (src[k] === "{") depth++;
     else if (src[k] === "}") {
       depth--;
-      if (depth === 0) { end = k; break; }
+      if (depth === 0) {
+        end = k;
+        break;
+      }
     }
   }
   if (end < 0) fail("diagnostic/_harness.py DEFAULT_CONFIG 括号不匹配");
-  var literal = src.slice(start, end + 1)
+  var literal = src
+    .slice(start, end + 1)
     .replace(/\bTrue\b/g, "true")
     .replace(/\bFalse\b/g, "false")
     .replace(/\bNone\b/g, "null");
@@ -342,24 +399,45 @@ function checkHarnessDefaults(target, defs) {
     var defaults = def.defaults || {};
     Object.keys(defaults).forEach(function (key) {
       if (!Object.prototype.hasOwnProperty.call(saved, key)) {
-        fail(target.out + "：diagnostic/_harness.py DEFAULT_CONFIG." + def.id + " 缺少默认字段：" + key);
+        fail(
+          target.out + "：diagnostic/_harness.py DEFAULT_CONFIG." + def.id + " 缺少默认字段：" + key
+        );
       }
       if (!sameValue(saved[key], defaults[key])) {
-        fail(target.out + "：diagnostic/_harness.py DEFAULT_CONFIG." + def.id + "." + key +
-          " 与模块默认值不一致（" + JSON.stringify(saved[key]) + " vs " +
-          JSON.stringify(defaults[key]) + "）");
+        fail(
+          target.out +
+            "：diagnostic/_harness.py DEFAULT_CONFIG." +
+            def.id +
+            "." +
+            key +
+            " 与模块默认值不一致（" +
+            JSON.stringify(saved[key]) +
+            " vs " +
+            JSON.stringify(defaults[key]) +
+            "）"
+        );
       }
     });
     Object.keys(saved).forEach(function (key) {
       if (key === "enabled" || key === "blacklist") return; // 运行配置字段，不属于模块 defaults
       if (!Object.prototype.hasOwnProperty.call(defaults, key)) {
-        fail(target.out + "：diagnostic/_harness.py DEFAULT_CONFIG." + def.id + " 有模块未声明的字段：" + key);
+        fail(
+          target.out +
+            "：diagnostic/_harness.py DEFAULT_CONFIG." +
+            def.id +
+            " 有模块未声明的字段：" +
+            key
+        );
       }
     });
   });
   Object.keys(modules).forEach(function (id) {
     var found = false;
-    for (var i = 0; i < defs.length; i++) if (defs[i].id === id) { found = true; break; }
+    for (var i = 0; i < defs.length; i++)
+      if (defs[i].id === id) {
+        found = true;
+        break;
+      }
     // 平台专版只注册子集，DEFAULT_CONFIG 里有其它平台的模块是预期的
     if (!found && target.id === "all") {
       fail(target.out + "：diagnostic/_harness.py DEFAULT_CONFIG 有未注册模块：" + id);
@@ -390,8 +468,25 @@ var version = checkVersionConsistency(headers);
 outputs.forEach(function (item) {
   fs.writeFileSync(path.join(ROOT, item.target.out), item.code);
 });
-console.log("build: v" + version + " wrote " + outputs.length + " userscripts:\n" +
-  outputs.map(function (item) {
-    return "  - " + item.target.out + " (" + item.code.length + " chars, " +
-      item.target.modules.length + " modules: " + item.target.modules.join(", ") + ")";
-  }).join("\n"));
+console.log(
+  "build: v" +
+    version +
+    " wrote " +
+    outputs.length +
+    " userscripts:\n" +
+    outputs
+      .map(function (item) {
+        return (
+          "  - " +
+          item.target.out +
+          " (" +
+          item.code.length +
+          " chars, " +
+          item.target.modules.length +
+          " modules: " +
+          item.target.modules.join(", ") +
+          ")"
+        );
+      })
+      .join("\n")
+);

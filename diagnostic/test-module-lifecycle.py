@@ -171,7 +171,7 @@ def counters(pg):
 
 
 with sync_playwright() as p:
-    browser = p.chromium.launch(headless=True, channel="chrome")
+    browser = launch(p)
     try:
         # ---------- A: 知乎启停生命周期 ----------
         try:

@@ -1,13 +1,27 @@
 {
   "name": "web-customizer-userjs",
-  "version": "2.24.0",
+  "version": "2.24.1",
   "private": true,
   "description": "网页定制化脚本工具箱（Tampermonkey 用户脚本，聚合版 + 平台专版）",
   "license": "MIT",
   "author": "spirodelazz",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "build": "node build.js",
+    "lint": "eslint .",
+    "format": "prettier --write \"build.js\" \"eslint.config.js\" \"scripts/**/*.js\" \"test/**/*.js\" \"diagnostic/run-browser-test.js\" \"package.json\"",
+    "format:check": "prettier --check \"build.js\" \"eslint.config.js\" \"scripts/**/*.js\" \"test/**/*.js\" \"diagnostic/run-browser-test.js\" \"package.json\"",
     "test": "node --test \"test/**/*.test.js\"",
-    "test:browser": "node diagnostic/run-browser-test.js"
+    "test:browser": "node diagnostic/run-browser-test.js",
+    "version:set": "node scripts/set-version.js"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "espree": "^11.2.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.3"
   }
 }

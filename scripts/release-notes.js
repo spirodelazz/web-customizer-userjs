@@ -17,16 +17,25 @@ function main() {
       version = "";
     }
   }
-  version = String(version || "").trim().replace(/^v/, "");
+  version = String(version || "")
+    .trim()
+    .replace(/^v/, "");
   if (!version) {
     console.error("release-notes: 未指定版本且 package.json 缺少 version");
     process.exit(1);
   }
   var lines = fs.readFileSync(path.join(ROOT, "CHANGELOG.md"), "utf8").split(/\r?\n/);
-  var start = -1, end = lines.length;
+  var start = -1,
+    end = lines.length;
   for (var i = 0; i < lines.length; i++) {
-    if (lines[i].indexOf("## [" + version + "]") === 0) { start = i + 1; continue; }
-    if (start >= 0 && /^## \[[^\]]+\]/.test(lines[i])) { end = i; break; }
+    if (lines[i].indexOf("## [" + version + "]") === 0) {
+      start = i + 1;
+      continue;
+    }
+    if (start >= 0 && /^## \[[^\]]+\]/.test(lines[i])) {
+      end = i;
+      break;
+    }
   }
   if (start < 0) {
     console.error("release-notes: CHANGELOG.md 未找到版本 " + version);

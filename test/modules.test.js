@@ -31,14 +31,17 @@ const PLATFORMS = {
 function loadSandbox(store, file) {
   const artifactPath = file ? path.join(__dirname, "..", file) : ARTIFACT;
   const src = fs.readFileSync(artifactPath, "utf8");
-  const probe = src.replace(/\}\)\(\);\s*$/, [
-    "  globalThis.__wbDefs = MODULE_DEFS;",
-    "  globalThis.__wbNormalizeConfig = normalizeConfig;",
-    "  globalThis.__wbMigrateLegacy = migrateLegacy;",
-    "  globalThis.__wbLoadConfig = loadConfig;",
-    "})();",
-    ""
-  ].join("\n"));
+  const probe = src.replace(
+    /\}\)\(\);\s*$/,
+    [
+      "  globalThis.__wbDefs = MODULE_DEFS;",
+      "  globalThis.__wbNormalizeConfig = normalizeConfig;",
+      "  globalThis.__wbMigrateLegacy = migrateLegacy;",
+      "  globalThis.__wbLoadConfig = loadConfig;",
+      "})();",
+      ""
+    ].join("\n")
+  );
   assert.notEqual(probe, src, "产物应以 IIFE 收尾");
   const savedStore = store || {};
   const sandbox = {
@@ -46,14 +49,22 @@ function loadSandbox(store, file) {
     document: {
       readyState: "loading",
       addEventListener() {},
-      getElementById() { return null; }
+      getElementById() {
+        return null;
+      }
     },
     location: { hostname: "", protocol: "https:", href: "" },
-    GM_getValue: (k, d) => (Object.prototype.hasOwnProperty.call(savedStore, k) ? savedStore[k] : d),
-    GM_setValue: (k, v) => { savedStore[k] = v; },
+    GM_getValue: (k, d) =>
+      Object.prototype.hasOwnProperty.call(savedStore, k) ? savedStore[k] : d,
+    GM_setValue: (k, v) => {
+      savedStore[k] = v;
+    },
     GM_registerMenuCommand() {},
     GM_info: { script: { version: "test" } },
-    setTimeout, clearTimeout, setInterval, clearInterval,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
     requestAnimationFrame() {}
   };
   sandbox.window = sandbox;
@@ -109,10 +120,12 @@ test("旧版配置迁移：showThreshold=0 不被 || 回退成 200", () => {
 test("配置归一：debug 与 theme 字段保留 / 非法值回退默认", () => {
   const sb = loadSandbox();
   const norm = sb.__wbNormalizeConfig;
-  assert.deepEqual(
-    norm({ debug: true, theme: "dark", modules: {} }),
-    { schema: 2, debug: true, theme: "dark", modules: norm({ modules: {} }).modules }
-  );
+  assert.deepEqual(norm({ debug: true, theme: "dark", modules: {} }), {
+    schema: 2,
+    debug: true,
+    theme: "dark",
+    modules: norm({ modules: {} }).modules
+  });
   assert.equal(norm({ theme: "light" }).theme, "light");
   assert.equal(norm({ theme: "sepia" }).theme, "auto");
   assert.equal(norm({}).theme, "auto");
@@ -125,12 +138,27 @@ test("配置归一：旧版 0/1 模块开关与字符串数字阈值归一", () 
   assert.equal(norm({ modules: { backToTop: { enabled: 0 } } }).modules.backToTop.enabled, false);
   assert.equal(norm({ modules: { backToTop: { enabled: "0" } } }).modules.backToTop.enabled, false);
   assert.equal(norm({ modules: { backToTop: { enabled: "1" } } }).modules.backToTop.enabled, true);
-  assert.equal(norm({ modules: { backToTop: { enabled: "false" } } }).modules.backToTop.enabled, false);
+  assert.equal(
+    norm({ modules: { backToTop: { enabled: "false" } } }).modules.backToTop.enabled,
+    false
+  );
   assert.equal(norm({ modules: { backToTop: {} } }).modules.backToTop.enabled, true);
-  assert.equal(norm({ modules: { backToTop: { showThreshold: "350" } } }).modules.backToTop.showThreshold, 350);
-  assert.equal(norm({ modules: { backToTop: { showThreshold: null } } }).modules.backToTop.showThreshold, 200);
-  assert.equal(norm({ modules: { backToTop: { showThreshold: "abc" } } }).modules.backToTop.showThreshold, 200);
-  assert.equal(norm({ modules: { backToTop: { showThreshold: 0 } } }).modules.backToTop.showThreshold, 0);
+  assert.equal(
+    norm({ modules: { backToTop: { showThreshold: "350" } } }).modules.backToTop.showThreshold,
+    350
+  );
+  assert.equal(
+    norm({ modules: { backToTop: { showThreshold: null } } }).modules.backToTop.showThreshold,
+    200
+  );
+  assert.equal(
+    norm({ modules: { backToTop: { showThreshold: "abc" } } }).modules.backToTop.showThreshold,
+    200
+  );
+  assert.equal(
+    norm({ modules: { backToTop: { showThreshold: 0 } } }).modules.backToTop.showThreshold,
+    0
+  );
 });
 
 test("旧版配置迁移：0/1 开关、字符串配置与 v2 写回", () => {
@@ -146,7 +174,11 @@ test("旧版配置迁移：0/1 开关、字符串配置与 v2 写回", () => {
   assert.equal(cfg.modules.biliRandom.enabled, true);
   assert.equal(cfg.modules.backToTop.showThreshold, 0);
   assert.deepEqual(cfg.modules.backToTop.btnPos, { left: 120, top: 300 });
-  assert.equal(store.wb_web_customizer_config_v2.modules.backToTop.enabled, false, "迁移结果应写回 v2 键");
+  assert.equal(
+    store.wb_web_customizer_config_v2.modules.backToTop.enabled,
+    false,
+    "迁移结果应写回 v2 键"
+  );
   assert.ok(store.wb_web_customizer_config_v1, "旧键应保留");
 });
 
@@ -166,7 +198,9 @@ test("配置加载：JSON 字符串化配置可解析，损坏字符串回退默
   assert.equal(cfg.theme, "auto");
   assert.equal(cfg.modules.zhihuWide.contentWidth, 900);
 
-  const store = { wb_web_customizer_config_v2: { showThreshold: 420, features: { biliRandom: false } } };
+  const store = {
+    wb_web_customizer_config_v2: { showThreshold: 420, features: { biliRandom: false } }
+  };
   cfg = loadSandbox(store).__wbLoadConfig();
   assert.equal(cfg.modules.backToTop.showThreshold, 420);
   assert.equal(cfg.modules.biliRandom.enabled, false);
@@ -183,7 +217,8 @@ test("旧版配置迁移：独立 scrollGuard 模块并入 xueqiuWide 设置", (
   assert.equal(off.minJump, 2500);
   assert.equal(off.quietMs, 1500);
 
-  const kept = norm({ schema: 2, modules: { scrollGuard: { enabled: true, minJump: 2000 } } }).modules.xueqiuWide;
+  const kept = norm({ schema: 2, modules: { scrollGuard: { enabled: true, minJump: 2000 } } })
+    .modules.xueqiuWide;
   assert.equal(kept.jumpGuard, true);
   assert.equal(kept.minJump, 2000);
   assert.equal(kept.quietMs, 800);
@@ -191,7 +226,10 @@ test("旧版配置迁移：独立 scrollGuard 模块并入 xueqiuWide 设置", (
   // 已有新键优先于旧模块
   const newer = norm({
     schema: 2,
-    modules: { scrollGuard: { enabled: false, quietMs: 100 }, xueqiuWide: { jumpGuard: true, quietMs: 2000 } }
+    modules: {
+      scrollGuard: { enabled: false, quietMs: 100 },
+      xueqiuWide: { jumpGuard: true, quietMs: 2000 }
+    }
   }).modules.xueqiuWide;
   assert.equal(newer.jumpGuard, true);
   assert.equal(newer.quietMs, 2000);
@@ -235,19 +273,39 @@ test("旧版配置迁移：全局黑名单并入全站模块、命中作用域�
 
 test("旧版配置迁移：默认宽度 800 按 schema 一次性升级到 900", () => {
   const norm = loadSandbox().__wbNormalizeConfig;
-  assert.equal(norm({ modules: { zhihuWide: { contentWidth: 800 } } }).modules.zhihuWide.contentWidth, 900);
-  assert.equal(norm({ modules: { zhihuWide: { contentWidth: "800" } } }).modules.zhihuWide.contentWidth, 900);
-  assert.equal(norm({ modules: { zhihuWide: { contentWidth: 0 } } }).modules.zhihuWide.contentWidth, 0);
+  assert.equal(
+    norm({ modules: { zhihuWide: { contentWidth: 800 } } }).modules.zhihuWide.contentWidth,
+    900
+  );
+  assert.equal(
+    norm({ modules: { zhihuWide: { contentWidth: "800" } } }).modules.zhihuWide.contentWidth,
+    900
+  );
+  assert.equal(
+    norm({ modules: { zhihuWide: { contentWidth: 0 } } }).modules.zhihuWide.contentWidth,
+    0
+  );
   // 已写入当前 schema 后用户主动设 800 保持不变
-  assert.equal(norm({ schema: 2, modules: { zhihuWide: { contentWidth: 800 } } }).modules.zhihuWide.contentWidth, 800);
+  assert.equal(
+    norm({ schema: 2, modules: { zhihuWide: { contentWidth: 800 } } }).modules.zhihuWide
+      .contentWidth,
+    800
+  );
 });
 
 test("配置归一：btnPos 非法坐标清理为 null，合法字符串数字转换为数字", () => {
   const norm = loadSandbox().__wbNormalizeConfig;
-  assert.equal(norm({ modules: { backToTop: { btnPos: { left: "10px", top: 5 } } } }).modules.backToTop.btnPos, null);
-  assert.equal(norm({ modules: { backToTop: { btnPos: { left: 10 } } } }).modules.backToTop.btnPos, null);
+  assert.equal(
+    norm({ modules: { backToTop: { btnPos: { left: "10px", top: 5 } } } }).modules.backToTop.btnPos,
+    null
+  );
+  assert.equal(
+    norm({ modules: { backToTop: { btnPos: { left: 10 } } } }).modules.backToTop.btnPos,
+    null
+  );
   assert.deepEqual(
-    norm({ modules: { backToTop: { btnPos: { left: "120", top: " 80 " } } } }).modules.backToTop.btnPos,
+    norm({ modules: { backToTop: { btnPos: { left: "120", top: " 80 " } } } }).modules.backToTop
+      .btnPos,
     { left: 120, top: 80 }
   );
 });
@@ -264,7 +322,11 @@ test("旧版配置加载：多个旧键合并、旧字段回收写回并带 sche
   const cfg = loadSandbox(store).__wbLoadConfig();
   assert.equal(cfg.schema, 2);
   assert.equal(cfg.modules.backToTop.showThreshold, 0, "主配置的阈值覆盖较早的独立键");
-  assert.deepEqual(cfg.modules.backToTop.btnPos, { left: 50, top: 60 }, "独立键独有的位置被合并保留");
+  assert.deepEqual(
+    cfg.modules.backToTop.btnPos,
+    { left: 50, top: 60 },
+    "独立键独有的位置被合并保留"
+  );
   assert.equal(cfg.modules.biliRandom.enabled, false);
   assert.equal(cfg.modules.xueqiuWide.enabled, false, "旧全局黑名单命中作用域站点");
   assert.deepEqual(cfg.modules.backToTop.blacklist, ["xueqiu.com"]);
@@ -302,7 +364,10 @@ test("平台专版产物：只包含对应平台模块且 @match 限定平台域
     assert.deepEqual(defs.map((d) => d.id).sort(), spec.ids.slice().sort(), file + " 模块清单");
     assert.deepEqual(util.validateModuleSpecs(defs), [], file + " 模块声明");
     assert.ok(/^\/\/ @name\s+网页定制助手 · /m.test(src), file + " 应使用专版 @name");
-    assert.ok(src.includes("// @downloadURL  ") && src.includes("/" + file + "\n"), file + " 更新地址指向自身");
+    assert.ok(
+      src.includes("// @downloadURL  ") && src.includes("/" + file + "\n"),
+      file + " 更新地址指向自身"
+    );
     for (const m of spec.match) {
       assert.ok(src.includes("// @match        " + m + "\n"), file + " 缺少 @match " + m);
     }
@@ -322,9 +387,12 @@ test("平台专版配置：独立存储只读写本平台模块并应用默认�
   assert.equal(cfg.modules.biliRandom, undefined);
 
   // 雪球专版旧 scrollGuard 配置同样并入
-  const xq = loadSandbox({
-    wb_web_customizer_config_v2: { modules: { scrollGuard: { enabled: false, quietMs: 1500 } } }
-  }, "web-customizer-xueqiu.user.js").__wbLoadConfig();
+  const xq = loadSandbox(
+    {
+      wb_web_customizer_config_v2: { modules: { scrollGuard: { enabled: false, quietMs: 1500 } } }
+    },
+    "web-customizer-xueqiu.user.js"
+  ).__wbLoadConfig();
   assert.deepEqual(Object.keys(xq.modules).sort(), ["xueqiuNav", "xueqiuWide"]);
   assert.equal(xq.modules.xueqiuWide.jumpGuard, false);
   assert.equal(xq.modules.xueqiuWide.quietMs, 1500);

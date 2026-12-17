@@ -16,13 +16,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+      - run: npm ci
       - name: Build and verify artifacts
         run: |
           node build.js
           git diff --exit-code
           for f in web-customizer*.user.js; do node --check "$f"; done
+      - name: Lint (ESLint)
+        run: npm run lint
+      - name: Format check (Prettier)
+        run: npm run format:check
       - name: Unit tests
-        run: node --test "test/**/*.test.js"
+        run: npm test
       - name: Extract release notes from CHANGELOG
         run: node scripts/release-notes.js "${GITHUB_REF_NAME#v}" > release-notes.md
       - name: Create GitHub Release
