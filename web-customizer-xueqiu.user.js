@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页助手 · 雪球
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs#xueqiu
-// @version      2.32.0
+// @version      2.34.0
 // @description  网页助手雪球专版：隐藏右侧栏并拉宽正文（首页 / 帖子 / 用户主页 / 个股与指数页，可调中间栏与正文最大宽度）、精简左侧导航（隐藏行情 / 基金 / 私募 / 我的资产 / 创作者中心）、防页面自动跳顶。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
@@ -339,7 +339,7 @@
 
   var STORAGE_KEY = "wb_web_customizer_config_v2";                   // 当前使用的存储键（v2 模块化结构）
   var LEGACY_KEYS = ["wb_web_customizer_config_v1", "wb_backtop_config_v1"]; // 历史存储键，首次读取时自动迁移
-  var CONFIG_SCHEMA = 2; // 配置结构修订号：低于它的旧配置做一次性迁移（如知乎默认宽度 800→900）
+  var CONFIG_SCHEMA = 2; // 配置结构修订号：低于它的旧配置做一次性迁移（如知乎默认宽度 800→850）
   var BALL_SIZE = 44;
   var RING_RADIUS = 20;
   var RING_LEN = 2 * Math.PI * RING_RADIUS;
@@ -720,12 +720,14 @@
 
   function moduleStatusHere(id) {
     var m = config && config.modules[id];
-    if (!m || !m.enabled) return { on: false, text: "已关闭" };
-    if (isLocalAddress()) return { on: false, text: "本机地址已禁用" };
+    if (!m || !m.enabled) return { on: false, text: "已关闭", tone: "off" };
+    if (isLocalAddress()) return { on: false, text: "本机地址已禁用", tone: "muted" };
     var def = moduleDef(id);
-    if (def && def.hosts && !isBlacklistedHere(def.hosts)) return { on: false, text: "非适用站点" };
-    if (isBlacklistedHere(m.blacklist)) return { on: false, text: "本模块黑名单" };
-    return { on: true, text: "已启用" };
+    if (def && def.hosts && !isBlacklistedHere(def.hosts)) {
+      return { on: false, text: "非适用站点", tone: "muted" };
+    }
+    if (isBlacklistedHere(m.blacklist)) return { on: false, text: "本模块黑名单", tone: "warn" };
+    return { on: true, text: "已启用", tone: "on" };
   }
   /* ==========================================================
    * 三、统一调度：一个定时器 + 一个 DOM 观察器（供各模块注册）
@@ -1223,7 +1225,8 @@
       "--wb-surface:rgba(128,128,128,.04);--wb-muted-bg:rgba(128,128,128,.12);",
       "--wb-hover-bg:rgba(128,128,128,.15);--wb-switch-off:rgba(128,128,128,.35);",
       "--wb-switch-on:#2563eb;--wb-input-bg:rgba(128,128,128,.08);--wb-focus:#2563eb;",
-      "--wb-chip-on-bg:#dcfce7;--wb-chip-on-fg:#15803d;--wb-chip-off-bg:#fee2e2;--wb-chip-off-fg:#b91c1c;",
+      "--wb-chip-on-bg:#dcfce7;--wb-chip-on-fg:#15803d;--wb-chip-off-bg:rgba(128,128,128,.16);--wb-chip-off-fg:#4b5563;",
+      "--wb-chip-warn-bg:rgba(245,158,11,.16);--wb-chip-warn-fg:#b45309;",
       "--wb-option-bg:#ffffff;--wb-option-fg:#1f2937;--wb-dirty:#b45309;",
       "--wb-primary-bg:#2563eb;--wb-primary-hover:#1d4ed8;",
       "--wb-toast-bg:rgba(17,24,39,.92);--wb-toast-fg:#f9fafb;}",
@@ -1235,7 +1238,8 @@
       "--wb-muted-bg:rgba(128,128,128,.16);--wb-hover-bg:rgba(128,128,128,.2);",
       "--wb-switch-off:rgba(128,128,128,.4);--wb-switch-on:#3b82f6;--wb-input-bg:rgba(128,128,128,.1);",
       "--wb-focus:#3b82f6;--wb-chip-on-bg:rgba(34,197,94,.2);--wb-chip-on-fg:#4ade80;",
-      "--wb-chip-off-bg:rgba(239,68,68,.2);--wb-chip-off-fg:#f87171;",
+      "--wb-chip-off-bg:rgba(128,128,128,.22);--wb-chip-off-fg:#9ca3af;",
+      "--wb-chip-warn-bg:rgba(245,158,11,.22);--wb-chip-warn-fg:#fbbf24;",
       "--wb-option-bg:#111827;--wb-option-fg:#e5e7eb;--wb-dirty:#fbbf24;}",
 
       "#wb-ball{position:fixed;width:44px;height:44px;border-radius:50%;background:var(--wb-ball-bg);",
@@ -1258,26 +1262,47 @@
       ".wb-overlay{position:fixed;inset:0;background:rgba(15,23,42,.5);backdrop-filter:blur(2px);",
       "display:none;align-items:center;justify-content:center;pointer-events:auto;z-index:1;}",
       ".wb-overlay.open{display:flex;}",
-      ".wb-panel{width:min(560px,94vw);max-height:86vh;overflow:auto;background:var(--wb-panel-bg);",
-      "color:var(--wb-panel-fg);border-radius:16px;box-shadow:0 24px 64px rgba(0,0,0,.4);font-size:14px;",
+      ".wb-panel{width:min(620px,94vw);max-height:88vh;display:flex;flex-direction:column;overflow:hidden;",
+      "background:var(--wb-panel-bg);color:var(--wb-panel-fg);border-radius:16px;",
+      "box-shadow:0 24px 64px rgba(0,0,0,.4);font-size:14px;",
       "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;}",
-      ".wb-header{display:flex;align-items:center;gap:10px;padding:15px 18px;",
-      "border-bottom:1px solid var(--wb-border);position:sticky;top:0;background:inherit;}",
-      ".wb-title{font-size:15px;font-weight:700;}",
+      ".wb-panel [hidden]{display:none!important;}",
+      ".wb-header{display:flex;align-items:center;gap:10px;padding:14px 18px;flex:none;",
+      "border-bottom:1px solid var(--wb-border);}",
+      ".wb-title{display:flex;align-items:center;gap:7px;font-size:15px;font-weight:700;white-space:nowrap;}",
+      ".wb-icon{display:inline-flex;align-items:center;justify-content:center;flex:none;line-height:0;}",
       ".wb-host-pill{margin-left:auto;font-family:Consolas,Monaco,monospace;font-size:12px;",
-      "background:var(--wb-muted-bg);padding:3px 10px;border-radius:999px;max-width:220px;",
+      "background:var(--wb-muted-bg);padding:3px 10px;border-radius:999px;max-width:200px;",
       "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}",
+      ".wb-summary{font-size:11.5px;opacity:.65;white-space:nowrap;}",
       ".wb-close{border:0;background:transparent;color:inherit;font-size:14px;cursor:pointer;",
       "padding:4px 8px;border-radius:6px;transition:background .15s;}",
       ".wb-close:hover{background:var(--wb-hover-bg);}",
-      ".wb-body{padding:12px 16px 4px;}",
-      ".wb-body section{margin:12px 0;padding:12px 14px;border:1px solid var(--wb-border);",
-      "border-radius:12px;background:var(--wb-surface);}",
-      ".wb-mod-head{display:flex;align-items:center;gap:10px;}",
+      ".wb-toolbar{display:flex;align-items:center;gap:10px;padding:10px 18px;flex:none;",
+      "border-bottom:1px solid var(--wb-border);flex-wrap:wrap;}",
+      ".wb-seg{display:inline-flex;background:var(--wb-muted-bg);border-radius:8px;padding:2px;gap:2px;}",
+      ".wb-seg-btn{border:0;background:transparent;color:inherit;font-size:12px;padding:4px 10px;",
+      "border-radius:6px;cursor:pointer;opacity:.72;transition:background .15s,opacity .15s;}",
+      ".wb-seg-btn:hover{opacity:1;}",
+      ".wb-seg-btn.is-active{background:var(--wb-panel-bg);opacity:1;font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.15);}",
+      ".wb-search{flex:1;min-width:140px;font:12px/1.4 inherit;color:inherit;background:var(--wb-input-bg);",
+      "border:1px solid var(--wb-border-strong);border-radius:8px;padding:6px 10px;outline:none;",
+      "transition:border-color .15s;}",
+      ".wb-search:focus{border-color:var(--wb-focus);}",
+      ".wb-body{padding:10px 16px 12px;overflow:auto;flex:1;min-height:0;}",
+      ".wb-body section{margin:10px 0;padding:12px 14px;border:1px solid var(--wb-border);",
+      "border-radius:12px;background:var(--wb-surface);transition:opacity .15s,border-color .15s;}",
+      ".wb-body section.is-disabled{opacity:.72;}",
+      ".wb-mod-head{display:flex;align-items:center;gap:8px;}",
+      ".wb-mod-toggle{border:0;background:transparent;color:inherit;cursor:pointer;flex:none;",
+      "width:22px;height:22px;border-radius:6px;font-size:11px;padding:0;line-height:1;opacity:.7;}",
+      ".wb-mod-toggle:hover{background:var(--wb-hover-bg);opacity:1;}",
       ".wb-mod-icon{flex:none;width:26px;height:26px;border-radius:8px;",
       "background:var(--wb-muted-bg);display:flex;align-items:center;justify-content:center;font-size:14px;}",
+      ".wb-mod-icon svg{display:block;}",
       ".wb-mod-title{display:flex;align-items:center;gap:8px;flex:1;min-width:0;flex-wrap:wrap;}",
       ".wb-mod-name{font-size:13px;font-weight:700;}",
+      ".wb-mod-body{padding-top:10px;margin-top:10px;border-top:1px dashed var(--wb-border);}",
       ".wb-switch{position:relative;width:38px;height:21px;flex:none;cursor:pointer;}",
       ".wb-switch input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer;}",
       ".wb-switch i{display:block;width:38px;height:21px;border-radius:999px;",
@@ -1286,17 +1311,19 @@
       "border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.35);transition:transform .2s;}",
       ".wb-switch input:checked + i{background:var(--wb-switch-on);}",
       ".wb-switch input:checked + i::after{transform:translateX(17px);}",
-      ".wb-scope{margin-top:8px;font-size:12px;opacity:.65;}",
+      ".wb-scope{margin:0 0 8px;font-size:12px;opacity:.65;}",
       ".wb-scope code{font-family:Consolas,Monaco,monospace;}",
-      ".wb-chip{font-size:11px;padding:2px 8px;border-radius:999px;font-weight:600;}",
+      ".wb-chip{font-size:11px;padding:2px 8px;border-radius:999px;font-weight:600;white-space:nowrap;}",
       ".wb-chip.on{background:var(--wb-chip-on-bg);color:var(--wb-chip-on-fg);}",
       ".wb-chip.off{background:var(--wb-chip-off-bg);color:var(--wb-chip-off-fg);}",
+      ".wb-chip.warn{background:var(--wb-chip-warn-bg);color:var(--wb-chip-warn-fg);}",
+      ".wb-chip.muted{background:var(--wb-muted-bg);color:inherit;opacity:.65;font-weight:500;}",
       ".wb-btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center;}",
       ".wb-panel textarea{width:100%;min-height:72px;font:12px/1.6 Consolas,Monaco,monospace;",
       "color:inherit;background:var(--wb-input-bg);border:1px solid var(--wb-border-strong);",
       "border-radius:8px;padding:8px 10px;resize:vertical;outline:none;box-sizing:border-box;",
       "transition:border-color .15s;}",
-      ".wb-panel textarea.small{min-height:44px;margin-top:8px;}",
+      ".wb-panel textarea.small{min-height:40px;margin-top:6px;}",
       ".wb-panel textarea:focus{border-color:var(--wb-focus);}",
       ".wb-panel input[type=number]{font:12px/1.4 Consolas,Monaco,monospace;color:inherit;",
       "background:var(--wb-input-bg);border:1px solid var(--wb-border-strong);border-radius:6px;",
@@ -1307,12 +1334,39 @@
       "padding:4px 6px;outline:none;max-width:200px;transition:border-color .15s;}",
       ".wb-panel select:focus{border-color:var(--wb-focus);}",
       ".wb-panel select option{color:var(--wb-option-fg);background:var(--wb-option-bg);}",
-      ".wb-setting{display:flex;align-items:center;gap:6px;font-size:12px;opacity:.85;}",
-      ".wb-setting-bool{gap:10px;}",
-      ".wb-hint{font-size:12px;opacity:.6;line-height:1.7;margin:12px 2px 4px;}",
+      ".wb-settings{display:flex;flex-direction:column;gap:10px;margin-top:10px;}",
+      ".wb-field{display:flex;align-items:center;justify-content:space-between;gap:12px;}",
+      ".wb-field-label{display:flex;flex-direction:column;gap:2px;min-width:0;}",
+      ".wb-field-title{font-size:12.5px;font-weight:600;opacity:.9;}",
+      ".wb-field-hint{font-size:11px;opacity:.55;}",
+      ".wb-field-error{display:none;font-size:11px;color:var(--wb-dirty);font-weight:600;}",
+      ".wb-field.has-error .wb-field-error{display:block;}",
+      ".wb-field.has-error input[type=number]{border-color:var(--wb-dirty);}",
+      ".wb-field-control{flex:none;display:flex;align-items:center;gap:6px;}",
+      ".wb-setting{display:flex;align-items:center;gap:8px;font-size:12px;opacity:.85;}",
+      ".wb-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;min-height:22px;}",
+      ".wb-tag{display:inline-flex;align-items:center;gap:4px;font-size:11px;",
+      "font-family:Consolas,Monaco,monospace;background:var(--wb-muted-bg);border-radius:999px;padding:2px 4px 2px 8px;}",
+      ".wb-tag-x{border:0;background:transparent;color:inherit;cursor:pointer;font-size:12px;",
+      "line-height:1;padding:0 3px;border-radius:999px;opacity:.65;}",
+      ".wb-tag-x:hover{background:var(--wb-hover-bg);opacity:1;}",
+      ".wb-tags-empty{font-size:11px;opacity:.45;}",
+      ".wb-tag-input{width:100%;font:12px/1.4 Consolas,Monaco,monospace;color:inherit;",
+      "background:var(--wb-input-bg);border:1px solid var(--wb-border-strong);border-radius:8px;",
+      "padding:6px 9px;outline:none;margin-top:6px;box-sizing:border-box;transition:border-color .15s;}",
+      ".wb-tag-input:focus{border-color:var(--wb-focus);}",
+      ".wb-mod-actions{margin-top:10px;padding-top:8px;border-top:1px dashed var(--wb-border);}",
+      ".wb-link-btn{border-color:transparent;padding:6px 8px;font-size:12px;opacity:.68;}",
+      ".wb-link-btn:hover{opacity:1;}",
+      ".wb-empty{padding:24px 12px;text-align:center;font-size:12px;opacity:.6;}",
+      ".wb-hint{font-size:11.5px;opacity:.58;line-height:1.7;margin:10px 2px 4px;}",
       ".wb-hint code,.wb-body code{font-family:Consolas,Monaco,monospace;}",
-      ".wb-footer{display:flex;align-items:center;gap:8px;padding:12px 18px;",
-      "border-top:1px solid var(--wb-border);position:sticky;bottom:0;background:inherit;}",
+      ".wb-prefs,.wb-manage{margin:12px 0;padding:10px 12px;border:1px solid var(--wb-border);",
+      "border-radius:12px;background:var(--wb-surface);}",
+      ".wb-section-title{font-size:12px;font-weight:700;opacity:.75;margin-bottom:8px;}",
+      ".wb-prefs-row{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:center;}",
+      ".wb-footer{display:flex;align-items:center;gap:8px;padding:12px 18px;flex:none;",
+      "border-top:1px solid var(--wb-border);}",
       ".wb-foot-hint{font-size:12px;opacity:.6;transition:color .2s,opacity .2s;}",
       ".wb-foot-hint.dirty{opacity:1;color:var(--wb-dirty);font-weight:600;}",
       ".wb-spacer{flex:1;}",
@@ -1330,11 +1384,15 @@
 
       // 键盘焦点：按钮 / 输入框 / 下拉 / 文本框统一轮廓；开关用滑块外圈阴影
       ".wb-panel button:focus-visible,.wb-panel textarea:focus-visible,",
-      ".wb-panel input[type=number]:focus-visible,.wb-panel select:focus-visible{",
+      ".wb-panel input:focus-visible,.wb-panel select:focus-visible{",
       "outline:2px solid var(--wb-focus);outline-offset:2px;}",
       ".wb-panel .wb-switch input:focus-visible{outline:none;}",
       ".wb-panel .wb-switch input:focus-visible + i{",
-      "box-shadow:0 0 0 2px var(--wb-panel-bg),0 0 0 4px var(--wb-accent);}"
+      "box-shadow:0 0 0 2px var(--wb-panel-bg),0 0 0 4px var(--wb-accent);}",
+      "@media (max-width:600px){.wb-panel{width:calc(100vw - 16px);max-height:92vh;border-radius:12px;}",
+      ".wb-header{padding:12px 14px;}.wb-toolbar{padding:8px 14px;}.wb-body{padding:8px 10px;}",
+      ".wb-footer{padding:10px 14px;}}",
+      "@media (prefers-reduced-motion:reduce){.wb-switch i,.wb-switch i::after,.wb-btn,.wb-toast{transition:none;}}"
     ].join("\n");
   }
   /* ==========================================================
@@ -2260,21 +2318,93 @@
   });
   /* ==========================================================
    * 十六、设置面板（按已注册模块自动生成区块）
+   * 结构：头部（标题 / 当前站点 / 生效摘要）→ 工具栏（站点过滤 / 搜索）
+   *      → 可滚动模块列表（折叠卡片、表单行、标签化黑名单）→ 全局偏好
+   *      → 配置管理（导出 / 导入 / 恢复默认）→ 底部保存栏
+   * 交互：默认只看本站适用模块，不适用模块折叠进「全部模块」；模块可折叠；
+   *      搜索跨全部模块匹配；有未保存改动时关闭需确认；Ctrl/Cmd+S 保存。
    * ========================================================== */
-  function panelActionButton(act, text) {
-    var b = el("button", "wb-btn");
+  var panelDirty = false;
+  var panelFilter = "site"; // "site" | "all"
+  var panelQuery = "";
+  var panelExpand = Object.create(null);
+  var panelLastFocus = null;
+
+  // 统一单色线性 SVG 图标（16x16 viewBox，currentColor，随主题 / 禁用状态自动着色）
+  var WB_ICON_SVG_ATTRS =
+    'viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" ' +
+    'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
+  var WB_ICON_PATHS = {
+    settings: '<circle cx="8" cy="8" r="2.1"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1"/>',
+    backToTop: '<path d="M8 13V3M4 7l4-4 4 4"/>',
+    biliRandom: '<path d="M2.5 4.2l3.4 3.8-3.4 3.8zM8.1 4.2l3.4 3.8-3.4 3.8z"/>',
+    xueqiuWide: '<path d="M2 12l3.5-4 2.6 2.2L12 5M10.5 5H13v2.5"/>',
+    xueqiuNav: '<path d="M2.5 4h11M2.5 8h11M2.5 12h7"/>',
+    xSidebarHide: '<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M9.5 3v10"/>',
+    zhihuWide: '<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M5 6.5h6M5 9.5h4"/>'
+  };
+  var WB_ICON_FALLBACK = '<circle cx="8" cy="8" r="5"/>';
+
+  function wbIconSvg(key) {
+    var span = el("span", "wb-icon");
+    span.innerHTML = "<svg " + WB_ICON_SVG_ATTRS + ">" +
+      (WB_ICON_PATHS[key] || WB_ICON_FALLBACK) + "</svg>";
+    return span;
+  }
+
+  function panelActionButton(act, text, extraClass) {
+    var b = el("button", "wb-btn" + (extraClass ? " " + extraClass : ""));
     b.setAttribute("data-act", act);
     b.textContent = text;
     return b;
   }
 
+  function panelModuleApplicable(def) {
+    if (!def || !def.hosts || !def.hosts.length) return true;
+    var host = location.hostname || "";
+    for (var i = 0; i < def.hosts.length; i++) {
+      if (hostMatchesPattern(host, def.hosts[i])) return true;
+    }
+    return false;
+  }
+
+  function panelModuleMatchesQuery(def, q) {
+    if (!q) return true;
+    var parts = [def.id, def.label || "", (def.hosts || []).join(" ")];
+    (def.actions || []).forEach(function (a) { parts.push(a.label || ""); });
+    (def.settings || []).forEach(function (s) { parts.push(s.label || "", s.key || ""); });
+    var m = (config && config.modules && config.modules[def.id]) || {};
+    if (m.blacklist && m.blacklist.length) parts.push(m.blacklist.join(" "));
+    return parts.join(" ").toLowerCase().indexOf(q) >= 0;
+  }
+
   // spec = { key, label, type?: "number"|"boolean"|"select", min?, max?, step?, options? }
-  function settingControl(id, spec) {
+  function settingControl(id, def, spec) {
     var type = spec.type || "number";
+    var field = el("div", "wb-field");
+    var labelWrap = el("div", "wb-field-label");
+    var text = el("span", "wb-field-title");
+    text.textContent = spec.label;
+    labelWrap.appendChild(text);
+    var hintText = "";
+    if (type === "number") {
+      hintText = "默认 " + def.defaults[spec.key];
+      if (spec.min !== undefined && spec.max !== undefined) {
+        hintText += " · 范围 " + spec.min + "~" + spec.max;
+      }
+    }
+    if (hintText) {
+      var hint = el("span", "wb-field-hint");
+      hint.textContent = hintText;
+      labelWrap.appendChild(hint);
+    }
+    var err = el("span", "wb-field-error");
+    err.setAttribute("data-field-error", "");
+    labelWrap.appendChild(err);
+    field.appendChild(labelWrap);
+
+    var ctrl = el("div", "wb-field-control");
     if (type === "boolean") {
-      var wrap = el("div", "wb-setting wb-setting-bool");
-      var text = el("span");
-      text.textContent = spec.label;
       var sw = el("label", "wb-switch");
       var cb = document.createElement("input");
       cb.type = "checkbox";
@@ -2283,34 +2413,34 @@
       cb.setAttribute("aria-label", spec.label);
       sw.appendChild(cb);
       sw.appendChild(el("i"));
-      wrap.appendChild(text);
-      wrap.appendChild(sw);
-      return wrap;
-    }
-    var label = el("label", "wb-setting");
-    label.textContent = spec.label;
-    var inp;
-    if (type === "select") {
-      inp = document.createElement("select");
+      ctrl.appendChild(sw);
+    } else if (type === "select") {
+      var sel = document.createElement("select");
+      sel.setAttribute("data-mod-setting", id);
+      sel.setAttribute("data-setting-key", spec.key);
+      sel.setAttribute("aria-label", spec.label);
       var opts = spec.options || [];
       for (var i = 0; i < opts.length; i++) {
         var o = document.createElement("option");
         o.value = String(opts[i].value);
         o.textContent = opts[i].label;
-        inp.appendChild(o);
+        sel.appendChild(o);
       }
+      ctrl.appendChild(sel);
     } else {
-      inp = document.createElement("input");
+      var inp = document.createElement("input");
       inp.type = "number";
+      inp.setAttribute("data-mod-setting", id);
+      inp.setAttribute("data-setting-key", spec.key);
+      inp.setAttribute("aria-label", spec.label);
       if (spec.min !== undefined) inp.min = String(spec.min);
       if (spec.max !== undefined) inp.max = String(spec.max);
       if (spec.step !== undefined) inp.step = String(spec.step);
-      inp.style.cssText = "width:90px;";
+      inp.style.cssText = "width:96px;";
+      ctrl.appendChild(inp);
     }
-    inp.setAttribute("data-mod-setting", id);
-    inp.setAttribute("data-setting-key", spec.key);
-    label.appendChild(inp);
-    return label;
+    field.appendChild(ctrl);
+    return field;
   }
 
   function settingControlEl(id, key) {
@@ -2323,6 +2453,47 @@
     var type = (spec && spec.type) || "number";
     if (type === "boolean") inp.checked = !!val;
     else inp.value = String(val);
+  }
+
+  // 字段级校验提示：在对应 .wb-field 下方显示错误文案并标记 aria-invalid
+  function setFieldError(inp, msg) {
+    if (!inp || !inp.closest) return;
+    var field = inp.closest(".wb-field");
+    if (!field) return;
+    var err = field.querySelector("[data-field-error]");
+    var has = !!msg;
+    field.classList.toggle("has-error", has);
+    if (err) err.textContent = msg || "";
+    if (has) inp.setAttribute("aria-invalid", "true");
+    else inp.removeAttribute("aria-invalid");
+  }
+
+  function validateSettingInput(inp, spec) {
+    var type = (spec && spec.type) || "number";
+    if (type !== "number") {
+      setFieldError(inp, "");
+      return true;
+    }
+    var raw = String(inp.value === undefined || inp.value === null ? "" : inp.value).trim();
+    if (raw === "") {
+      setFieldError(inp, "请输入数字");
+      return false;
+    }
+    var v = Number(raw);
+    if (!isFinite(v)) {
+      setFieldError(inp, "请输入有效数字");
+      return false;
+    }
+    if (typeof spec.min === "number" && v < spec.min) {
+      setFieldError(inp, "最小 " + spec.min + (typeof spec.max === "number" ? "，最大 " + spec.max : ""));
+      return false;
+    }
+    if (typeof spec.max === "number" && v > spec.max) {
+      setFieldError(inp, "最大 " + spec.max + (typeof spec.min === "number" ? "，最小 " + spec.min : ""));
+      return false;
+    }
+    setFieldError(inp, "");
+    return true;
   }
 
   // 设置面板懒构建：首次打开时才生成面板 DOM，页面加载阶段不构建全部模块区块
@@ -2339,35 +2510,76 @@
   function buildPanel(root) {
     panel = el("div", "wb-overlay");
     var card = el("div", "wb-panel");
+    card.setAttribute("role", "dialog");
+    card.setAttribute("aria-modal", "true");
+    card.setAttribute("aria-labelledby", "wb-panel-title");
 
-    /* 头部：标题 + 当前网站 */
+    /* 头部：标题 + 当前网站 + 生效摘要 + 关闭 */
     var head = el("div", "wb-header");
     var title = el("span", "wb-title");
-    title.textContent = "⚙️ 网页助手";
+    title.id = "wb-panel-title";
+    title.appendChild(wbIconSvg("settings"));
+    var titleText = el("span");
+    titleText.textContent = "网页助手";
+    title.appendChild(titleText);
     var hostPill = el("code", "wb-host-pill");
     hostPill.textContent = location.hostname || "(未知)";
     hostPill.title = "当前网站";
+    var summary = el("span", "wb-summary");
+    summary.setAttribute("data-role", "panel-summary");
     var closeBtn = el("button", "wb-close");
+    closeBtn.type = "button";
     closeBtn.textContent = "✕";
-    closeBtn.title = "关闭";
+    closeBtn.title = "关闭 (Esc)";
+    closeBtn.setAttribute("aria-label", "关闭设置面板");
     closeBtn.setAttribute("data-act", "close");
     head.appendChild(title);
     head.appendChild(hostPill);
+    head.appendChild(summary);
     head.appendChild(closeBtn);
     card.appendChild(head);
 
-    /* 内容区 */
-    var body = el("div", "wb-body");
+    /* 工具栏：站点过滤 + 搜索 */
+    var toolbar = el("div", "wb-toolbar");
+    var seg = el("div", "wb-seg");
+    seg.setAttribute("role", "tablist");
+    seg.setAttribute("aria-label", "模块范围");
+    var segSite = panelActionButton("filter-site", "本站适用", "wb-seg-btn is-active");
+    segSite.setAttribute("role", "tab");
+    segSite.setAttribute("aria-selected", "true");
+    var segAll = panelActionButton("filter-all", "全部模块", "wb-seg-btn");
+    segAll.setAttribute("role", "tab");
+    segAll.setAttribute("aria-selected", "false");
+    seg.appendChild(segSite);
+    seg.appendChild(segAll);
+    var search = document.createElement("input");
+    search.type = "search";
+    search.className = "wb-search";
+    search.setAttribute("data-role", "panel-search");
+    search.setAttribute("aria-label", "搜索模块或设置");
+    search.placeholder = "搜索模块、设置或域名…";
+    search.autocomplete = "off";
+    search.spellcheck = false;
+    toolbar.appendChild(seg);
+    toolbar.appendChild(search);
+    card.appendChild(toolbar);
 
-    /* 各模块区块（自动生成） */
+    /* 内容区（滚动） */
+    var body = el("div", "wb-body");
+    var modList = el("div", "wb-mod-list");
+
     MODULE_DEFS.forEach(function (def) {
       var sec = el("section");
       sec.setAttribute("data-module", def.id);
 
-      /* 模块头：图标徽章 + 名称 + 状态标签 + 开关 */
+      /* 模块头：折叠按钮 + 图标 + 名称 + 状态标签 + 开关 */
       var modHead = el("div", "wb-mod-head");
-      var badge = el("span", "wb-mod-icon");
-      badge.textContent = def.icon;
+      var toggle = panelActionButton("toggle:" + def.id, "▸", "wb-mod-toggle");
+      toggle.setAttribute("aria-expanded", "false");
+      toggle.setAttribute("aria-controls", "wb-mod-body-" + def.id);
+      toggle.setAttribute("aria-label", "展开或收起 " + def.label);
+      var badge = wbIconSvg(def.id);
+      badge.classList.add("wb-mod-icon");
       var titleWrap = el("div", "wb-mod-title");
       var modName = el("span", "wb-mod-name");
       modName.textContent = def.label;
@@ -2382,56 +2594,100 @@
       cb.setAttribute("aria-label", "启用 " + def.label);
       lab.appendChild(cb);
       lab.appendChild(el("i"));
+      modHead.appendChild(toggle);
       modHead.appendChild(badge);
       modHead.appendChild(titleWrap);
       modHead.appendChild(lab);
       sec.appendChild(modHead);
 
+      var modBody = el("div", "wb-mod-body");
+      modBody.id = "wb-mod-body-" + def.id;
+      modBody.setAttribute("data-role", "mod-body");
+
       if (def.hosts) {
         // 站点专属模块不设黑名单：能填的域名只有作用域自身，等价于模块开关
         var scope = el("div", "wb-scope");
-        scope.textContent = "作用域：" + def.hosts.join("、");
-        sec.appendChild(scope);
+        scope.appendChild(document.createTextNode("作用域："));
+        def.hosts.forEach(function (h, idx) {
+          if (idx) scope.appendChild(document.createTextNode("、"));
+          var code = document.createElement("code");
+          code.textContent = h;
+          scope.appendChild(code);
+        });
+        modBody.appendChild(scope);
       } else {
-        var ta = el("textarea", "small");
+        var blLabel = el("div", "wb-field-label");
+        var blTitle = el("span", "wb-field-title");
+        blTitle.textContent = "本模块黑名单（仅禁用本功能）";
+        var blHint = el("span", "wb-field-hint");
+        blHint.textContent = "输入域名后回车添加，或直接编辑下方多行文本";
+        blLabel.appendChild(blTitle);
+        blLabel.appendChild(blHint);
+        modBody.appendChild(blLabel);
+
+        var tags = el("div", "wb-tags");
+        tags.setAttribute("data-role", "blacklist-tags");
+        tags.setAttribute("data-for", def.id);
+        modBody.appendChild(tags);
+
+        var tagInput = document.createElement("input");
+        tagInput.type = "text";
+        tagInput.className = "wb-tag-input";
+        tagInput.setAttribute("data-role", "blacklist-input");
+        tagInput.setAttribute("data-for", def.id);
+        tagInput.setAttribute("aria-label", def.label + " 黑名单添加域名");
+        tagInput.placeholder = "添加域名（支持 example.com / *.example.com / *）";
+        modBody.appendChild(tagInput);
+
+        var ta = document.createElement("textarea");
+        ta.className = "small";
         ta.setAttribute("data-mod-blacklist", def.id);
         ta.spellcheck = false;
-        ta.placeholder = "本模块黑名单（仅禁用本功能），每行一条";
-        sec.appendChild(ta);
+        ta.setAttribute("aria-label", def.label + " 黑名单文本");
+        ta.placeholder = "每行一条";
+        modBody.appendChild(ta);
 
         var row = el("div", "wb-btnrow");
-        row.appendChild(panelActionButton("add:" + def.id, "＋ 把当前网站加入本模块黑名单"));
-        row.appendChild(panelActionButton("remove:" + def.id, "从本模块黑名单移除"));
-        sec.appendChild(row);
+        row.appendChild(panelActionButton("add:" + def.id, "＋ 加入当前网站"));
+        row.appendChild(panelActionButton("remove:" + def.id, "移除当前网站"));
+        modBody.appendChild(row);
       }
 
-      // 声明式数字设置：模块给出 spec，面板统一渲染（校验与夹取在保存时做）
-      var box = null;
+      // 声明式设置：模块给出 spec，面板按表单行统一渲染（校验与夹取在保存时做）
       if (def.settings && def.settings.length) {
-        box = el("div", "wb-btnrow");
+        var box = el("div", "wb-settings");
         for (var si = 0; si < def.settings.length; si++) {
-          box.appendChild(settingControl(def.id, def.settings[si]));
+          box.appendChild(settingControl(def.id, def, def.settings[si]));
         }
+        modBody.appendChild(box);
       }
-      // 自定义控件的逃生口：非数字类设置（下拉、多选等）仍可用 renderSettings
+      // 自定义控件的逃生口：非声明式设置仍可用 renderSettings
       if (def.renderSettings) {
-        if (!box) box = el("div", "wb-btnrow");
-        try { def.renderSettings(box); } catch (e) { /* ignore */ }
+        var custom = el("div", "wb-btnrow");
+        try { def.renderSettings(custom); } catch (e) { /* ignore */ }
+        if (custom.childNodes.length) modBody.appendChild(custom);
       }
-      if (box && box.childNodes.length) sec.appendChild(box);
 
-      // 模块动作（如「重置悬浮球位置」）：由模块声明，面板只负责渲染与转发，
-      // 面板本身不认识任何具体模块，新增模块无需改动这里
+      // 模块动作 + 本模块恢复默认
+      var actRow = el("div", "wb-btnrow wb-mod-actions");
       if (def.actions && def.actions.length) {
-        var actRow = el("div", "wb-btnrow");
         for (var ai = 0; ai < def.actions.length; ai++) {
           actRow.appendChild(panelActionButton(
             "mod:" + def.id + ":" + def.actions[ai].id, def.actions[ai].label));
         }
-        sec.appendChild(actRow);
       }
-      body.appendChild(sec);
+      actRow.appendChild(panelActionButton("reset-module:" + def.id, "恢复本模块默认", "wb-link-btn"));
+      modBody.appendChild(actRow);
+
+      sec.appendChild(modBody);
+      modList.appendChild(sec);
     });
+    body.appendChild(modList);
+    var empty = el("div", "wb-empty");
+    empty.setAttribute("data-role", "panel-empty");
+    empty.hidden = true;
+    empty.textContent = "没有匹配的模块或设置";
+    body.appendChild(empty);
 
     /* 提示 */
     var hint = el("p", "wb-hint");
@@ -2441,11 +2697,17 @@
     body.appendChild(hint);
 
     /* 界面偏好（全局，不分模块）：主题 + 调试日志，随「保存」一起写入配置 */
-    var prefs = el("div", "wb-btnrow");
+    var prefs = el("div", "wb-prefs");
+    var prefsTitle = el("div", "wb-section-title");
+    prefsTitle.textContent = "界面与调试";
+    prefs.appendChild(prefsTitle);
+    var prefsRow = el("div", "wb-prefs-row");
     var themeLab = el("label", "wb-setting");
-    themeLab.textContent = "界面主题：";
+    var themeText = el("span");
+    themeText.textContent = "界面主题";
     var themeSel = document.createElement("select");
     themeSel.setAttribute("data-role", "theme-select");
+    themeSel.setAttribute("aria-label", "界面主题");
     var themeOpts = [
       { value: "auto", label: "自动（跟随页面 / 系统）" },
       { value: "light", label: "浅色" },
@@ -2457,8 +2719,9 @@
       opt.textContent = themeOpts[ti].label;
       themeSel.appendChild(opt);
     }
+    themeLab.appendChild(themeText);
     themeLab.appendChild(themeSel);
-    prefs.appendChild(themeLab);
+    prefsRow.appendChild(themeLab);
 
     var dbgWrap = el("div", "wb-setting wb-setting-bool");
     var dbgText = el("span");
@@ -2472,26 +2735,32 @@
     dbgSw.appendChild(el("i"));
     dbgWrap.appendChild(dbgText);
     dbgWrap.appendChild(dbgSw);
-    prefs.appendChild(dbgWrap);
+    prefsRow.appendChild(dbgWrap);
+    prefs.appendChild(prefsRow);
     body.appendChild(prefs);
 
-    /* 配置备份：导出 / 导入 / 恢复默认（跨设备迁移与误操作恢复） */
+    /* 配置管理：导出 / 导入 / 恢复默认 */
+    var manage = el("div", "wb-manage");
+    var manageTitle = el("div", "wb-section-title");
+    manageTitle.textContent = "配置管理";
+    manage.appendChild(manageTitle);
     var backupRow = el("div", "wb-btnrow");
     backupRow.appendChild(panelActionButton("config-export", "导出配置"));
     backupRow.appendChild(panelActionButton("config-import", "导入配置"));
     backupRow.appendChild(panelActionButton("config-reset", "恢复默认"));
-    body.appendChild(backupRow);
+    manage.appendChild(backupRow);
     var importInput = document.createElement("input");
     importInput.type = "file";
     importInput.accept = ".json,application/json";
     importInput.style.display = "none";
     importInput.setAttribute("data-role", "config-import");
     importInput.addEventListener("change", function () { importConfigFile(importInput); });
-    body.appendChild(importInput);
+    manage.appendChild(importInput);
+    body.appendChild(manage);
 
     card.appendChild(body);
 
-    /* 底部 */
+    /* 底部（固定） */
     var foot = el("div", "wb-footer");
     var footHint = el("span", "wb-foot-hint");
     footHint.setAttribute("data-role", "foot-hint");
@@ -2499,7 +2768,9 @@
     foot.appendChild(footHint);
     foot.appendChild(el("span", "wb-spacer"));
     foot.appendChild(panelActionButton("close", "取消"));
-    var saveBtn = el("button", "wb-btn wb-primary");
+    var saveBtn = document.createElement("button");
+    saveBtn.type = "button";
+    saveBtn.className = "wb-btn wb-primary";
     saveBtn.setAttribute("data-act", "save");
     saveBtn.textContent = "保存";
     foot.appendChild(saveBtn);
@@ -2512,23 +2783,230 @@
     panel.addEventListener("mousedown", function (e) {
       if (e.target === panel) closePanel(); // 点击遮罩关闭
     });
-    panel.addEventListener("input", function () { setDirtyHint(true); });
-    panel.addEventListener("change", function () { setDirtyHint(true); });
+    panel.addEventListener("input", function (e) {
+      var t = e.target;
+      if (t && t.getAttribute && t.getAttribute("data-role") === "panel-search") {
+        panelQuery = String(t.value || "").trim().toLowerCase();
+        applyPanelFilter();
+        return;
+      }
+      if (t && t.tagName === "TEXTAREA" && t.getAttribute("data-mod-blacklist")) {
+        renderBlacklistTags(t.getAttribute("data-mod-blacklist"));
+      }
+      if (t && t.getAttribute && t.getAttribute("data-mod-setting")) {
+        var modId = t.getAttribute("data-mod-setting");
+        validateSettingInput(
+          t, findSettingSpec(moduleDef(modId), t.getAttribute("data-setting-key")));
+      }
+      setDirtyHint(true);
+    });
+    panel.addEventListener("change", function (e) {
+      var t = e.target;
+      if (t && t.tagName === "TEXTAREA" && t.getAttribute("data-mod-blacklist")) {
+        renderBlacklistTags(t.getAttribute("data-mod-blacklist"));
+      }
+      if (t && t.getAttribute && t.getAttribute("data-mod-setting")) {
+        var modId = t.getAttribute("data-mod-setting");
+        validateSettingInput(
+          t, findSettingSpec(moduleDef(modId), t.getAttribute("data-setting-key")));
+      }
+      setDirtyHint(true);
+    });
+    panel.addEventListener("keydown", function (e) {
+      var t = e.target;
+      if ((e.ctrlKey || e.metaKey) && (e.key === "s" || e.key === "S")) {
+        e.preventDefault();
+        saveFromPanel();
+        return;
+      }
+      if (e.key === "Enter" && t && t.getAttribute &&
+          t.getAttribute("data-role") === "blacklist-input") {
+        e.preventDefault();
+        addTagToBlacklist(t.getAttribute("data-for"), t.value);
+        t.value = "";
+        return;
+      }
+      if (e.key === "Tab") trapPanelFocus(e);
+    });
     panel.addEventListener("click", function (e) {
       var btn = e.target.closest ? e.target.closest("button[data-act]") : null;
       if (!btn) return;
       var act = btn.getAttribute("data-act");
       if (act === "save") saveFromPanel();
       else if (act === "close") closePanel();
+      else if (act === "filter-site" || act === "filter-all") setPanelFilter(act === "filter-site" ? "site" : "all");
+      else if (act.indexOf("toggle:") === 0) toggleModuleSection(act.slice(7));
+      else if (act.indexOf("reset-module:") === 0) resetModuleControls(act.slice(13));
       else if (act === "config-export") exportConfigFile();
       else if (act === "config-import") {
         var inp = panel.querySelector('[data-role="config-import"]');
         if (inp) { inp.value = ""; inp.click(); }
       } else if (act === "config-reset") resetConfigDefaults();
-      else if (act.indexOf("add:") === 0) addHostToTextarea(moduleTa(act.slice(4)));
+      else if (act.indexOf("rmtag:") === 0) {
+        var parts = act.split(":");
+        removeBlacklistTag(parts[1], parseInt(parts[2], 10));
+      } else if (act.indexOf("add:") === 0) addHostToTextarea(moduleTa(act.slice(4)));
       else if (act.indexOf("remove:") === 0) removeHostFromTextarea(moduleTa(act.slice(4)));
       else if (act.indexOf("mod:") === 0) runModuleAction(act.slice(4));
     });
+  }
+
+  /* ---------------- 模块过滤 / 折叠 / 黑名单标签 ---------------- */
+  function setPanelFilter(mode) {
+    panelFilter = mode === "all" ? "all" : "site";
+    var siteBtn = panel.querySelector('[data-act="filter-site"]');
+    var allBtn = panel.querySelector('[data-act="filter-all"]');
+    if (siteBtn) {
+      siteBtn.classList.toggle("is-active", panelFilter === "site");
+      siteBtn.setAttribute("aria-selected", panelFilter === "site" ? "true" : "false");
+    }
+    if (allBtn) {
+      allBtn.classList.toggle("is-active", panelFilter === "all");
+      allBtn.setAttribute("aria-selected", panelFilter === "all" ? "true" : "false");
+    }
+    applyPanelFilter();
+  }
+
+  function applyPanelFilter() {
+    if (!panel) return;
+    var list = panel.querySelector(".wb-mod-list");
+    if (!list) return;
+    var shown = 0;
+    MODULE_DEFS.forEach(function (def) {
+      var sec = list.querySelector('section[data-module="' + def.id + '"]');
+      if (!sec) return;
+      var matched = panelModuleMatchesQuery(def, panelQuery);
+      var visible = panelQuery ? matched : (panelFilter === "all" || panelModuleApplicable(def));
+      sec.hidden = !visible;
+      if (visible) {
+        shown++;
+        applyModuleExpanded(def.id, panelExpand[def.id] || !!panelQuery);
+      }
+    });
+    var empty = panel.querySelector('[data-role="panel-empty"]');
+    if (empty) empty.hidden = shown > 0;
+  }
+
+  function applyModuleExpanded(id, expanded) {
+    if (!panel) return;
+    var sec = panel.querySelector('.wb-mod-list section[data-module="' + id + '"]');
+    if (!sec) return;
+    var body = sec.querySelector('[data-role="mod-body"]');
+    var toggle = sec.querySelector(".wb-mod-toggle");
+    if (body) body.hidden = !expanded;
+    if (toggle) {
+      toggle.textContent = expanded ? "▾" : "▸";
+      toggle.setAttribute("aria-expanded", expanded ? "true" : "false");
+    }
+  }
+
+  function toggleModuleSection(id) {
+    panelExpand[id] = !panelExpand[id];
+    applyModuleExpanded(id, panelExpand[id]);
+  }
+
+  function renderBlacklistTags(id) {
+    if (!panel) return;
+    var tags = panel.querySelector('[data-role="blacklist-tags"][data-for="' + id + '"]');
+    var ta = moduleTa(id);
+    if (!tags || !ta) return;
+    tags.innerHTML = "";
+    var lines = parseLines(ta.value);
+    if (!lines.length) {
+      var none = el("span", "wb-tags-empty");
+      none.textContent = "暂无黑名单";
+      tags.appendChild(none);
+      return;
+    }
+    lines.forEach(function (p, idx) {
+      var chip = el("span", "wb-tag");
+      var txt = el("span");
+      txt.textContent = p;
+      var x = document.createElement("button");
+      x.type = "button";
+      x.className = "wb-tag-x";
+      x.textContent = "×";
+      x.setAttribute("data-act", "rmtag:" + id + ":" + idx);
+      x.setAttribute("aria-label", "移除 " + p);
+      chip.appendChild(txt);
+      chip.appendChild(x);
+      tags.appendChild(chip);
+    });
+  }
+
+  function addTagToBlacklist(id, raw) {
+    var value = String(raw || "").trim();
+    if (!value) return;
+    var ta = moduleTa(id);
+    if (!ta) return;
+    var lines = parseLines(ta.value);
+    parseLines(value).forEach(function (item) {
+      if (lines.indexOf(item) < 0) lines.push(item);
+    });
+    ta.value = lines.join("\n");
+    renderBlacklistTags(id);
+    setDirtyHint(true);
+  }
+
+  function removeBlacklistTag(id, idx) {
+    var ta = moduleTa(id);
+    if (!ta || isNaN(idx)) return;
+    var lines = parseLines(ta.value);
+    if (idx < 0 || idx >= lines.length) return;
+    lines.splice(idx, 1);
+    ta.value = lines.join("\n");
+    renderBlacklistTags(id);
+    setDirtyHint(true);
+  }
+
+  // 单模块恢复默认：只改面板控件，点「保存」后生效
+  function resetModuleControls(id) {
+    var def = moduleDef(id);
+    if (!def || !panel) return;
+    var cb = panel.querySelector('input[data-mod-enable="' + id + '"]');
+    if (cb) cb.checked = true;
+    var ta = moduleTa(id);
+    if (ta) {
+      ta.value = "";
+      renderBlacklistTags(id);
+    }
+    var d = def.defaults || {};
+    for (var k in d) {
+      if (!Object.prototype.hasOwnProperty.call(d, k)) continue;
+      var inp = settingControlEl(id, k);
+      if (!inp) continue;
+      applyControlValue(inp, findSettingSpec(def, k), d[k]);
+      setFieldError(inp, "");
+    }
+    setDirtyHint(true);
+    toast("已恢复本模块默认，点击「保存」生效");
+  }
+
+  function trapPanelFocus(e) {
+    if (!panel) return;
+    var nodes = panel.querySelectorAll(
+      'button[data-act],input,select,textarea,[tabindex]:not([tabindex="-1"])');
+    var list = [];
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      if (n.disabled || n.hidden) continue;
+      var r = n.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1) continue;
+      // 折叠/隐藏区域内的控件不可聚焦
+      if (n.closest && n.closest('[hidden]')) continue;
+      list.push(n);
+    }
+    if (!list.length) return;
+    var root = panel.parentNode;
+    var active = root && root.activeElement;
+    var first = list[0], last = list[list.length - 1];
+    if (e.shiftKey && (active === first || !active || list.indexOf(active) < 0)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && (active === last || !active || list.indexOf(active) < 0)) {
+      e.preventDefault();
+      first.focus();
+    }
   }
 
   // 「mod:<模块 id>:<动作 id>」→ 交给模块自己执行
@@ -2549,6 +3027,41 @@
     return panel.querySelector('textarea[data-mod-blacklist="' + id + '"]');
   }
 
+  // 快捷操作只写入对应文本框，点「保存」后统一生效
+  function addHostToTextarea(ta) {
+    var host = location.hostname;
+    if (!ta || !host) return;
+    var lines = parseLines(ta.value);
+    var exists = lines.some(function (p) { return hostMatchesPattern(host, p); });
+    if (!exists) lines.push(host);
+    ta.value = lines.join("\n");
+    var id = ta.getAttribute("data-mod-blacklist");
+    if (id) renderBlacklistTags(id);
+    setDirtyHint(true);
+    toast("已写入，点击「保存」生效");
+  }
+
+  function removeHostFromTextarea(ta) {
+    if (!ta) return;
+    var host = location.hostname;
+    ta.value = parseLines(ta.value).filter(function (p) {
+      return !hostMatchesPattern(host, p);
+    }).join("\n");
+    var id = ta.getAttribute("data-mod-blacklist");
+    if (id) renderBlacklistTags(id);
+    setDirtyHint(true);
+    toast("已移除，点击「保存」生效");
+  }
+
+  // 底部状态提示：任何控件改动即标记「未保存」，保存 / 重开后复位
+  function setDirtyHint(dirty) {
+    panelDirty = !!dirty;
+    var h = panel && panel.querySelector('[data-role="foot-hint"]');
+    if (!h) return;
+    h.textContent = dirty ? "● 有未保存的更改（Ctrl/Cmd+S 保存）" : "更改后点击「保存」生效";
+    h.classList.toggle("dirty", dirty);
+  }
+
   // 应用一份新的完整配置（导入 / 恢复默认共用）：归一化 → 写回存储 → 主题 / 模块生命周期刷新
   function applyReplacedConfig(next, okMsg) {
     config = normalizeConfig(next);
@@ -2559,6 +3072,7 @@
       if (!isModuleActive(def.id)) return;
       try { if (def.refresh) def.refresh(); } catch (e) { /* ignore */ }
     });
+    panelExpand = Object.create(null);
     openPanel();
     toast(okMsg);
   }
@@ -2588,6 +3102,11 @@
   function importConfigFile(input) {
     var file = input && input.files && input.files[0];
     if (!file) return;
+    var doImport = true;
+    try {
+      doImport = window.confirm("导入配置会覆盖当前全部设置，确定继续？");
+    } catch (e) { doImport = true; }
+    if (!doImport) return;
     var reader = new FileReader();
     reader.onload = function () {
       var parsed = null;
@@ -2611,37 +3130,12 @@
     applyReplacedConfig({}, "已恢复默认设置");
   }
 
-  // 快捷操作只写入对应文本框，点「保存」后统一生效
-  function addHostToTextarea(ta) {
-    var host = location.hostname;
-    if (!ta || !host) return;
-    var lines = parseLines(ta.value);
-    var exists = lines.some(function (p) { return hostMatchesPattern(host, p); });
-    if (!exists) lines.push(host);
-    ta.value = lines.join("\n");
-    toast("已写入，点击「保存」生效");
-  }
-
-  function removeHostFromTextarea(ta) {
-    if (!ta) return;
-    var host = location.hostname;
-    ta.value = parseLines(ta.value).filter(function (p) {
-      return !hostMatchesPattern(host, p);
-    }).join("\n");
-    toast("已移除，点击「保存」生效");
-  }
-
-  // 底部状态提示：任何控件改动即标记「未保存」，保存 / 重开后复位
-  function setDirtyHint(dirty) {
-    var h = panel && panel.querySelector('[data-role="foot-hint"]');
-    if (!h) return;
-    h.textContent = dirty ? "● 有未保存的更改" : "更改后点击「保存」生效";
-    h.classList.toggle("dirty", dirty);
-  }
-
   function openPanel() {
     if (!config) return;
     if (!ensurePanel()) return;
+    if (!panel.classList.contains("open")) {
+      panelLastFocus = document.activeElement;
+    }
     wbApplyUiTheme(); // 自动主题按当前页面背景重新判定
     var themeSel = panel.querySelector('[data-role="theme-select"]');
     if (themeSel) themeSel.value = config.theme || "auto";
@@ -2649,10 +3143,16 @@
     if (dbgCb) dbgCb.checked = config.debug === true;
     MODULE_DEFS.forEach(function (def) {
       var m = config.modules[def.id] || {};
+      if (!Object.prototype.hasOwnProperty.call(panelExpand, def.id)) {
+        panelExpand[def.id] = panelModuleApplicable(def) && m.enabled !== false;
+      }
       var cb = panel.querySelector('input[data-mod-enable="' + def.id + '"]');
       if (cb) cb.checked = m.enabled !== false;
       var ta = moduleTa(def.id);
-      if (ta) ta.value = (m.blacklist || []).join("\n");
+      if (ta) {
+        ta.value = (m.blacklist || []).join("\n");
+        renderBlacklistTags(def.id);
+      }
       var d = def.defaults || {};
       for (var k in d) {
         if (!Object.prototype.hasOwnProperty.call(d, k)) continue;
@@ -2661,26 +3161,54 @@
         var spec = findSettingSpec(def, k);
         var val = (m[k] !== undefined) ? m[k] : d[k];
         applyControlValue(inp, spec, val);
+        setFieldError(inp, "");
       }
     });
+    var search = panel.querySelector('[data-role="panel-search"]');
+    if (search) search.value = panelQuery;
+    setPanelFilter(panelFilter);
     setDirtyHint(false);
     refreshSiteStatus();
     panel.classList.add("open");
+    if (search) {
+      try { search.focus(); } catch (e) { /* ignore */ }
+    }
   }
 
   function closePanel() {
-    if (panel) panel.classList.remove("open");
+    if (!panel || !panel.classList.contains("open")) return;
+    if (panelDirty) {
+      var ok = true;
+      try {
+        ok = window.confirm("有未保存的更改，确定放弃并关闭？");
+      } catch (e) { ok = true; }
+      if (!ok) return;
+    }
+    panel.classList.remove("open");
+    setDirtyHint(false);
+    var prev = panelLastFocus;
+    panelLastFocus = null;
+    if (prev && prev.focus) {
+      try { prev.focus(); } catch (e) { /* ignore */ }
+    }
   }
 
   function refreshSiteStatus() {
     if (!panel) return;
+    var active = 0;
     MODULE_DEFS.forEach(function (def) {
-      var chip = panel.querySelector('[data-mod-chip="' + def.id + '"]');
-      if (!chip) return;
       var st = moduleStatusHere(def.id);
-      chip.textContent = st.text;
-      chip.className = "wb-chip " + (st.on ? "on" : "off");
+      if (st.on) active++;
+      var chip = panel.querySelector('[data-mod-chip="' + def.id + '"]');
+      if (chip) {
+        chip.textContent = st.text;
+        chip.className = "wb-chip " + (st.tone || (st.on ? "on" : "off"));
+      }
+      var sec = panel.querySelector('.wb-mod-list section[data-module="' + def.id + '"]');
+      if (sec) sec.classList.toggle("is-disabled", !st.on);
     });
+    var summary = panel.querySelector('[data-role="panel-summary"]');
+    if (summary) summary.textContent = "本站生效 " + active + " / " + MODULE_DEFS.length;
   }
 
   function saveFromPanel() {
@@ -2699,6 +3227,7 @@
       if (!def.hosts) {
         var ta = moduleTa(def.id);
         m.blacklist = ta ? parseLines(ta.value) : (m.blacklist || []);
+        renderBlacklistTags(def.id);
       }
       var d = def.defaults || {};
       for (var k in d) {
@@ -2710,9 +3239,18 @@
         var fallback = (m[k] !== undefined) ? m[k] : d[k];
         var raw = type === "boolean" ? !!inp.checked : inp.value;
         var norm = normalizeSettingValue(spec, raw, fallback);
-        if (norm.fixed) fixed++;
         m[k] = norm.value;
         applyControlValue(inp, spec, norm.value); // 非法/越界回填真实生效值
+        if (norm.fixed) {
+          fixed++;
+          var rawText = String(raw === undefined || raw === null ? "" : raw).trim();
+          var badNumber = type === "number" && (rawText === "" || !isFinite(Number(rawText)));
+          setFieldError(inp, badNumber
+            ? "输入无效，已回退为 " + norm.value
+            : "已按允许范围修正为 " + norm.value);
+        } else {
+          setFieldError(inp, "");
+        }
       }
     });
     saveConfig();
@@ -2727,7 +3265,6 @@
     wbDebug("ui", "设置已保存", { fixed: fixed, theme: config.theme, debug: config.debug });
     toast(fixed ? "已按允许范围修正 " + fixed + " 项设置" : "设置已保存");
   }
-
   /* ==========================================================
    * 十七、初始化
    * ========================================================== */

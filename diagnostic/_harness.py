@@ -47,7 +47,7 @@ DEFAULT_CONFIG = {
                        "jumpGuard": True, "minJump": 1200, "quietMs": 800},
         "xueqiuNav": {"enabled": True},
         "xSidebarHide": {"enabled": True, "mainWidth": 0},
-        "zhihuWide": {"enabled": True, "contentWidth": 900, "hideSideNav": True, "cardStyle": True}
+        "zhihuWide": {"enabled": True, "contentWidth": 850, "hideSideNav": True, "cardStyle": True}
     }
 }
 

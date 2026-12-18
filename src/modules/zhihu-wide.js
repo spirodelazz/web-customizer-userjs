@@ -41,10 +41,10 @@
     hosts: ["zhihu.com"],
     // 默认值与设置声明来自 zhihu-contract.js 的 ZH_WIDE_*，与早期注入共用单一来源
     defaults: ZH_WIDE_DEFAULTS,
-    // 旧版默认宽度 800 一次性迁移到新默认 900（升级后再手动设 800 保持不变）
+    // 旧版默认宽度 800 一次性迁移到新默认 850（升级后再手动设 800 保持不变）
     migrate: function (m, ctx) {
       var w = (typeof m.contentWidth === "number") ? m.contentWidth : parseFloat(m.contentWidth);
-      if (ctx.upgrading && w === 800) m.contentWidth = 900;
+      if (ctx.upgrading && w === 800) m.contentWidth = 850;
       return m;
     },
     settings: ZH_WIDE_SETTINGS,

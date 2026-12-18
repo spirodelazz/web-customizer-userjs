@@ -196,7 +196,7 @@ test("配置加载：JSON 字符串化配置可解析，损坏字符串回退默
   sb = loadSandbox({ wb_web_customizer_config_v2: "{broken" });
   cfg = sb.__wbLoadConfig();
   assert.equal(cfg.theme, "auto");
-  assert.equal(cfg.modules.zhihuWide.contentWidth, 900);
+  assert.equal(cfg.modules.zhihuWide.contentWidth, 850);
 
   const store = {
     wb_web_customizer_config_v2: { showThreshold: 420, features: { biliRandom: false } }
@@ -271,15 +271,15 @@ test("旧版配置迁移：全局黑名单并入全站模块、命中作用域�
   assert.equal(old.modules.xueqiuNav.enabled, true, "与作用域无关的旧黑名单不关闭模块");
 });
 
-test("旧版配置迁移：默认宽度 800 按 schema 一次性升级到 900", () => {
+test("旧版配置迁移：默认宽度 800 按 schema 一次性升级到 850", () => {
   const norm = loadSandbox().__wbNormalizeConfig;
   assert.equal(
     norm({ modules: { zhihuWide: { contentWidth: 800 } } }).modules.zhihuWide.contentWidth,
-    900
+    850
   );
   assert.equal(
     norm({ modules: { zhihuWide: { contentWidth: "800" } } }).modules.zhihuWide.contentWidth,
-    900
+    850
   );
   assert.equal(
     norm({ modules: { zhihuWide: { contentWidth: 0 } } }).modules.zhihuWide.contentWidth,
@@ -344,7 +344,7 @@ test("旧版配置加载：多个旧键合并、旧字段回收写回并带 sche
   const store2 = { wb_web_customizer_config_v2: oldV2 };
   const first = loadSandbox(store2).__wbLoadConfig();
   assert.equal(first.schema, 2);
-  assert.equal(first.modules.zhihuWide.contentWidth, 900);
+  assert.equal(first.modules.zhihuWide.contentWidth, 850);
   assert.equal(first.modules.zhihuWide.enabled, false);
   assert.equal(first.modules.xueqiuWide.jumpGuard, false);
   assert.equal(first.modules.backToTop.btnPos, null);
@@ -382,7 +382,7 @@ test("平台专版配置：独立存储只读写本平台模块并应用默认�
   };
   const cfg = loadSandbox(store, "web-customizer-zhihu.user.js").__wbLoadConfig();
   assert.deepEqual(Object.keys(cfg.modules), ["zhihuWide"]);
-  assert.equal(cfg.modules.zhihuWide.contentWidth, 900);
+  assert.equal(cfg.modules.zhihuWide.contentWidth, 850);
   assert.equal(cfg.modules.zhihuWide.hideSideNav, true);
   assert.equal(cfg.modules.biliRandom, undefined);
 
@@ -456,7 +456,7 @@ test("配置迁移矩阵：v1 扁平 / v2 无 schema / 当前 schema 快照归�
   assert.equal(v2old.modules.xueqiuWide.jumpGuard, false, "旧 scrollGuard 关闭并入");
   assert.equal(v2old.modules.xueqiuWide.minJump, 1500);
   assert.equal(v2old.modules.xueqiuWide.quietMs, 600);
-  assert.equal(v2old.modules.zhihuWide.contentWidth, 900, "旧默认 800 升级 900");
+  assert.equal(v2old.modules.zhihuWide.contentWidth, 850, "旧默认 800 升级 850");
   assert.equal(v2old.modules.zhihuWide.hideSideNav, true);
   assert.equal(v2old.modules.zhihuWide.cardStyle, false);
 
@@ -493,7 +493,7 @@ test("模块迁移钩子：归属模块定义且只处理自己的字段", () =>
   assert.equal(xq.minJump, 1600);
   assert.equal(
     byId.zhihuWide.migrate({ contentWidth: 800 }, { upgrading: true }).contentWidth,
-    900
+    850
   );
   assert.equal(
     byId.zhihuWide.migrate({ contentWidth: 800 }, { upgrading: false }).contentWidth,

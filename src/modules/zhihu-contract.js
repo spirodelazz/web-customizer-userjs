@@ -25,7 +25,7 @@
    * 原生「创作」按钮保持可见并固定到右下角（替代看山悬浮按钮）。
    * 宽度设置写入动态样式：
    *   新版 UI 栏宽由 html CSS 变量驱动，直接覆写变量并同步主列 / 头部 / 主页；
-   *   旧版 UI：0 = 自适应，>0（默认 900）= 固定宽度居中。
+   *   旧版 UI：0 = 自适应，>0（默认 850）= 固定宽度居中。
    * 问题页在 DOM 中存在两份头部：
    *   首屏可见的是 .QuestionPage 直接子级、直接包含 <h1> 的整块（约束到版心）；
    *   顶栏 header.LeanAppHeaderBar 内的 .PageHeader 是滚动吸顶副本（绝对定位
@@ -42,7 +42,7 @@
 
   // 模块默认值与设置声明：defineModule 与 document-start 早期注入共用同一份元数据，
   // 避免早期配置解析各自维护默认值 / 类型 / 范围（如 contentWidth 0..2000）
-  var ZH_WIDE_DEFAULTS = { contentWidth: 900, hideSideNav: true, cardStyle: true };
+  var ZH_WIDE_DEFAULTS = { contentWidth: 850, hideSideNav: true, cardStyle: true };
   var ZH_WIDE_SETTINGS = [
     { key: "contentWidth", label: "中间内容宽度 (px，0=自适应铺满)：", min: 0, max: 2000, step: 10 },
     { key: "hideSideNav", label: "隐藏左侧导航（创作按钮移到右下角）", type: "boolean" },

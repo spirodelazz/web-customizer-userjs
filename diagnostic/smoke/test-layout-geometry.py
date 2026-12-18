@@ -515,8 +515,8 @@ with sync_playwright() as p:
             }""")
             check("A1 随机类名布局：几何兜底识别并隐藏侧栏",
                   st["done"] == "1" and st["sideMark"] == "1" and st["sideDisplay"] == "none", st)
-            check("A2 知乎主栏宽度默认 900 且居中",
-                  abs(st["mainW"] - 900) <= 2 and abs(st["mainLeft"] - st["center"]) <= 2, st)
+            check("A2 知乎主栏宽度默认 850 且居中",
+                  abs(st["mainW"] - 850) <= 2 and abs(st["mainLeft"] - st["center"]) <= 2, st)
             check("A3 几何标记主栏并套用卡片样式",
                   st["mainMark"] in ("1", "block") and st["cardRadius"] == "12px", st)
             check("A4 左导航隐藏、创作按钮固定右下角、看山隐藏",
@@ -662,14 +662,14 @@ with sync_playwright() as p:
                 vw: document.documentElement.clientWidth
               };
             }""")
-            check("G1 新版问题页：侧栏隐藏，主栏按配置宽度 900 居中",
-                  st["side"] == "none" and abs(st["main"]["w"] - 900) <= 2
+            check("G1 新版问题页：侧栏隐藏，主栏按配置宽度 850 居中",
+                  st["side"] == "none" and abs(st["main"]["w"] - 850) <= 2
                   and abs(st["main"]["x"] - round((st["vw"] - st["main"]["w"]) / 2)) <= 2, st)
             check("G2 问题头部 / 回答区内部定宽子区块全部铺满主栏（原约 694px）",
-                  abs(st["header"]["w"] - 900) <= 2
-                  and abs(st["answers"]["w"] - 900) <= 2
-                  and abs(st["list"]["w"] - 900) <= 2
-                  and abs(st["card"]["w"] - 900) <= 2
+                  abs(st["header"]["w"] - 850) <= 2
+                  and abs(st["answers"]["w"] - 850) <= 2
+                  and abs(st["list"]["w"] - 850) <= 2
+                  and abs(st["card"]["w"] - 850) <= 2
                   and st["rich"]["w"] > 800, st)
             check("G3 新版问题页回答卡片套用简约卡片样式（圆角 / 细边框 / 内边距）",
                   st["radius"] == "12px" and st["border"] == "1px solid"
@@ -745,17 +745,17 @@ with sync_playwright() as p:
                   and abs(st["shellW"] - st["vw"]) <= 2
                   and abs(st["mainShellW"] - st["vw"]) <= 2
                   and st["sw"] <= st["vw"] + 1, st)
-            check("H3 新版 UI：问题主列按配置宽度 900 居中（不再被压成窄列）",
-                  abs(st["main"]["w"] - 900) <= 2
-                  and abs(st["main"]["x"] - round((st["vw"] - 900) / 2)) <= 2, st)
+            check("H3 新版 UI：问题主列按配置宽度 850 居中（不再被压成窄列）",
+                  abs(st["main"]["w"] - 850) <= 2
+                  and abs(st["main"]["x"] - round((st["vw"] - 850) / 2)) <= 2, st)
             check("H4 新版 UI：问题头部 / 操作栏 / 查看全部 / 回答卡片与主列同宽同左边界",
-                  abs(st["header"]["w"] - 900) <= 2
+                  abs(st["header"]["w"] - 850) <= 2
                   and abs(st["header"]["x"] - st["main"]["x"]) <= 2
-                  and abs(st["headerMain"]["w"] - 900) <= 2
-                  and abs(st["headerFooter"]["w"] - 900) <= 2
-                  and abs(st["viewAll"]["w"] - 900) <= 2
-                  and abs(st["list"]["w"] - 900) <= 2
-                  and abs(st["card"]["w"] - 900) <= 2
+                  and abs(st["headerMain"]["w"] - 850) <= 2
+                  and abs(st["headerFooter"]["w"] - 850) <= 2
+                  and abs(st["viewAll"]["w"] - 850) <= 2
+                  and abs(st["list"]["w"] - 850) <= 2
+                  and abs(st["card"]["w"] - 850) <= 2
                   and st["rich"]["w"] > 800, st)
             check("H5 新版 UI：回答卡片套用简约卡片样式",
                   st["radius"] == "12px" and st["border"] == "1px solid"
@@ -794,13 +794,13 @@ with sync_playwright() as p:
                   st["side"] == "none" and st["railSlotW"] == 0
                   and abs(st["shellW"] - st["vw"]) <= 2
                   and st["sw"] <= st["vw"] + 1, st)
-            check("I2 新版用户主页：头部、主列与动态卡片同宽 900 且居中（不再缩成半宽）",
-                  abs(st["header"]["w"] - 900) <= 2
-                  and abs(st["main"]["w"] - 900) <= 2
-                  and abs(st["card"]["w"] - 900) <= 2
+            check("I2 新版用户主页：头部、主列与动态卡片同宽 850 且居中（不再缩成半宽）",
+                  abs(st["header"]["w"] - 850) <= 2
+                  and abs(st["main"]["w"] - 850) <= 2
+                  and abs(st["card"]["w"] - 850) <= 2
                   and abs(st["header"]["x"] - st["main"]["x"]) <= 2
                   and abs(st["main"]["x"] - st["card"]["x"]) <= 2
-                  and abs(st["main"]["x"] - round((st["vw"] - 900) / 2)) <= 2
+                  and abs(st["main"]["x"] - round((st["vw"] - 850) / 2)) <= 2
                   and st["radius"] == "12px", st)
             ctx.close()
         except Exception as e:  # noqa: BLE001
@@ -893,20 +893,20 @@ with sync_playwright() as p:
                 sw: document.documentElement.scrollWidth
               };
             }""")
-            check("K1 新版热榜页：主列按配置宽度 900 居中、外壳收口无横向溢出、左导航隐藏",
-                  abs(st["hotlist"]["w"] - 900) <= 2
-                  and abs(st["hotlist"]["x"] - round((st["vw"] - 900) / 2)) <= 2
+            check("K1 新版热榜页：主列按配置宽度 850 居中、外壳收口无横向溢出、左导航隐藏",
+                  abs(st["hotlist"]["w"] - 850) <= 2
+                  and abs(st["hotlist"]["x"] - round((st["vw"] - 850) / 2)) <= 2
                   and st["side"] == "none" and st["asideVis"] == "hidden"
                   and st["createPos"] == "fixed" and st["createVis"] == "visible"
                   and abs(st["shellW"] - st["vw"]) <= 2 and st["sw"] <= st["vw"] + 1, st)
             cards_ok = all(
-                abs(it["w"] - 900) <= 2
+                abs(it["w"] - 850) <= 2
                 and abs(it["x"] - st["hotlist"]["x"]) <= 2
                 and it["radius"] == "12px" and it["border"] == "1px solid"
                 and it["pad"] == "18px 18px" and it["padTop"] == "16px"
                 and it["mb"] == "12px" for it in st["items"]
             ) and len(st["items"]) == 3
-            check("K2 热榜条目套用卡片样式（900px 同宽、12px 圆角、1px 边框、16/18 内边距、12px 间距）",
+            check("K2 热榜条目套用卡片样式（850px 同宽、12px 圆角、1px 边框、16/18 内边距、12px 间距）",
                   cards_ok, st)
             ctx.close()
         except Exception as e:  # noqa: BLE001
@@ -935,20 +935,20 @@ with sync_playwright() as p:
                 sw: document.documentElement.scrollWidth
               };
             }""")
-            check("L1 新版问题页：顶栏内的 PageHeader 与回答主列同宽同左边界（900 居中）",
+            check("L1 新版问题页：顶栏内的 PageHeader 与回答主列同宽同左边界（850 居中）",
                   st["mark"] is None
-                  and abs(st["head"]["w"] - 900) <= 2
-                  and abs(st["main"]["w"] - 900) <= 2
+                  and abs(st["head"]["w"] - 850) <= 2
+                  and abs(st["main"]["w"] - 850) <= 2
                   and abs(st["head"]["x"] - st["main"]["x"]) <= 2
-                  and abs(st["main"]["x"] - round((st["vw"] - 900) / 2)) <= 2, st)
+                  and abs(st["main"]["x"] - round((st["vw"] - 850) / 2)) <= 2, st)
             check("L2 问题标题随头部收进配置宽度，与回答列同左边界",
-                  abs(st["title"]["w"] - 900) <= 2
+                  abs(st["title"]["w"] - 850) <= 2
                   and abs(st["title"]["x"] - st["main"]["x"]) <= 2
                   and st["side"] == "none" and st["sw"] <= st["vw"] + 16, st)
             check("L3 首屏可见问题头部（QuestionPage 内 h1 整块）与回答主列同宽同左边界",
-                  abs(st["pageHead"]["w"] - 900) <= 2
+                  abs(st["pageHead"]["w"] - 850) <= 2
                   and abs(st["pageHead"]["x"] - st["main"]["x"]) <= 2
-                  and abs(st["pageH1"]["w"] - 900) <= 2
+                  and abs(st["pageH1"]["w"] - 850) <= 2
                   and abs(st["pageH1"]["x"] - st["main"]["x"]) <= 2, st)
             diag = pg.evaluate("""() => {
               const d = typeof window.__wbZhDiag === 'function' ? window.__wbZhDiag() : null;
@@ -997,13 +997,13 @@ with sync_playwright() as p:
             }""")
             check("M1 问题页首屏：路由标记在首帧前置位，顶栏内 PageHeader 与回答区同宽同左边界",
                   st["qFlag"] == "1"
-                  and abs(st["head"]["w"] - 900) <= 2
+                  and abs(st["head"]["w"] - 850) <= 2
                   and abs(st["head"]["x"] - st["answers"]["x"]) <= 2
-                  and abs(st["head"]["x"] - round((st["vw"] - 900) / 2)) <= 2, st)
-            check("M2 问题页首屏：局部重定义的布局变量被强制覆写，回答容器首帧即 900 居中",
-                  st["ssrVar"] == "max(320px,min(900px,calc(100vw - 48px)))"
-                  and abs(st["answers"]["w"] - 900) <= 2
-                  and abs(st["answers"]["x"] - round((st["vw"] - 900) / 2)) <= 2, st)
+                  and abs(st["head"]["x"] - round((st["vw"] - 850) / 2)) <= 2, st)
+            check("M2 问题页首屏：局部重定义的布局变量被强制覆写，回答容器首帧即 850 居中",
+                  st["ssrVar"] == "max(320px,min(850px,calc(100vw - 48px)))"
+                  and abs(st["answers"]["w"] - 850) <= 2
+                  and abs(st["answers"]["x"] - round((st["vw"] - 850) / 2)) <= 2, st)
             ctx.close()
         except Exception as e:  # noqa: BLE001
             check("M 问题页首屏 SSR 首帧布局", False, repr(e))
@@ -1048,19 +1048,19 @@ with sync_playwright() as p:
                 vw: document.documentElement.clientWidth
               };
             }""")
-            check("N1 热榜页：问题路由标记未误置位，热榜主列已是 900",
-                  before["q"] is None and abs(before["hotW"] - 900) <= 2, before)
-            check("N2 点进问题页首帧（语义类名未出现）：头部与回答区即 900 同宽同左边界",
+            check("N1 热榜页：问题路由标记未误置位，热榜主列已是 850",
+                  before["q"] is None and abs(before["hotW"] - 850) <= 2, before)
+            check("N2 点进问题页首帧（语义类名未出现）：头部与回答区即 850 同宽同左边界",
                   early["q"] == "1" and not early["semantic"]
-                  and abs(early["head"]["w"] - 900) <= 2
-                  and abs(early["answers"]["w"] - 900) <= 2
+                  and abs(early["head"]["w"] - 850) <= 2
+                  and abs(early["answers"]["w"] - 850) <= 2
                   and abs(early["head"]["x"] - early["answers"]["x"]) <= 3
-                  and abs(early["answers"]["x"] - round((early["vw"] - 900) / 2)) <= 2
+                  and abs(early["answers"]["x"] - round((early["vw"] - 850) / 2)) <= 2
                   and early["sw"] <= early["vw"] + 16, early)
             check("N3 水合后（语义类名出现）布局保持正确",
                   late["semantic"]
-                  and abs(late["head"]["w"] - 900) <= 2
-                  and abs(late["answers"]["w"] - 900) <= 2
+                  and abs(late["head"]["w"] - 850) <= 2
+                  and abs(late["answers"]["w"] - 850) <= 2
                   and abs(late["head"]["x"] - late["answers"]["x"]) <= 3, late)
             ctx.close()
         except Exception as e:  # noqa: BLE001
@@ -1086,10 +1086,10 @@ with sync_playwright() as p:
                 head: rect('#phead'), answers: rect('#ssr-answers')
               };
             }""")
-            check("O1 点击问题链接即预置路由标记：URL 尚未更新时新页面首帧头部与回答区即 900 渲染",
+            check("O1 点击问题链接即预置路由标记：URL 尚未更新时新页面首帧头部与回答区即 850 渲染",
                   early["path"] == "/hot" and early["q"] == "1" and not early["semantic"]
-                  and abs(early["head"]["w"] - 900) <= 2
-                  and abs(early["answers"]["w"] - 900) <= 2
+                  and abs(early["head"]["w"] - 850) <= 2
+                  and abs(early["answers"]["w"] - 850) <= 2
                   and abs(early["head"]["x"] - early["answers"]["x"]) <= 3, early)
             wait_for(pg, "() => location.pathname.startsWith('/question/')", timeout=3000)
             pg.wait_for_timeout(250)
@@ -1108,10 +1108,10 @@ with sync_playwright() as p:
             }""")
             check("O2 URL 更新后头部与回答区同宽同左边界，外壳收口无横向溢出",
                   late["q"] == "1"
-                  and abs(late["head"]["w"] - 900) <= 2
-                  and abs(late["answers"]["w"] - 900) <= 2
+                  and abs(late["head"]["w"] - 850) <= 2
+                  and abs(late["answers"]["w"] - 850) <= 2
                   and abs(late["head"]["x"] - late["answers"]["x"]) <= 3
-                  and abs(late["answers"]["x"] - round((late["vw"] - 900) / 2)) <= 2
+                  and abs(late["answers"]["x"] - round((late["vw"] - 850) / 2)) <= 2
                   and late["railW"] == 0 and late["sw"] <= late["vw"] + 16, late)
             ctx.close()
             ctx, pg = open_page(browser, "www.zhihu.com", "/hot",

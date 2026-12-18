@@ -18,7 +18,7 @@
 
   var STORAGE_KEY = "wb_web_customizer_config_v2";                   // 当前使用的存储键（v2 模块化结构）
   var LEGACY_KEYS = ["wb_web_customizer_config_v1", "wb_backtop_config_v1"]; // 历史存储键，首次读取时自动迁移
-  var CONFIG_SCHEMA = 2; // 配置结构修订号：低于它的旧配置做一次性迁移（如知乎默认宽度 800→900）
+  var CONFIG_SCHEMA = 2; // 配置结构修订号：低于它的旧配置做一次性迁移（如知乎默认宽度 800→850）
   var BALL_SIZE = 44;
   var RING_RADIUS = 20;
   var RING_LEN = 2 * Math.PI * RING_RADIUS;
@@ -399,10 +399,12 @@
 
   function moduleStatusHere(id) {
     var m = config && config.modules[id];
-    if (!m || !m.enabled) return { on: false, text: "已关闭" };
-    if (isLocalAddress()) return { on: false, text: "本机地址已禁用" };
+    if (!m || !m.enabled) return { on: false, text: "已关闭", tone: "off" };
+    if (isLocalAddress()) return { on: false, text: "本机地址已禁用", tone: "muted" };
     var def = moduleDef(id);
-    if (def && def.hosts && !isBlacklistedHere(def.hosts)) return { on: false, text: "非适用站点" };
-    if (isBlacklistedHere(m.blacklist)) return { on: false, text: "本模块黑名单" };
-    return { on: true, text: "已启用" };
+    if (def && def.hosts && !isBlacklistedHere(def.hosts)) {
+      return { on: false, text: "非适用站点", tone: "muted" };
+    }
+    if (isBlacklistedHere(m.blacklist)) return { on: false, text: "本模块黑名单", tone: "warn" };
+    return { on: true, text: "已启用", tone: "on" };
   }

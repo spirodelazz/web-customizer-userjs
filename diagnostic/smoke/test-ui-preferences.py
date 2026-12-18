@@ -228,6 +228,19 @@ with sync_playwright() as p:
             check("A9 面板保存越界数值按范围夹取、回填并提示修正",
                   st == {"saved": 2000, "input": "2000",
                          "toast": "已按允许范围修正 1 项设置", "shown": True}, st)
+            ferr = pg.evaluate("""() => {
+              const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
+              const inp = root.querySelector(
+                'input[data-mod-setting="zhihuWide"][data-setting-key="contentWidth"]');
+              const field = inp.closest('.wb-field');
+              return {
+                err: field.querySelector('[data-field-error]').textContent,
+                has: field.classList.contains('has-error'),
+                invalid: inp.getAttribute('aria-invalid')
+              };
+            }""")
+            check("A10 字段级校验提示：越界保存后在字段下方显示修正说明",
+                  "2000" in ferr["err"] and ferr["has"] and ferr["invalid"] == "true", ferr)
             ctx.close()
         except Exception as e:  # noqa: BLE001
             check("A 浅色页面界面偏好", False, repr(e))
@@ -282,7 +295,7 @@ with sync_playwright() as p:
             exported = json.loads(Path(dl.value.path()).read_text(encoding="utf-8"))
             check("E1 导出配置：下载 web-customizer-config.json 且包含模块设置",
                   dl.value.suggested_filename == "web-customizer-config.json"
-                  and exported["modules"]["zhihuWide"]["contentWidth"] == 900, exported.get("schema"))
+                  and exported["modules"]["zhihuWide"]["contentWidth"] == 850, exported.get("schema"))
 
             imp = {
                 "schema": 2, "debug": True, "theme": "dark",
@@ -293,6 +306,7 @@ with sync_playwright() as p:
             }
             tmp = Path(tempfile.gettempdir()) / "wb-import-config.json"
             tmp.write_text(json.dumps(imp), encoding="utf-8")
+            pg.once("dialog", lambda d: d.accept())
             pg.locator('input[data-role="config-import"]').set_input_files(str(tmp))
             pg.wait_for_timeout(350)
             saved = pg.evaluate("window.__store['wb_web_customizer_config_v2']")
@@ -310,12 +324,149 @@ with sync_playwright() as p:
             saved = pg.evaluate("window.__store['wb_web_customizer_config_v2']")
             check("E3 恢复默认：清空自定义设置并回填默认值",
                   saved["theme"] == "auto" and saved["debug"] is False
-                  and saved["modules"]["zhihuWide"]["contentWidth"] == 900
+                  and saved["modules"]["zhihuWide"]["contentWidth"] == 850
                   and saved["modules"]["zhihuWide"]["hideSideNav"] is True,
                   saved["modules"]["zhihuWide"])
             ctx.close()
         except Exception as e:  # noqa: BLE001
             check("E 配置备份与重置", False, repr(e))
+
+        # ---------- F: 面板交互（本站过滤 / 折叠 / 搜索 / 黑名单标签 / 模块重置） ----------
+        try:
+            ctx, pg = open_page(browser, "www.zhihu.com", ZH_HTML,
+                                copy.deepcopy(DEFAULT_CONFIG))
+            open_panel(pg)
+            st = pg.evaluate("""() => {
+              const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
+              const vis = (id) => {
+                const sec = root.querySelector('section[data-module="' + id + '"]');
+                return !!sec && !sec.hidden;
+              };
+              return {
+                site: { back: vis('backToTop'), zhihu: vis('zhihuWide'), bili: vis('biliRandom') },
+                summary: root.querySelector('[data-role="panel-summary"]').textContent
+              };
+            }""")
+            check("F1 默认只看本站适用模块，头部显示生效摘要",
+                  st["site"] == {"back": True, "zhihu": True, "bili": False}
+                  and "本站生效" in st["summary"], st)
+
+            pg.locator('button[data-act="filter-all"]').click()
+            pg.locator('button[data-act="toggle:backToTop"]').click()
+            pg.wait_for_timeout(120)
+            st = pg.evaluate("""() => {
+              const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
+              const sec = root.querySelector('section[data-module="backToTop"]');
+              return {
+                biliVisible: !root.querySelector('section[data-module="biliRandom"]').hidden,
+                bodyHidden: sec.querySelector('[data-role="mod-body"]').hidden,
+                expanded: sec.querySelector('.wb-mod-toggle').getAttribute('aria-expanded')
+              };
+            }""")
+            check("F2 全部模块显示非适用模块，模块可折叠",
+                  st["biliVisible"] and st["bodyHidden"] and st["expanded"] == "false", st)
+
+            search = pg.locator('input[data-role="panel-search"]')
+            search.fill("雪球")
+            pg.wait_for_timeout(120)
+            st = pg.evaluate("""() => {
+              const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
+              const sec = root.querySelector('section[data-module="xueqiuWide"]');
+              return {
+                xqVisible: !!sec && !sec.hidden,
+                xqBodyHidden: sec.querySelector('[data-role="mod-body"]').hidden,
+                biliHidden: root.querySelector('section[data-module="biliRandom"]').hidden
+              };
+            }""")
+            check("F3 搜索跨全部模块匹配并自动展开结果",
+                  st["xqVisible"] and not st["xqBodyHidden"] and st["biliHidden"], st)
+            search.fill("")
+            pg.wait_for_timeout(80)
+            pg.locator('button[data-act="toggle:backToTop"]').click()
+            pg.wait_for_timeout(80)
+
+            # 黑名单标签：输入回车添加、点击 × 移除
+            tag_input = pg.locator('input[data-role="blacklist-input"][data-for="backToTop"]')
+            tag_input.fill("example.com")
+            tag_input.press("Enter")
+            pg.wait_for_timeout(100)
+            tag_count = pg.evaluate("""() => {
+              const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
+              return root.querySelectorAll('[data-role="blacklist-tags"][data-for="backToTop"] .wb-tag').length;
+            }""")
+            pg.locator('[data-role="blacklist-tags"][data-for="backToTop"] .wb-tag-x').click()
+            pg.wait_for_timeout(100)
+            tag_after = pg.evaluate("""() => {
+              const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
+              return {
+                tags: root.querySelectorAll('[data-role="blacklist-tags"][data-for="backToTop"] .wb-tag').length,
+                text: root.querySelector('textarea[data-mod-blacklist="backToTop"]').value
+              };
+            }""")
+            check("F4 黑名单支持标签添加与移除并同步多行文本",
+                  tag_count == 1 and tag_after["tags"] == 0 and tag_after["text"] == "",
+                  {"count": tag_count, "after": tag_after})
+
+            # 单模块恢复默认：只改控件并标记未保存
+            pg.evaluate("""() => {
+              const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
+              const inp = root.querySelector(
+                'input[data-mod-setting="zhihuWide"][data-setting-key="contentWidth"]');
+              inp.value = '500';
+              inp.dispatchEvent(new Event('input', { bubbles: true }));
+            }""")
+            pg.locator('button[data-act="reset-module:zhihuWide"]').click()
+            pg.wait_for_timeout(100)
+            st = pg.evaluate("""() => {
+              const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
+              return {
+                val: root.querySelector(
+                  'input[data-mod-setting="zhihuWide"][data-setting-key="contentWidth"]').value,
+                dirty: root.querySelector('[data-role="foot-hint"]').classList.contains('dirty')
+              };
+            }""")
+            check("F5 恢复本模块默认回填默认值并标记未保存",
+                  st["val"] == "850" and st["dirty"] is True, st)
+
+            # 输入越界即时提示、改回合法值后清除
+            live = pg.evaluate("""() => {
+              const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
+              const inp = root.querySelector(
+                'input[data-mod-setting="zhihuWide"][data-setting-key="contentWidth"]');
+              const field = inp.closest('.wb-field');
+              inp.value = '99999';
+              inp.dispatchEvent(new Event('input', { bubbles: true }));
+              const bad = {
+                err: field.querySelector('[data-field-error]').textContent,
+                has: field.classList.contains('has-error')
+              };
+              inp.value = '900';
+              inp.dispatchEvent(new Event('input', { bubbles: true }));
+              return {
+                bad: bad,
+                goodErr: field.querySelector('[data-field-error]').textContent,
+                goodHas: field.classList.contains('has-error')
+              };
+            }""")
+            check("F6 字段级即时校验：输入越界显示提示，改回合法值后清除",
+                  "最大 2000" in live["bad"]["err"] and live["bad"]["has"]
+                  and live["goodErr"] == "" and not live["goodHas"], live)
+
+            icons = pg.evaluate("""() => {
+              const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
+              const nodes = Array.from(root.querySelectorAll('.wb-mod-icon'));
+              return {
+                count: nodes.length,
+                svgs: nodes.filter(n => n.querySelector('svg')).length,
+                texts: nodes.map(n => n.textContent.trim()).filter(Boolean)
+              };
+            }""")
+            check("F7 统一 SVG 图标：模块徽章全部为内联 svg 且无 emoji 文本",
+                  icons["count"] >= 6 and icons["svgs"] == icons["count"]
+                  and icons["texts"] == [], icons)
+            ctx.close()
+        except Exception as e:  # noqa: BLE001
+            check("F 面板交互", False, repr(e))
 
         check("D1 无未捕获页面异常", len(errors) == 0, errors[:3])
     finally:
