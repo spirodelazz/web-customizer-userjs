@@ -27,6 +27,8 @@ CI 会重新构建并校验产物与仓库中的一致（`git diff --exit-code`�
 
 - **单 IIFE 共享作用域**：`build.js` 按分片顺序把 `src/` 文件拼接进同一个 IIFE（无模块系统、无运行时依赖、无编译步骤）。源码分片按 **ES5** 编写，顶层 `function` / `var` 统一两空格缩进且不得重名；构建会对重名、样式表 id、hosts 形态、模块声明、产物语法与文档模块表做断言。
 - **跨模块共享**：需要被多个模块复用的常量放在独立分片（如雪球模块共用的 `src/modules/xueqiu-common.js`）并加入对应构建目标的 `parts` 清单，不要依赖模块文件之间的拼接顺序。
+- **CSS 分片**：`src/core` / `src/modules` 下的 `*.css` 会由 `build.js` 编译为 `var WB_CSS_<文件名>` 字符串常量（如 `zhihu-base.css` → `WB_CSS_ZHIHU_BASE`），与 JS 分片共享 IIFE 作用域并参与顶层重名 / 语法检查；ESLint 自动把这些常量登记为跨分片只读全局。CSS 内可用 `__ZH_xxx__` 占位符，由对应样式模块展开为 JS 选择器 / 宽度表达式。
+- **头部元数据门禁**：`build.js` 校验每个产物的 `@name` / `@match` / 更新地址，并要求 `@run-at document-start`、`@noframes`、`@license MIT`；`@grant` 只允许 `GM_getValue` / `GM_setValue` / `GM_registerMenuCommand` / `unsafeWindow`（前三项必填、不得重复）。新增平台专版时如需额外权限必须先更新白名单并说明理由。
 - **样式隔离**：界面样式在 Shadow DOM 内、页面级样式使用独立 `<style>`；样式表 id 不得重复，且模块停用 / 关闭时必须移除（配合清理函数还原标记与属性）。
 - **作者署名**：代码若携带 `@author` 等字段，统一为 `spirodelazz`。
 - **文档规范**：文档只描述当前最终状态，不写「原先 / 改为 / 新增了」之类的变更过程；历史变更只记录在 [CHANGELOG.md](../CHANGELOG.md)。
@@ -95,7 +97,8 @@ defineModule({
   - `modules.test.js`：构建产物中的模块声明、配置迁移矩阵（v1 扁平 / v2 无 schema / 当前 schema / 幂等）、迁移钩子归属、旧字段回收、平台专版清单与独立配置读写；
   - `scheduler.test.js`：`everyTask` 去重与停表、`onBodyMutation` 单观察器 / 过滤 / 异常兜底 / 注销断开；
   - `version.test.js`：`set-version.js` 纯函数与版本单一来源一致性。
-- **浏览器冒烟**（`diagnostic/smoke/`）：共享几何识别（含知乎新版 UI 问题页 / 用户主页与旧版问题页）、模块生命周期、DOM 变更过滤、界面偏好（主题 / 焦点 / 调试 / 面板保存越界修正）、平台专版与同页互斥；需要 Python 3 + `pip install playwright`，本地有 Chrome / Edge 时复用，否则回退 Playwright 自带 Chromium。脚本清单与说明见 [diagnostic/README.md](../diagnostic/README.md)。
+- **浏览器冒烟**（`diagnostic/smoke/`）：共享几何识别（含知乎新版 UI 问题页 / 用户主页与旧版问题页）、模块生命周期、DOM 变更过滤、界面偏好（主题 / 焦点 / 调试 / 面板保存越界修正）、平台专版与同页互斥；需要 Python 3 + `pip install playwright`，本地有 Chrome / Edge 时复用，否则回退 Playwright 自带 Chromium。断言收集 / 汇总 / `wait_for` 等公共逻辑统一在 `diagnostic/_harness.py`（`make_checker` / `summary` / `wait_for`）。脚本清单与说明见 [diagnostic/README.md](../diagnostic/README.md)。
+- **质量门禁**：`npm run lint`（ESLint，按分片自动收集跨分片声明与 CSS 常量）、`npm run lint:py`（ruff，配置见 `pyproject.toml`，历史 `diagnostic/archive/` 不纳入）、`npm run test:coverage`（Node 内置覆盖率，行覆盖率阈值 80%）；CI 在浏览器冒烟 job 额外执行 `python -m compileall -q diagnostic`。
 - 修改页面选择器或模块行为时，优先在对应冒烟脚本补一条本地夹具断言，避免依赖线上页面（真实站点脚本放在 `diagnostic/live/`，一次性排查脚本放在 `diagnostic/archive/`）。
 
 ## 项目结构
@@ -113,6 +116,7 @@ web-customizer-userjs/
 │   │   ├── util.js                  纯函数工具（域名匹配 / 设置校验 / 模块声明检查 / 集数标识等，可被单测直接 require）
 │   │   ├── registry.js              模块注册表、配置存储与迁移、黑名单与站点判定、生命周期调度
 │   │   ├── scheduler.js             统一调度：单定时器 + 单 body 观察器 + 可见性暂停 + 变更相关性过滤
+│   │   ├── route-watch.js           共享路由监听：页面世界 history 钩子 / popstate / 站内链接点击预判
 │   │   ├── layout-geometry.js       共享几何识别：主栏 + 侧栏扫描 / 配对 / 复检 / 清理
 │   │   ├── styles.js                Shadow DOM 全部样式、CSS 变量主题与焦点样式
 │   │   ├── ui.js                    Shadow DOM 宿主、通用拖拽、Toast
@@ -128,7 +132,15 @@ web-customizer-userjs/
 │       ├── xueqiu-wide.js           雪球优化：隐藏右侧栏并拉宽正文 + 防页面自动跳顶（含 scrollGuard 并入钩子）
 │       ├── xueqiu-nav.js            雪球精简左侧导航
 │       ├── x-sidebar.js             X（推特）隐藏右侧栏
-│       └── zhihu-wide.js            知乎隐藏左右侧栏 + 卡片式排版 + 自定义内容宽度（含旧宽度迁移钩子）
+│       ├── zhihu-contract.js        知乎结构契约表 / 选择器 / 共享状态 / 几何兜底实例
+│       ├── zhihu-base.css           知乎基础样式（构建时编译为 WB_CSS_ZHIHU_BASE）
+│       ├── zhihu-width.css          知乎动态宽度样式模板（编译为 WB_CSS_ZHIHU_WIDTH）
+│       ├── zhihu-style.js           知乎 CSS 模板展开与样式表注入
+│       ├── zhihu-shell.js           新版 UI 识别、外壳收口、左导航 / 创作按钮 / 卡片模式
+│       ├── zhihu-route.js           问题路由标记、头部对齐测量、history 钩子、早期预注入
+│       ├── zhihu-apply.js           知乎变更过滤、调度应用与停用清理
+│       ├── zhihu-diag.js            结构契约自检与诊断快照（__wbZhDiag）
+│       └── zhihu-wide.js            知乎模块声明与激活 / 清理入口
 ├── test/                            纯函数、配置迁移矩阵、调度器、产物声明与版本一致性单元测试（node --test）
 ├── build.js                         构建脚本：按目标清单拼接 src/ → 聚合版 + 四个平台专版（含断言）
 ├── scripts/

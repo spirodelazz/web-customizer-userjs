@@ -1,0 +1,10 @@
+# Python 诊断脚本 / 浏览器冒烟的门禁配置（ruff）
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+# 历史一次性排查脚本不再维护，不纳入门禁
+exclude = ["diagnostic/archive"]
+
+[tool.ruff.lint]
+# 只拦截真正的错误风险：语法错误（E9）与 pyflakes（未定义名 / 无用导入等 F）
+select = ["E9", "F"]

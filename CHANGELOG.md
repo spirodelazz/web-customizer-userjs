@@ -2,6 +2,32 @@
 
 本项目所有版本变更记录。版本号遵循语义化版本，最新条目在最前。
 
+## [2.32.0] - 2026-12-18
+
+发布门禁、风格迁移起步、性能与面板体验：
+
+- **发布与权限门禁**：构建新增元数据检查（`@run-at document-start`、`@noframes`、`@license MIT` 必填，`@grant` 仅允许 `GM_getValue` / `GM_setValue` / `GM_registerMenuCommand` / `unsafeWindow` 且必需项齐全、不重复）；Release workflow 增加 tag 与 `package.json` 版本一致性校验与覆盖率门禁。
+- **风格迁移起步**：ESLint 语法等级提升到 ES2022 并启用 `prefer-const`，顶层声明检查支持 `let` / `const`；`src/core/route-watch.js` 改写为 `const` / 箭头函数作为新风格示例，存量 ES5 分片保持不变、后续按模块分批迁移。
+- **性能**：知乎模块的 2s 周期任务改为轻量看门狗 `zhWatchdog`（仅在路由变化、样式表丢失或新版外壳标记缺失时执行完整应用），稳定页面不再周期性做多次 `querySelectorAll` / `getBoundingClientRect`。
+- **面板体验**：新增「导出配置 / 导入配置 / 恢复默认」，导出 `web-customizer-config.json`，导入经 `normalizeConfig` 归一化后立即写回并同步主题 / 模块生命周期 / 控件；恢复默认带确认弹窗。冒烟新增 E1–E3 断言。
+
+## [2.31.0] - 2026-12-18
+
+路由共享、早期配置单一来源与测试门禁：
+
+- **路由监听共享**：新增 `src/core/route-watch.js`，提供 `wbRouteKey()`、`wbWatchRoutes()`（同时挂钩页面世界与本世界 `history.pushState` / `replaceState` 及 `popstate`）与 `wbWatchLinks()`（捕获阶段的站内链接点击预判）；知乎模块改用它，移除模块内重复实现。
+- **早期配置单一来源**：新增核心 `readEarlyModuleConfig(moduleId, defaults, settings)`，按模块 `defaults` / `settings` 元数据直接解析原始存储并复用 `normalizeSettingValue` 校验；知乎默认值与设置声明收敛为 `ZH_WIDE_DEFAULTS` / `ZH_WIDE_SETTINGS`，`defineModule` 与 document-start 早期注入共用，删除手写的默认值 / 范围夹取逻辑。
+- **测试夹具收敛与门禁**：冒烟脚本的断言收集 / 汇总 / `wait_for` 统一收进 `diagnostic/_harness.py`；新增 `pyproject.toml`（ruff，历史 `diagnostic/archive` 排除）、`npm run lint:py`、`npm run test:coverage`（行覆盖率阈值 80%）；CI 增加 ruff、`compileall` 与覆盖率检查步骤。
+
+## [2.30.0] - 2026-12-18
+
+知乎模块结构重构与诊断能力：
+
+- **拆分 `zhihu-wide.js`**：按职责拆分为 `zhihu-contract.js`（选择器 / 站点结构契约表 `ZH_STRUCTURE` / 共享状态 / 几何实例）、`zhihu-style.js`、`zhihu-shell.js`、`zhihu-route.js`、`zhihu-apply.js`、`zhihu-diag.js` 与薄入口 `zhihu-wide.js`。
+- **CSS 独立成源文件**：基础样式与动态宽度样式分别迁到 `src/modules/zhihu-base.css` / `zhihu-width.css`，构建脚本支持把 CSS 分片编译为 `WB_CSS_<名称>` 常量（参与顶层重名 / 语法检查，ESLint 自动登记为跨分片全局）；CSS 内用 `__ZH_xxx__` 占位符引用选择器与宽度表达式，选择器保持单一来源。
+- **内置诊断快照**：设置面板新增「输出知乎布局诊断快照（Console + 剪贴板）」动作；页面世界暴露 `__wbZhDiag()`。快照包含版本、视口、路由与标记、CSS 变量、样式表状态、结构契约表逐项命中数与矩形、以及路由 / 应用事件记录（`zhihu-diag.js`）。
+- **测试**：新增 L4 冒烟断言诊断快照的结构契约命中、样式表状态与事件记录；布局冒烟 39 项。
+
 ## [2.29.0] - 2026-12-18
 
 脚本更名为「网页助手」：

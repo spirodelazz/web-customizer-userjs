@@ -199,6 +199,29 @@
     return (v && typeof v === "object" && !Array.isArray(v)) ? v : null;
   }
 
+  // document-start 阶段 MODULE_DEFS 尚未注册，不能走 loadConfig()（其归一化会把
+  // 未注册模块的命名空间丢弃并写回存储）；这里按模块的 defaults / settings 元数据
+  // 直接从原始存储解析该模块配置，类型 / 范围校验与后续 normalizeConfig 共用同一套
+  // normalizeSettingValue，避免两端各自硬编码默认值与边界
+  function readEarlyModuleConfig(moduleId, defaults, settings) {
+    var saved = null;
+    try { saved = readStoredConfig(STORAGE_KEY); } catch (e) { saved = null; }
+    var raw = (saved && saved.modules && saved.modules[moduleId] &&
+      typeof saved.modules[moduleId] === "object") ? saved.modules[moduleId] : {};
+    var enabled = parseBoolCompat(raw.enabled);
+    if (enabled === false) return null;
+    var def = { settings: settings || [] };
+    var out = {};
+    var keys = Object.keys(defaults || {});
+    for (var i = 0; i < keys.length; i++) {
+      var key = keys[i];
+      var spec = findSettingSpec(def, key);
+      var fallback = defaults[key];
+      out[key] = spec ? normalizeSettingValue(spec, raw[key], fallback).value : fallback;
+    }
+    return out;
+  }
+
   function loadConfig() {
     try {
       var saved = readStoredConfig(STORAGE_KEY);

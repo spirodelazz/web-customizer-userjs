@@ -13,7 +13,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from _harness import DEFAULT_CONFIG, GM_STUBS, US_PATH, launch
+from _harness import DEFAULT_CONFIG, GM_STUBS, US_PATH, launch, make_checker, summary
 
 with open(US_PATH, encoding="utf-8") as f:
     SCRIPT = f.read()
@@ -77,13 +77,8 @@ html,body{margin:0;font:14px/1.5 sans-serif}
 </div>
 </body></html>"""
 
-results = []
+results, check = make_checker()
 errors = []
-
-
-def check(name, ok, detail=""):
-    results.append((name, bool(ok), detail))
-    print(("PASS " if ok else "FAIL ") + name + ("  -> " + str(detail) if detail else ""))
 
 
 def open_page(browser, host, path, html, cfg):
@@ -304,6 +299,4 @@ with sync_playwright() as p:
     finally:
         browser.close()
 
-fails = [r for r in results if not r[1]]
-print("\n%d/%d passed" % (len(results) - len(fails), len(results)))
-sys.exit(1 if fails else 0)
+sys.exit(summary(results))

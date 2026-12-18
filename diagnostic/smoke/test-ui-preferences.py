@@ -9,12 +9,13 @@
 import copy
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from _harness import DEFAULT_CONFIG, GM_STUBS, US_PATH, launch
+from _harness import DEFAULT_CONFIG, GM_STUBS, US_PATH, launch, make_checker, summary
 
 with open(US_PATH, encoding="utf-8") as f:
     SCRIPT = f.read()
@@ -56,13 +57,8 @@ html,body{margin:0;font:14px/1.5 sans-serif}
 <div class="css-layout"><div class="css-main">主栏</div><div class="css-side">右侧栏</div></div>
 </body></html>"""
 
-results = []
+results, check = make_checker()
 errors = []
-
-
-def check(name, ok, detail=""):
-    results.append((name, bool(ok), detail))
-    print(("PASS " if ok else "FAIL ") + name + ("  -> " + str(detail) if detail else ""))
 
 
 def open_page(browser, host, html, cfg):
@@ -276,10 +272,53 @@ with sync_playwright() as p:
         except Exception as e:  # noqa: BLE001
             check("C 调试日志", False, repr(e))
 
+        # ---------- E: 配置导出 / 导入 / 恢复默认 ----------
+        try:
+            ctx, pg = open_page(browser, "light.example.com", LIGHT_HTML,
+                                copy.deepcopy(DEFAULT_CONFIG))
+            open_panel(pg)
+            with pg.expect_download() as dl:
+                pg.locator('button[data-act="config-export"]').click()
+            exported = json.loads(Path(dl.value.path()).read_text(encoding="utf-8"))
+            check("E1 导出配置：下载 web-customizer-config.json 且包含模块设置",
+                  dl.value.suggested_filename == "web-customizer-config.json"
+                  and exported["modules"]["zhihuWide"]["contentWidth"] == 900, exported.get("schema"))
+
+            imp = {
+                "schema": 2, "debug": True, "theme": "dark",
+                "modules": {
+                    "zhihuWide": {"enabled": True, "contentWidth": 777,
+                                  "hideSideNav": False, "cardStyle": False}
+                }
+            }
+            tmp = Path(tempfile.gettempdir()) / "wb-import-config.json"
+            tmp.write_text(json.dumps(imp), encoding="utf-8")
+            pg.locator('input[data-role="config-import"]').set_input_files(str(tmp))
+            pg.wait_for_timeout(350)
+            saved = pg.evaluate("window.__store['wb_web_customizer_config_v2']")
+            st = panel_state(pg)
+            check("E2 导入配置：归一化写回并同步主题 / 面板控件",
+                  saved["theme"] == "dark" and saved["debug"] is True
+                  and saved["modules"]["zhihuWide"]["contentWidth"] == 777
+                  and saved["modules"]["zhihuWide"]["hideSideNav"] is False
+                  and st["themeSelect"] == "dark" and st["debugChecked"] is True,
+                  saved["modules"]["zhihuWide"])
+
+            pg.once("dialog", lambda d: d.accept())
+            pg.locator('button[data-act="config-reset"]').click()
+            pg.wait_for_timeout(350)
+            saved = pg.evaluate("window.__store['wb_web_customizer_config_v2']")
+            check("E3 恢复默认：清空自定义设置并回填默认值",
+                  saved["theme"] == "auto" and saved["debug"] is False
+                  and saved["modules"]["zhihuWide"]["contentWidth"] == 900
+                  and saved["modules"]["zhihuWide"]["hideSideNav"] is True,
+                  saved["modules"]["zhihuWide"])
+            ctx.close()
+        except Exception as e:  # noqa: BLE001
+            check("E 配置备份与重置", False, repr(e))
+
         check("D1 无未捕获页面异常", len(errors) == 0, errors[:3])
     finally:
         browser.close()
 
-fails = [r for r in results if not r[1]]
-print("\n%d/%d passed" % (len(results) - len(fails), len(results)))
-sys.exit(1 if fails else 0)
+sys.exit(summary(results))

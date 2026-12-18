@@ -13,7 +13,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from _harness import DEFAULT_CONFIG, GM_STUBS, US_PATH, launch
+from _harness import DEFAULT_CONFIG, GM_STUBS, US_PATH, launch, make_checker, summary, wait_for
 
 with open(US_PATH, encoding="utf-8") as f:
     US = f.read()
@@ -456,13 +456,8 @@ html,body{margin:0;font:14px/1.5 sans-serif}
 <div id="xq-skip" class="stock__wrap"><div class="xq-skip-main">主栏</div><div class="xq-skip-side">侧栏</div></div>
 </body></html>"""
 
-results = []
+results, check = make_checker()
 errors = []
-
-
-def check(name, ok, detail=""):
-    results.append((name, bool(ok), detail))
-    print(("PASS " if ok else "FAIL ") + name + ("  -> " + str(detail) if detail else ""))
 
 
 def open_page(browser, host, path, html, cfg, width=1400, height=900):
@@ -486,10 +481,6 @@ def open_page(browser, host, path, html, cfg, width=1400, height=900):
     pg.add_script_tag(url="https://%s/us.js" % host)
     pg.wait_for_timeout(150)
     return ctx, pg
-
-
-def wait_for(pg, expr, timeout=6000):
-    pg.wait_for_function(expr, timeout=timeout)
 
 
 with sync_playwright() as p:
@@ -959,6 +950,25 @@ with sync_playwright() as p:
                   and abs(st["pageHead"]["x"] - st["main"]["x"]) <= 2
                   and abs(st["pageH1"]["w"] - 900) <= 2
                   and abs(st["pageH1"]["x"] - st["main"]["x"]) <= 2, st)
+            diag = pg.evaluate("""() => {
+              const d = typeof window.__wbZhDiag === 'function' ? window.__wbZhDiag() : null;
+              if (!d) return null;
+              return {
+                structure: Object.keys(d.structure || {}),
+                visible: d.structure.visibleQuestionHeader,
+                main: d.structure.mainColumn,
+                styles: d.styles,
+                events: (d.events || []).length,
+                flags: d.flags
+              };
+            }""")
+            check("L4 诊断快照：__wbZhDiag 输出结构契约命中 / 样式表 / 事件记录",
+                  diag is not None
+                  and len(diag["structure"]) >= 10
+                  and diag["visible"]["count"] == 1
+                  and diag["visible"]["rect"]["x"] == diag["main"]["rect"]["x"]
+                  and diag["styles"]["base"] and diag["styles"]["dyn"]
+                  and diag["events"] >= 1 and diag["flags"]["newUi"] == "1", diag)
             ctx.close()
         except Exception as e:  # noqa: BLE001
             check("L 新版问题页顶栏头部铺满整行", False, repr(e))
@@ -1122,6 +1132,4 @@ with sync_playwright() as p:
     finally:
         browser.close()
 
-fails = [r for r in results if not r[1]]
-print("\n%d/%d passed" % (len(results) - len(fails), len(results)))
-sys.exit(1 if fails else 0)
+sys.exit(summary(results))

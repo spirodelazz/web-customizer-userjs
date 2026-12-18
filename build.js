@@ -40,6 +40,7 @@ var CORE_PARTS = [
   "src/core/util.js",
   "src/core/registry.js",
   "src/core/scheduler.js",
+  "src/core/route-watch.js",
   "src/core/layout-geometry.js",
   "src/core/styles.js",
   "src/core/ui.js"
@@ -63,6 +64,14 @@ var TARGETS = [
       "src/modules/xueqiu-wide.js",
       "src/modules/xueqiu-nav.js",
       "src/modules/x-sidebar.js",
+      "src/modules/zhihu-contract.js",
+      "src/modules/zhihu-base.css",
+      "src/modules/zhihu-width.css",
+      "src/modules/zhihu-style.js",
+      "src/modules/zhihu-shell.js",
+      "src/modules/zhihu-route.js",
+      "src/modules/zhihu-apply.js",
+      "src/modules/zhihu-diag.js",
       "src/modules/zhihu-wide.js"
     ],
     modules: ["backToTop", "biliRandom", "xueqiuWide", "xueqiuNav", "xSidebarHide", "zhihuWide"]
@@ -71,7 +80,17 @@ var TARGETS = [
     id: "zhihu",
     out: "web-customizer-zhihu.user.js",
     header: "src/header-zhihu.user.js",
-    parts: ["src/modules/zhihu-wide.js"],
+    parts: [
+      "src/modules/zhihu-contract.js",
+      "src/modules/zhihu-base.css",
+      "src/modules/zhihu-width.css",
+      "src/modules/zhihu-style.js",
+      "src/modules/zhihu-shell.js",
+      "src/modules/zhihu-route.js",
+      "src/modules/zhihu-apply.js",
+      "src/modules/zhihu-diag.js",
+      "src/modules/zhihu-wide.js"
+    ],
     modules: ["zhihuWide"]
   },
   {
@@ -112,6 +131,13 @@ function fail(msg) {
   process.exit(1);
 }
 
+// CSS 分片（如 zhihu-base.css）编译为同名 JS 字符串常量（WB_CSS_ZHIHU_BASE），
+// 与 JS 分片共享同一 IIFE 作用域，构建期即可做语法 / 重名检查
+function cssVarName(rel) {
+  var base = path.basename(rel).replace(/\.css$/i, "");
+  return "WB_CSS_" + base.replace(/[^A-Za-z0-9]+/g, "_").toUpperCase();
+}
+
 function readPart(rel) {
   var abs = path.join(ROOT, rel);
   if (!fs.existsSync(abs)) fail("缺少分片：" + rel);
@@ -120,6 +146,9 @@ function readPart(rel) {
   var src = fs.readFileSync(abs, "utf8").replace(/\r\n/g, "\n");
   if (src.indexOf("\r") !== -1) fail(rel + " 里还有孤立的 CR 字符");
   if (!/\n$/.test(src)) fail(rel + " 结尾没有换行（拼接时会和下一个分片粘成一行）");
+  if (/\.css$/i.test(rel)) {
+    return "  var " + cssVarName(rel) + " = " + JSON.stringify(src) + ";\n";
+  }
   return src;
 }
 
@@ -146,7 +175,10 @@ function assemble(target) {
   return { rels: rels, texts: texts, code: texts.join("") };
 }
 
-// 元数据自查：脚本名非空、下载 / 更新地址指向自己的产物文件、声明了 @match
+// 元数据自查：脚本名非空、下载 / 更新地址指向自己的产物文件、声明了 @match、
+// 权限 / 运行时机最小化门禁（只允许白名单 @grant，强制 document-start / noframes / MIT）
+var REQUIRED_GRANTS = ["GM_getValue", "GM_setValue", "GM_registerMenuCommand"];
+var ALLOWED_GRANTS = ["GM_getValue", "GM_setValue", "GM_registerMenuCommand", "unsafeWindow"];
 function checkHeader(target, header) {
   if (!/^\/\/ @name\s+\S+/m.test(header)) fail(target.out + "：缺少 @name");
   if (!/^\/\/ @match\s+\S+/m.test(header)) fail(target.out + "：缺少 @match");
@@ -159,6 +191,22 @@ function checkHeader(target, header) {
   if (!urlRe.test(header)) {
     fail(target.out + "：@downloadURL / @updateURL 必须指向 " + target.out);
   }
+  if (!/^\/\/ @run-at\s+document-start\s*$/m.test(header)) {
+    fail(target.out + "：@run-at 必须为 document-start");
+  }
+  if (!/^\/\/ @noframes\s*$/m.test(header)) fail(target.out + "：缺少 @noframes");
+  if (!/^\/\/ @license\s+MIT\s*$/m.test(header)) fail(target.out + "：@license 必须为 MIT");
+  var grants = [];
+  var re = /^\/\/ @grant\s+(\S+)\s*$/gm;
+  var m;
+  while ((m = re.exec(header))) grants.push(m[1]);
+  grants.forEach(function (g) {
+    if (ALLOWED_GRANTS.indexOf(g) < 0) fail(target.out + "：不允许的 @grant：" + g);
+    if (grants.indexOf(g) !== grants.lastIndexOf(g)) fail(target.out + "：重复的 @grant：" + g);
+  });
+  REQUIRED_GRANTS.forEach(function (g) {
+    if (grants.indexOf(g) < 0) fail(target.out + "：缺少必需的 @grant：" + g);
+  });
 }
 
 // 模块 id 唯一，且与目标清单一一对应（防止平台专版误带其它平台模块）
@@ -216,12 +264,12 @@ function checkSyntax(target, code) {
   }
 }
 
-// 顶层声明不重名：所有分片共享同一个 IIFE 作用域，重复的 function / var 会静默覆盖。
+// 顶层声明不重名：所有分片共享同一个 IIFE 作用域，重复的 function / var / let / const 会静默覆盖。
 // 源文件顶层声明统一两空格缩进（嵌套声明缩进更深），按此收集并查重。
 function checkTopLevelDeclarations(target, rels, texts) {
   var seen = Object.create(null);
   for (var i = 0; i < texts.length; i++) {
-    var re = /^ {2}(?:function|var)\s+([A-Za-z_$][\w$]*)/gm;
+    var re = /^ {2}(?:function|var|let|const)\s+([A-Za-z_$][\w$]*)/gm;
     var m;
     while ((m = re.exec(texts[i]))) {
       var name = m[1];

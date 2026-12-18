@@ -1,0 +1,46 @@
+/* ==========================================================
+ * 知乎模块基础样式（构建时编译为 WB_CSS_ZHIHU_BASE）
+ * 占位符 __ZH_xxx__ 由 zhihu-style.js 的 zhBaseCssText() 按结构契约表替换
+ * ========================================================== */
+
+/* 新版问题页顶栏内的 .PageHeader（滚动吸顶副本）：绝对定位容器原生从 Logo
+ * 右侧（x=83）开始、父级顶栏内容行比可视版心多出滚动条宽（负外边距补偿）；
+ * 宽度设为 --wb-zh-w，左边界优先用实测 --wb-zh-qhead-left 对齐回答主列，
+ * 尚未测量时按「(父宽 - 滚动条补偿 - 配置宽) / 2」兜底 */
+header.LeanAppHeaderBar > div > div:has(.PageHeader){left:var(--wb-zh-qhead-left,calc((100% - var(--wb-zh-sbw,0px) - var(--wb-zh-w)) / 2))!important;right:auto!important;width:var(--wb-zh-w)!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;transform:none!important;}
+header.LeanAppHeaderBar .PageHeader{left:0!important;right:0!important;width:auto!important;max-width:none!important;min-width:0!important;box-sizing:border-box!important;}
+
+/* 精确类名隐藏右侧栏；几何兜底标记 [data-wb-zh-side] 同步隐藏 */
+__ZH_SIDE_SEL__{display:none!important;}
+[data-wb-zh-side]{display:none!important;}
+/* 兜底标记为原 display:block 的主栏改为 flow-root 重建 BFC */
+[data-wb-zh-main="block"]{display:flow-root!important;}
+
+/* 左侧导航永久隐藏：旧版用 visibility 保留原生占位（--sidenav-width 参与版心计算），
+ * 放开裁剪/层叠上下文便于内部创作按钮 fixed 到右下角 */
+html[data-wb-zh-nav="hide"] aside:has(nav){visibility:hidden!important;pointer-events:none!important;overflow:visible!important;transform:none!important;filter:none!important;perspective:none!important;contain:none!important;will-change:auto!important;z-index:2147482000!important;}
+html[data-wb-zh-nav="hide"] aside:has(nav) > div,
+html[data-wb-zh-nav="hide"] aside:has(nav) nav{overflow:visible!important;transform:none!important;filter:none!important;perspective:none!important;contain:none!important;will-change:auto!important;}
+/* 新版 UI 左栏宽度由 --sidenav-width 参与布局，归零并收掉自身宽度（不依赖 data-wb-zh-new，预注入阶段即生效） */
+html[data-wb-zh-nav="hide"]{--sidenav-width:0px!important;}
+html[data-wb-zh-nav="hide"] aside:has(nav){width:0!important;min-width:0!important;max-width:0!important;flex:0 0 0!important;padding-left:0!important;padding-right:0!important;margin-left:0!important;margin-right:0!important;border-left:0!important;border-right:0!important;box-sizing:border-box!important;}
+
+/* 新版 UI 外壳（左侧导航 + 间隔 + 内容容器 + 右栏）：主内容区占满整行，左栏槽位零宽，其余占位项隐藏 */
+html[data-wb-zh-new="1"] [data-wb-zh-shell="1"]{display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;gap:0!important;column-gap:0!important;width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box!important;overflow-x:clip!important;}
+html[data-wb-zh-new="1"] [data-wb-zh-shell="1"] > [data-wb-zh-main-shell="1"]{flex:1 1 100%!important;width:100%!important;min-width:0!important;max-width:100%!important;margin-left:0!important;margin-right:0!important;}
+html[data-wb-zh-new="1"] [data-wb-zh-rail-slot="1"]{flex:0 0 0!important;width:0!important;min-width:0!important;max-width:0!important;height:0!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;overflow:hidden!important;pointer-events:none!important;}
+html[data-wb-zh-new="1"] [data-wb-zh-shell-extra="1"]{display:none!important;}
+
+/* 左导航里的原生创作按钮：在 hidden 父级里重新可见，固定到右下角（原看山按钮位置） */
+html[data-wb-zh-nav="hide"] aside:has(nav) [data-wb-zh-create="1"]{visibility:visible!important;pointer-events:auto!important;position:fixed!important;right:24px!important;bottom:24px!important;left:auto!important;top:auto!important;margin:0!important;width:auto!important;min-width:0!important;max-width:none!important;height:auto!important;min-height:0!important;padding:10px 20px!important;border-radius:999px!important;box-sizing:border-box!important;z-index:2147483000!important;transform:none!important;opacity:1!important;box-shadow:0 6px 18px rgba(5,109,232,.32)!important;}
+/* 看山悬浮按钮隐藏，位置让给创作按钮（仅当已找到并标记原生创作按钮时才隐藏） */
+html[data-wb-zh-nav="hide"]:has([data-wb-zh-create="1"]) :is(__ZH_KANSHAN_SEL__){display:none!important;}
+
+/* 问题页内部仍按旧版心（约 694px）约束的子区块铺满所在容器 */
+__ZH_QUESTION_FILL_SEL__{width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;float:none!important;margin-left:0!important;margin-right:0!important;}
+/* 热榜列表 / 条目铺满内容宽度（原 .HotList-list / .HotItem 为定宽） */
+.HotList-list,.HotList .HotItem{width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;margin-left:0!important;margin-right:0!important;}
+
+/* 卡片式分隔：简约样式，每个回答 / 动态 / 热榜条目 / 搜索结果仅用圆角细边框与间距区分 */
+html[data-wb-zh-card="1"] :is(.Topstory-mainColumn .TopstoryItem,.Question-mainColumn .List-item,.Question-mainColumn .AnswerCard,.QuestionPage .Card:has(.AnswerItem),[data-wb-zh-main] .List-item,[data-wb-zh-main] .AnswerCard,[data-wb-zh-main] .Card:has(.AnswerItem),.Profile-mainColumn .List-item,.ProfileMain .List-item,.SearchMain .SearchResult-Card,.HotList .HotItem,.HotList-list > section){border:1px solid rgba(128,128,128,.16)!important;border-radius:12px!important;margin-bottom:12px!important;padding:16px 18px!important;box-sizing:border-box!important;box-shadow:none!important;background-clip:padding-box!important;}
+html[data-wb-zh-card="1"] .Topstory-mainColumn > .WriteArea{margin-bottom:12px!important;}

@@ -1,0 +1,36 @@
+/* ==========================================================
+ * 知乎模块动态宽度样式（构建时编译为 WB_CSS_ZHIHU_WIDTH）
+ * 占位符：__ZH_W__ 宽度表达式、__ZH_MAIN_SEL__ 主栏选择器、
+ * __ZH_CONTAINER_SEL__ 外层容器选择器，由 zhihu-style.js 替换
+ * 宽度规则不区分新旧版 UI、也不依赖 data-wb-zh-new 标记：旧版 UI 不使用这些
+ * CSS 变量，覆写无副作用；document-start 预注入与后续动态样式完全一致，
+ * 避免热榜 → 问题页跳转时闪现原生布局
+ * ========================================================== */
+
+/* 页面组件栏宽由 html 上的 CSS 变量驱动，直接覆写变量；
+ * --container-main-column-padding-x 不在 :root 清零：顶栏内的问题头部用它
+ * 作为原生左右内边距，清零会让头部内容贴到页面最左侧；回答区所在
+ * main.App-main 后代在下方按路由标记单独清零，避免宽度多出 80px */
+:root{--wb-zh-w:__ZH_W__!important;--container-width:var(--wb-zh-w)!important;--container-main-column-width:var(--wb-zh-w)!important;--right-sidebar-width:0px!important;--container-gap:0px!important;}
+
+/* 外层容器 / 页面网格统一成单列，避免右侧栏隐藏后网格轨道仍占一半宽度 */
+:is(__ZH_CONTAINER_SEL__,.QuestionPage,.QuestionPage > div:has(.Question-mainColumn),.Profile-main,.Search-container,.CollectionsDetailPage,.CollectionsDetailPage > div:has(.CollectionsDetailPage-mainColumn),div:has(> .HotList)){width:100%!important;max-width:none!important;min-width:0!important;box-sizing:border-box!important;grid-template-columns:minmax(0,1fr)!important;column-gap:0!important;justify-content:center!important;padding-left:0!important;padding-right:0!important;margin-left:auto!important;margin-right:auto!important;}
+
+/* 主栏按配置宽度居中；容器不够宽时允许收缩 */
+:is(__ZH_MAIN_SEL__,[data-wb-zh-main]){width:var(--wb-zh-w)!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;flex:0 1 var(--wb-zh-w)!important;float:none!important;padding-left:0!important;padding-right:0!important;margin-left:auto!important;margin-right:auto!important;}
+
+/* 列表 / 卡片容器原先写死的 694px 等定宽铺满主列 */
+:is(.Profile-mainColumn,.ProfileMain,.Topstory-mainColumn,.SearchMain) :is(.List,.List-item,.Card,.TopstoryItem,.SearchResult-Card){width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;margin-left:0!important;margin-right:0!important;}
+
+/* 问题页正文顶部可见的问题头部：位于 .QuestionPage 下、直接包含 h1 标题的整块
+ * （顶栏内的 .PageHeader 是滚动吸顶副本，首屏被顶栏裁剪不可见）；约束到与
+ * 回答主列相同的版心宽度并居中，使其左边界与回答列对齐 */
+.QuestionPage > div:has(> h1){width:var(--wb-zh-w)!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;margin-left:auto!important;margin-right:auto!important;}
+
+/* 用户主页头部与主体同宽居中 */
+.Profile-main,#ProfileHeader{width:var(--wb-zh-w)!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;padding-left:0!important;padding-right:0!important;margin-left:auto!important;margin-right:auto!important;}
+
+/* 问题页首屏（SSR）：语义类名尚未出现，但布局仍由布局变量驱动，且局部元素会
+ * 重定义这些变量（如 --container-main-column-width:694px）遮蔽 :root 覆写；
+ * 对 App-main 全部后代强制生效，首帧即按配置宽度渲染 */
+html[data-wb-zh-q="1"] :is(main.App-main,main.App-main *,.QuestionPage,.QuestionPage *){--container-width:var(--wb-zh-w)!important;--container-main-column-width:var(--wb-zh-w)!important;--container-main-column-padding-x:0px!important;--right-sidebar-width:0px!important;--container-gap:0px!important;}

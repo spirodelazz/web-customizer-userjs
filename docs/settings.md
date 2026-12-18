@@ -35,7 +35,7 @@
 | 📈 雪球优化（隐藏右侧栏 / 防跳顶） | `xueqiuWide` | `xueqiu.com` | — |
 | 🧭 雪球精简左侧导航（隐藏行情 / 基金 / 私募 / 我的资产 / 创作者中心） | `xueqiuNav` | `xueqiu.com` | — |
 | 🐦 X（推特）隐藏右侧栏 | `xSidebarHide` | `x.com`、`twitter.com` | — |
-| 📘 知乎优化（隐藏左右侧栏 / 自定义内容宽度） | `zhihuWide` | `zhihu.com` | — |
+| 📘 知乎优化（隐藏左右侧栏 / 自定义内容宽度） | `zhihuWide` | `zhihu.com` | 输出知乎布局诊断快照（Console + 剪贴板） |
 
 ### 设置项与默认值
 

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页助手 · 雪球
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs#xueqiu
-// @version      2.29.0
+// @version      2.32.0
 // @description  网页助手雪球专版：隐藏右侧栏并拉宽正文（首页 / 帖子 / 用户主页 / 个股与指数页，可调中间栏与正文最大宽度）、精简左侧导航（隐藏行情 / 基金 / 私募 / 我的资产 / 创作者中心）、防页面自动跳顶。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
@@ -520,6 +520,29 @@
     return (v && typeof v === "object" && !Array.isArray(v)) ? v : null;
   }
 
+  // document-start 阶段 MODULE_DEFS 尚未注册，不能走 loadConfig()（其归一化会把
+  // 未注册模块的命名空间丢弃并写回存储）；这里按模块的 defaults / settings 元数据
+  // 直接从原始存储解析该模块配置，类型 / 范围校验与后续 normalizeConfig 共用同一套
+  // normalizeSettingValue，避免两端各自硬编码默认值与边界
+  function readEarlyModuleConfig(moduleId, defaults, settings) {
+    var saved = null;
+    try { saved = readStoredConfig(STORAGE_KEY); } catch (e) { saved = null; }
+    var raw = (saved && saved.modules && saved.modules[moduleId] &&
+      typeof saved.modules[moduleId] === "object") ? saved.modules[moduleId] : {};
+    var enabled = parseBoolCompat(raw.enabled);
+    if (enabled === false) return null;
+    var def = { settings: settings || [] };
+    var out = {};
+    var keys = Object.keys(defaults || {});
+    for (var i = 0; i < keys.length; i++) {
+      var key = keys[i];
+      var spec = findSettingSpec(def, key);
+      var fallback = defaults[key];
+      out[key] = spec ? normalizeSettingValue(spec, raw[key], fallback).value : fallback;
+    }
+    return out;
+  }
+
   function loadConfig() {
     try {
       var saved = readStoredConfig(STORAGE_KEY);
@@ -864,6 +887,91 @@
     return off;
   }
 
+  /* ==========================================================
+   * 三（补）、路由监听共享能力（供单页路由模块复用）
+   * 站点路由在页面主世界调用 history.pushState / replaceState；带 @grant 的
+   * 用户脚本运行在隔离沙箱里，直接改本世界的 history 拦不到页面调用，必须同时
+   * 改写页面世界的 history（unsafeWindow.history）并在停用时还原。
+   * 站点也可能先提交新页面 DOM 再更新 URL，因此提供捕获阶段的站内链接监听：
+   * matcher(url) 命中的链接点击时提前回调，用于预置目标路由状态。
+   * 本分片是风格迁移的首批模块：使用 const/let 与箭头函数。
+   * ========================================================== */
+  const wbRouteKey = () => (location.pathname || "") + (location.search || "");
+
+  const wbHookHistory = (onChange) => {
+    const cleanups = [];
+    const targets = [];
+    try {
+      if (typeof unsafeWindow !== "undefined" && unsafeWindow && unsafeWindow.history) {
+        targets.push(unsafeWindow.history);
+      }
+    } catch (e) { /* 无 unsafeWindow 时退回本世界 history */ }
+    if (targets.indexOf(history) < 0) targets.push(history);
+    const names = ["pushState", "replaceState"];
+    targets.forEach((target) => {
+      names.forEach((name) => {
+        let orig;
+        try { orig = target[name]; } catch (e) { return; }
+        if (typeof orig !== "function") return;
+        // 保留 function 以便透传 this / arguments 给页面原本的 history 方法
+        const patched = function () {
+          const ret = orig.apply(this, arguments);
+          try { onChange(); } catch (e) { /* ignore */ }
+          return ret;
+        };
+        try {
+          target[name] = patched;
+        } catch (e) {
+          return;
+        }
+        cleanups.push(() => {
+          // 只还原仍是我们挂上的版本；页面自己改写过的则不动
+          try {
+            if (target[name] === patched) target[name] = orig;
+          } catch (e) { /* ignore */ }
+        });
+      });
+    });
+    return () => {
+      cleanups.forEach((fn) => fn());
+    };
+  };
+
+  // 同时监听 history 钩子与 popstate，回调参数为来源（"history" / "popstate"）
+  const wbWatchRoutes = (onChange) => {
+    const offHistory = wbHookHistory(() => {
+      try { onChange("history"); } catch (e) { /* ignore */ }
+    });
+    const onPop = () => { try { onChange("popstate"); } catch (e) { /* ignore */ } };
+    window.addEventListener("popstate", onPop);
+    return () => {
+      offHistory();
+      window.removeEventListener("popstate", onPop);
+    };
+  };
+
+  // 捕获阶段监听站内链接点击：过滤修饰键 / 新标签 / 下载 / 跨域后，用
+  // matcher(url) 判定是否命中，命中时调用 onMatch(url, anchor, event)
+  const wbWatchLinks = (matcher, onMatch) => {
+    const handler = (e) => {
+      if (!e || e.defaultPrevented || e.button !== 0 ||
+          e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const t = e.target;
+      const a = t && t.closest ? t.closest("a[href]") : null;
+      if (!a || a.target === "_blank" || a.hasAttribute("download")) return;
+      let url = null;
+      try { url = new URL(a.href, location.href); } catch (err) { return; }
+      if (url.origin !== location.origin) return;
+      let hit = false;
+      try { hit = !!matcher(url); } catch (err2) { hit = false; }
+      if (!hit) return;
+      try { onMatch(url, a, e); } catch (err3) { /* ignore */ }
+    };
+    document.addEventListener("click", handler, true);
+    return () => {
+      document.removeEventListener("click", handler, true);
+    };
+  };
   /* ==========================================================
    * 四、共享几何识别：主栏 + 侧栏（雪球 / 知乎等布局改写模块复用）
    * ----------------------------------------------------------
@@ -2367,6 +2475,20 @@
     prefs.appendChild(dbgWrap);
     body.appendChild(prefs);
 
+    /* 配置备份：导出 / 导入 / 恢复默认（跨设备迁移与误操作恢复） */
+    var backupRow = el("div", "wb-btnrow");
+    backupRow.appendChild(panelActionButton("config-export", "导出配置"));
+    backupRow.appendChild(panelActionButton("config-import", "导入配置"));
+    backupRow.appendChild(panelActionButton("config-reset", "恢复默认"));
+    body.appendChild(backupRow);
+    var importInput = document.createElement("input");
+    importInput.type = "file";
+    importInput.accept = ".json,application/json";
+    importInput.style.display = "none";
+    importInput.setAttribute("data-role", "config-import");
+    importInput.addEventListener("change", function () { importConfigFile(importInput); });
+    body.appendChild(importInput);
+
     card.appendChild(body);
 
     /* 底部 */
@@ -2398,6 +2520,11 @@
       var act = btn.getAttribute("data-act");
       if (act === "save") saveFromPanel();
       else if (act === "close") closePanel();
+      else if (act === "config-export") exportConfigFile();
+      else if (act === "config-import") {
+        var inp = panel.querySelector('[data-role="config-import"]');
+        if (inp) { inp.value = ""; inp.click(); }
+      } else if (act === "config-reset") resetConfigDefaults();
       else if (act.indexOf("add:") === 0) addHostToTextarea(moduleTa(act.slice(4)));
       else if (act.indexOf("remove:") === 0) removeHostFromTextarea(moduleTa(act.slice(4)));
       else if (act.indexOf("mod:") === 0) runModuleAction(act.slice(4));
@@ -2420,6 +2547,68 @@
 
   function moduleTa(id) {
     return panel.querySelector('textarea[data-mod-blacklist="' + id + '"]');
+  }
+
+  // 应用一份新的完整配置（导入 / 恢复默认共用）：归一化 → 写回存储 → 主题 / 模块生命周期刷新
+  function applyReplacedConfig(next, okMsg) {
+    config = normalizeConfig(next);
+    saveConfig();
+    wbApplyUiTheme();
+    syncModuleLifecycle();
+    MODULE_DEFS.forEach(function (def) {
+      if (!isModuleActive(def.id)) return;
+      try { if (def.refresh) def.refresh(); } catch (e) { /* ignore */ }
+    });
+    openPanel();
+    toast(okMsg);
+  }
+
+  function exportConfigFile() {
+    if (!config) return;
+    try {
+      var text = JSON.stringify(config, null, 2);
+      var blob = new Blob([text], { type: "application/json" });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = "web-customizer-config.json";
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () {
+        if (a.parentNode) a.parentNode.removeChild(a);
+        URL.revokeObjectURL(url);
+      }, 0);
+      toast("配置已导出");
+    } catch (e) {
+      toast("导出失败，请检查浏览器下载权限");
+    }
+  }
+
+  function importConfigFile(input) {
+    var file = input && input.files && input.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var parsed = null;
+      try { parsed = JSON.parse(String(reader.result || "")); } catch (e) { parsed = null; }
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        toast("导入失败：不是有效的配置 JSON");
+        return;
+      }
+      applyReplacedConfig(parsed, "配置已导入并生效");
+    };
+    reader.onerror = function () { toast("导入失败：文件读取错误"); };
+    reader.readAsText(file);
+  }
+
+  function resetConfigDefaults() {
+    var ok = true;
+    try {
+      ok = window.confirm("确定恢复默认设置？将清空所有模块黑名单与自定义设置。");
+    } catch (e) { ok = true; }
+    if (!ok) return;
+    applyReplacedConfig({}, "已恢复默认设置");
   }
 
   // 快捷操作只写入对应文本框，点「保存」后统一生效

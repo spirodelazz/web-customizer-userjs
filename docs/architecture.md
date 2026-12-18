@@ -17,7 +17,8 @@ flowchart LR
 
 - **构建目标清单**：`build.js` 的 `TARGETS` 定义每个产物的输出文件、头部元数据、模块分片与应注册的模块 id。所有分片文本拼接，不做变量重命名或压缩，产物可读可 diff。
 - **版本注入**：`package.json` 的 `version` 是唯一手写版本号，构建时注入各产物头部的 `@version`；`scripts/set-version.js` 同步 `package.json`、`package-lock.json` 与 README 徽章，并前置校验 `CHANGELOG.md` 已有对应版本条目。
-- **源码约定**：`src/core` 与 `src/modules` 分片按 ES5 约束（ESLint 按分片自动收集跨分片共享声明）；顶层 `function` / `var` 统一两空格缩进且不得重名（构建断言拦截）。`src/` 不交给 Prettier（单独格式化会重排 IIFE 缩进与分片归属），`build.js`、`scripts/`、`test/` 走 Prettier。
+- **源码约定**：`src/core` 与 `src/modules` 分片允许 ES2022 语法（存量 ES5 写法保持不变，新增 / 重构分片使用 `const` / `let` 与箭头函数逐步迁移，`src/core/route-watch.js` 为首批示例；ESLint 按分片自动收集跨分片共享声明并启用 `prefer-const`）；顶层 `function` / `var` / `let` / `const` 统一两空格缩进且不得重名（构建断言拦截）。`src/` 不交给 Prettier（单独格式化会重排 IIFE 缩进与分片归属），`build.js`、`scripts/`、`test/` 走 Prettier。
+- **CSS 分片与知乎模块拆分**：`src/modules/*.css` 由构建编译为 `WB_CSS_<名称>` 字符串常量，样式源文件因此可独立维护；CSS 中 `__ZH_xxx__` 占位符由样式模块替换为 `zhihu-contract.js` 的选择器 / 宽度表达式，避免选择器双份维护。知乎优化按职责拆为 `zhihu-contract` / `zhihu-style` / `zhihu-shell` / `zhihu-route` / `zhihu-apply` / `zhihu-diag` / `zhihu-wide` 多个分片，`zhihu-contract.js` 的 `ZH_STRUCTURE` 集中记录站点关键 DOM 结构契约，诊断快照按表输出命中数与关键元素矩形。
 - **文档同步**：`docs/settings.md` 的模块总览与设置表由 `scripts/module-docs.js` 根据 `defineModule` 生成，`build.js` 校验其与代码一致（更新后运行 `npm run docs:gen`）。
 
 ## 模块注册与生命周期
@@ -41,8 +42,9 @@ flowchart TD
 - **生命周期**：`mount` 只建 UI；`activate` 在模块于当前站点生效时启动任务 / 监听 / 样式并返回清理函数（或声明 `deactivate`）；关闭开关、拉黑、不在作用域或 UI 重建时框架调用 `deactivateAllModules()` 并逆序执行清理，页面还原原状；UI 重建后重新 `activate`，不泄漏资源。
 - **共享调度器**：`everyTask(fn, ms)` 注册周期任务，同函数只注册一次（重复调用更新周期）；`onBodyMutation(fn, filter?)` 订阅 body 子树变化，同函数只保留一条订阅。两者都返回注销函数，无任务时停掉共享定时器、无订阅时断开共享观察器；标签页切后台时停摆、回到前台补跑。
 - **DOM 变更过滤**：`mutationRelevant(records, opts)` 支持 `ignoreTargetSel`（变更发生在其内部时忽略）、`ignoreNodeSel`（增删命中节点时忽略）、`onlyInside`（只看某元素内部）与 `force`（优先强制判定相关）；模块把它作为 `onBodyMutation` 的 `filter`，跳过正文 / 评论 / 卡片内容 / 弹窗等无关更新，减少防抖调度。
+- **共享路由能力**：`route-watch.js` 提供 `wbRouteKey()`、`wbWatchRoutes(onChange)` 与 `wbWatchLinks(matcher, onMatch)`——同时挂钩页面世界与本世界 `history.pushState` / `replaceState` 并监听 `popstate`，以及在捕获阶段预判站内链接点击（隔离沙箱拦不到主世界 history 时仍可提前预置目标路由状态），供知乎等单页路由模块复用。
 
-- **首帧预注入与路由即时应用**：脚本以 `@run-at document-start` 运行；知乎优化在该阶段只读取原始存储里的知乎字段（不触发配置归一写回，避免丢失未注册模块命名空间），预先写入宽度 CSS 变量、左导航隐藏、问题页 / 热榜铺满与卡片规则，并预置 `data-wb-zh-nav` / `data-wb-zh-card` 标记。激活后同时监听页面世界与本世界的 `history.pushState` / `replaceState`（带 `@grant` 的用户脚本位于隔离沙箱，页面路由调用发生在主世界，需经 `unsafeWindow.history` 挂钩）与 `popstate`；`document` 捕获阶段识别指向 `/question/` 的站内链接并预置 `data-wb-zh-q`（未实际跳转时按真实路径纠正），覆盖站点先提交 DOM 再更新 URL 的时序；变更过滤在地址已切换时强制派发，路由变化与宽限期内的 DOM 变更跳过 500ms 防抖立即应用，消除热榜 → 问题页跳转时的原生布局闪烁。
+- **首帧预注入与路由即时应用**：脚本以 `@run-at document-start` 运行；知乎优化在该阶段通过 `readEarlyModuleConfig(moduleId, defaults, settings)` 按模块的 `defaults` / `settings` 元数据直接读取原始存储（不触发配置归一写回，避免丢失未注册模块命名空间；类型与范围校验复用 `normalizeSettingValue`，与 `defineModule` 共用同一份声明），预先写入宽度 CSS 变量、左导航隐藏、问题页 / 热榜铺满与卡片规则，并预置 `data-wb-zh-nav` / `data-wb-zh-card` 标记。激活后用共享 `wbWatchRoutes` 监听页面世界与本世界 `history` 及 `popstate`、用 `wbWatchLinks` 在捕获阶段识别指向 `/question/` 的站内链接并预置 `data-wb-zh-q`（未实际跳转时按真实路径纠正），覆盖站点先提交 DOM 再更新 URL 的时序；变更过滤在地址已切换时强制派发，路由变化与宽限期内的 DOM 变更跳过 500ms 防抖立即应用，消除热榜 → 问题页跳转时的原生布局闪烁。
 
 ## 配置与迁移
 

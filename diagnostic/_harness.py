@@ -68,6 +68,30 @@ def inject_userscript(page, path=None):
     page.add_script_tag(path=path or US_PATH)
 
 
+def make_checker():
+    """返回 (results, check)：所有冒烟脚本共用的断言收集与 PASS/FAIL 输出。"""
+    results = []
+
+    def check(name, ok, detail=""):
+        results.append((name, bool(ok), detail))
+        print(("PASS " if ok else "FAIL ") + name + ("  -> " + str(detail) if detail else ""))
+        return bool(ok)
+
+    return results, check
+
+
+def summary(results):
+    """打印汇总并返回进程退出码（0=全部通过）。"""
+    fails = [r for r in results if not r[1]]
+    print("\n%d/%d passed" % (len(results) - len(fails), len(results)))
+    return 0 if not fails else 1
+
+
+def wait_for(page, expr, timeout=6000):
+    """等待页面条件成立（Playwright wait_for_function 的薄封装）。"""
+    page.wait_for_function(expr, timeout=timeout)
+
+
 def seed_config(page, cfg=None):
     """在产物注入前预置配置。"""
     page.evaluate(

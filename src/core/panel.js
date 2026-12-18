@@ -215,6 +215,20 @@
     prefs.appendChild(dbgWrap);
     body.appendChild(prefs);
 
+    /* 配置备份：导出 / 导入 / 恢复默认（跨设备迁移与误操作恢复） */
+    var backupRow = el("div", "wb-btnrow");
+    backupRow.appendChild(panelActionButton("config-export", "导出配置"));
+    backupRow.appendChild(panelActionButton("config-import", "导入配置"));
+    backupRow.appendChild(panelActionButton("config-reset", "恢复默认"));
+    body.appendChild(backupRow);
+    var importInput = document.createElement("input");
+    importInput.type = "file";
+    importInput.accept = ".json,application/json";
+    importInput.style.display = "none";
+    importInput.setAttribute("data-role", "config-import");
+    importInput.addEventListener("change", function () { importConfigFile(importInput); });
+    body.appendChild(importInput);
+
     card.appendChild(body);
 
     /* 底部 */
@@ -246,6 +260,11 @@
       var act = btn.getAttribute("data-act");
       if (act === "save") saveFromPanel();
       else if (act === "close") closePanel();
+      else if (act === "config-export") exportConfigFile();
+      else if (act === "config-import") {
+        var inp = panel.querySelector('[data-role="config-import"]');
+        if (inp) { inp.value = ""; inp.click(); }
+      } else if (act === "config-reset") resetConfigDefaults();
       else if (act.indexOf("add:") === 0) addHostToTextarea(moduleTa(act.slice(4)));
       else if (act.indexOf("remove:") === 0) removeHostFromTextarea(moduleTa(act.slice(4)));
       else if (act.indexOf("mod:") === 0) runModuleAction(act.slice(4));
@@ -268,6 +287,68 @@
 
   function moduleTa(id) {
     return panel.querySelector('textarea[data-mod-blacklist="' + id + '"]');
+  }
+
+  // 应用一份新的完整配置（导入 / 恢复默认共用）：归一化 → 写回存储 → 主题 / 模块生命周期刷新
+  function applyReplacedConfig(next, okMsg) {
+    config = normalizeConfig(next);
+    saveConfig();
+    wbApplyUiTheme();
+    syncModuleLifecycle();
+    MODULE_DEFS.forEach(function (def) {
+      if (!isModuleActive(def.id)) return;
+      try { if (def.refresh) def.refresh(); } catch (e) { /* ignore */ }
+    });
+    openPanel();
+    toast(okMsg);
+  }
+
+  function exportConfigFile() {
+    if (!config) return;
+    try {
+      var text = JSON.stringify(config, null, 2);
+      var blob = new Blob([text], { type: "application/json" });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = "web-customizer-config.json";
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () {
+        if (a.parentNode) a.parentNode.removeChild(a);
+        URL.revokeObjectURL(url);
+      }, 0);
+      toast("配置已导出");
+    } catch (e) {
+      toast("导出失败，请检查浏览器下载权限");
+    }
+  }
+
+  function importConfigFile(input) {
+    var file = input && input.files && input.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var parsed = null;
+      try { parsed = JSON.parse(String(reader.result || "")); } catch (e) { parsed = null; }
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        toast("导入失败：不是有效的配置 JSON");
+        return;
+      }
+      applyReplacedConfig(parsed, "配置已导入并生效");
+    };
+    reader.onerror = function () { toast("导入失败：文件读取错误"); };
+    reader.readAsText(file);
+  }
+
+  function resetConfigDefaults() {
+    var ok = true;
+    try {
+      ok = window.confirm("确定恢复默认设置？将清空所有模块黑名单与自定义设置。");
+    } catch (e) { ok = true; }
+    if (!ok) return;
+    applyReplacedConfig({}, "已恢复默认设置");
   }
 
   // 快捷操作只写入对应文本框，点「保存」后统一生效

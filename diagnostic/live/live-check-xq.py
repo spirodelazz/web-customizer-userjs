@@ -14,7 +14,7 @@ from playwright.sync_api import sync_playwright
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 US = (ROOT / "web-customizer.user.js").read_text(encoding="utf-8")
 
-import os, sys
+import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from _harness import GM_STUBS as STUB, launch  # noqa: E402  （统一打桩）
 
