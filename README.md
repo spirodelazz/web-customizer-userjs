@@ -4,7 +4,7 @@
 
 **模块化的网页定制工具箱 · Tampermonkey 用户脚本**
 
-[![Version](https://img.shields.io/badge/version-2.26.0-0078D4.svg)](web-customizer.user.js)
+[![Version](https://img.shields.io/badge/version-2.28.13-0078D4.svg)](web-customizer.user.js)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Tampermonkey](https://img.shields.io/badge/requires-Tampermonkey-00485B.svg)](https://www.tampermonkey.net/)
 [![CI](https://github.com/spirodelazz/web-customizer-userjs/actions/workflows/ci.yml/badge.svg)](https://github.com/spirodelazz/web-customizer-userjs/actions/workflows/ci.yml)
@@ -36,7 +36,7 @@
 | 随机播放 | `biliRandom` | B 站 | 合集 / 分P 随机播放，视频列表页、UP 主投稿页注入随机播放按钮并连播打乱顺序 |
 | 雪球精简导航 | `xueqiuNav` | 雪球 | 摘掉左侧导航里的行情 / 基金 / 私募 / 我的资产 / 创作者中心入口 |
 | X 隐藏右侧栏 | `xSidebarHide` | x.com / twitter.com | 纯 CSS 隐藏右侧栏，只保留导航与时间线 |
-| 知乎优化 | `zhihuWide` | zhihu.com | 隐藏左右侧栏、中间内容宽度默认 900px（含新版问题页回答区铺满）、左导航隐藏并把原生创作按钮固定到右下角、简约卡片式分隔 |
+| 知乎优化 | `zhihuWide` | zhihu.com | 适配新旧两套知乎布局，隐藏左右侧栏、中间内容宽度默认 900px 并居中（问题头部保持原生整行宽度，回答区 / 用户主页 / 热榜统一宽度）、左导航隐藏并把原生创作按钮固定到右下角、简约卡片式分隔（含热榜条目） |
 
 各模块的完整行为、设置项与默认值详见 [使用说明](docs/usage.md) 与 [设置与配置](docs/settings.md)；框架能力（配置校验、生命周期、统一调度、共享几何识别、主题与焦点等）见 [架构说明](docs/architecture.md)。
 

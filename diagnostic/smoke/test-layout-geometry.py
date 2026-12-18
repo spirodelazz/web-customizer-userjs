@@ -98,6 +98,351 @@ aside{position:fixed;left:0;top:60px;width:72px;height:400px}
 </div>
 </body></html>"""
 
+ZH_NEWUI_HTML = """<!doctype html><html style="--container-width:1000px;--container-main-column-width:694px;--container-main-column-padding-x:40px;--right-sidebar-width:320px;--container-gap:24px;--sidenav-width:176px"><head><meta charset="utf-8"><style>
+html,body{margin:0;font:14px/1.5 sans-serif}
+header.LeanAppHeaderBar{height:58px;background:#fff;border-bottom:1px solid #eee}
+.shell{display:flex;align-items:flex-start;min-width:1242px;overflow-x:clip;width:100%}
+.shell-spacer{flex:0 0 40px;width:40px}
+.shell-rail{flex:0 0 var(--sidenav-width);width:var(--sidenav-width);height:600px}
+aside{width:176px;height:500px}
+.shell-fill{flex:1 1 0}
+.shell-container{flex:0 0 auto;width:var(--container-width);min-height:700px}
+.shell-container > div,.App-main,.QuestionPage,.Question-header-wrap{width:100%}
+.QuestionHeader{width:calc(var(--container-main-column-width) + var(--container-main-column-padding-x)*2);margin:0 auto;padding:0 var(--container-main-column-padding-x);box-sizing:border-box;background:#fff}
+.QuestionHeader-content{display:flex;justify-content:space-between;width:100%}
+.QuestionHeader-main{width:694px}
+.QuestionHeader-side{width:300px;height:80px;background:#eee}
+.QuestionHeader-footer{width:694px}
+.Question-main{display:grid;grid-template-columns:var(--container-main-column-width) var(--right-sidebar-width);column-gap:var(--container-gap);padding:0 var(--container-main-column-padding-x);box-sizing:border-box;width:100%}
+.Question-mainColumn{width:calc(var(--container-main-column-width) + var(--container-main-column-padding-x)*2);min-height:500px;background:#fff;padding:0 var(--container-main-column-padding-x);box-sizing:border-box}
+.Question-sideColumn{width:300px;height:400px;background:#eee}
+.ListShortcut,.ViewAll{width:694px}
+.List{width:100%}
+.Card{width:694px;background:#fff;border-radius:0;border:0 solid transparent}
+.RichContent{width:600px}
+</style></head><body>
+<header class="LeanAppHeaderBar">顶栏</header>
+<div class="shell" id="shell">
+  <div class="shell-spacer" id="shell-spacer"></div>
+  <div class="shell-rail" id="rail-slot"><aside><div><nav><a href="/creator" id="create">创作</a></nav></div></aside></div>
+  <div class="shell-fill"></div>
+  <div class="shell-container" id="main-shell">
+    <div><main class="App-main"><div class="QuestionPage">
+      <div class="Question-header-wrap">
+        <div data-za-detail-view-path-module="QuestionDescription">
+          <div class="QuestionHeader" id="qheader">
+            <div class="QuestionHeader-content">
+              <div class="QuestionHeader-main" id="qheader-main">问题标题</div>
+              <div class="QuestionHeader-side" id="qheader-side">侧区</div>
+            </div>
+            <div class="QuestionHeader-footer" id="qheader-footer">操作栏</div>
+          </div>
+        </div>
+        <div class="Question-main" id="qmain">
+          <div class="Question-mainColumn" id="qmaincol">
+            <div class="ListShortcut" id="qshortcut">
+              <div class="ViewAll" id="qviewall">查看全部回答</div>
+              <div class="List" id="qlist">
+                <div class="Card" id="qcard"><div class="ContentItem AnswerItem"><div class="RichContent"><div class="RichContent-inner"><p>回答内容</p></div></div></div></div>
+              </div>
+            </div>
+          </div>
+          <div class="Question-sideColumn" id="qside">右栏</div>
+        </div>
+      </div>
+    </div></main></div>
+  </div>
+  <div class="shell-fill"></div>
+  <aside id="shell-right">外壳右栏</aside>
+</div>
+<div class="CornerButtons--kanshan" id="kanshan">看山</div>
+</body></html>"""
+
+ZH_NEWUI_PROFILE_HTML = """<!doctype html><html style="--container-width:1000px;--container-main-column-width:694px;--container-main-column-padding-x:40px;--right-sidebar-width:320px;--container-gap:24px;--sidenav-width:176px"><head><meta charset="utf-8"><style>
+html,body{margin:0;font:14px/1.5 sans-serif}
+header.LeanAppHeaderBar{height:58px;background:#fff;border-bottom:1px solid #eee}
+.shell{display:flex;align-items:flex-start;min-width:1242px;overflow-x:clip;width:100%}
+.shell-spacer{flex:0 0 40px;width:40px}
+.shell-rail{flex:0 0 var(--sidenav-width);width:var(--sidenav-width);height:600px}
+aside{width:176px;height:500px}
+.shell-fill{flex:1 1 0}
+.shell-container{flex:0 0 auto;width:var(--container-width);min-height:700px}
+.shell-container > div,.App-main,.Profile{width:100%}
+#ProfileHeader{width:calc(var(--container-main-column-width) + var(--container-main-column-padding-x)*2);height:160px;margin:0 auto;background:#fff}
+.Profile-main{display:grid;grid-template-columns:var(--container-main-column-width) var(--right-sidebar-width);column-gap:var(--container-gap);width:100%;box-sizing:border-box}
+.Profile-mainColumn{width:694px;min-height:500px;background:#fff}
+.Profile-sideColumn{width:300px;height:400px;background:#eee}
+.Profile-mainColumn .List-item{width:694px;background:#fff;border-radius:0}
+</style></head><body>
+<header class="LeanAppHeaderBar">顶栏</header>
+<div class="shell" id="shell">
+  <div class="shell-spacer"></div>
+  <div class="shell-rail" id="rail-slot"><aside><div><nav><a href="/creator" id="create">创作</a></nav></div></aside></div>
+  <div class="shell-fill"></div>
+  <div class="shell-container" id="main-shell">
+    <div><main class="App-main"><div class="Profile">
+      <div id="ProfileHeader">个人主页头部</div>
+      <div class="Profile-main" id="profile-main">
+        <div class="Profile-mainColumn" id="profile-maincol">
+          <div class="List-item" id="profile-card"><div class="ContentItem"><div class="RichContent"><div class="RichContent-inner"><p>动态内容</p></div></div></div></div>
+        </div>
+        <div class="Profile-sideColumn" id="profile-side">右栏</div>
+      </div>
+    </div></main></div>
+  </div>
+  <div class="shell-fill"></div>
+  <aside id="shell-right">外壳右栏</aside>
+</div>
+<div class="CornerButtons--kanshan" id="kanshan">看山</div>
+</body></html>"""
+
+ZH_NEWUI_HOT_HTML = """<!doctype html><html style="--container-width:1000px;--container-main-column-width:694px;--container-main-column-padding-x:40px;--right-sidebar-width:320px;--container-gap:24px;--sidenav-width:176px"><head><meta charset="utf-8"><style>
+html,body{margin:0;font:14px/1.5 sans-serif}
+header.LeanAppHeaderBar{height:58px;background:#fff;border-bottom:1px solid #eee}
+.shell{display:flex;align-items:flex-start;min-width:1242px;overflow-x:clip;width:100%}
+.shell-spacer{flex:0 0 40px;width:40px}
+.shell-rail{flex:0 0 var(--sidenav-width);width:var(--sidenav-width);height:600px}
+aside{width:176px;height:500px}
+.shell-fill{flex:1 1 0}
+.shell-container{flex:0 0 auto;width:var(--container-width);min-height:700px}
+.shell-container > div,.App-main,.HotList,.HotList-list{width:100%}
+.HotList{width:694px;margin:0 auto}
+.HotList-list{width:694px}
+.HotItem{display:flex;align-items:flex-start;gap:12px;width:694px;padding:12px 0;border-bottom:1px solid #eee;box-sizing:border-box;background:#fff}
+.HotItem-index{flex:0 0 32px;font-weight:700;color:#ff9607}
+.HotItem-content{flex:1 1 auto;min-width:0}
+.HotItem-title{margin:0;font-size:16px}
+.HotItem-image{flex:0 0 120px;height:70px;background:#eee;border-radius:6px}
+</style></head><body>
+<header class="LeanAppHeaderBar">顶栏</header>
+<div class="shell" id="shell">
+  <div class="shell-spacer"></div>
+  <div class="shell-rail" id="rail-slot"><aside><div><nav><a href="/creator" id="create">创作</a></nav></div></aside></div>
+  <div class="shell-fill"></div>
+  <div class="shell-container" id="main-shell">
+    <div><main class="App-main"><div class="HotList" id="hotlist">
+      <div class="HotItem HotItem--activity" id="hot0"><div class="HotItem-content"><h2 class="HotItem-title">有奖 | 2026 我们重新认识一下！</h2></div></div>
+      <div class="HotList-list" id="hotlist-list">
+        <section class="HotItem" id="hot1">
+          <div class="HotItem-index"><div class="HotItem-rank">1</div></div>
+          <div class="HotItem-content"><h2 class="HotItem-title">如何看待美国科学家为研究悲伤杀死十二只郊狼的终生伴侣？</h2><div class="HotItem-excerpt">摘要内容</div><div class="HotItem-metrics">634 万热度</div></div>
+          <a class="HotItem-image" href="#">图</a>
+        </section>
+        <section class="HotItem" id="hot2">
+          <div class="HotItem-index"><div class="HotItem-rank">2</div></div>
+          <div class="HotItem-content"><h2 class="HotItem-title">如何看待美国总统特朗普关于爱泼斯坦档案的表态？</h2><div class="HotItem-excerpt">摘要内容</div><div class="HotItem-metrics">555 万热度</div></div>
+          <a class="HotItem-image" href="#">图</a>
+        </section>
+      </div>
+    </div></main></div>
+  </div>
+  <div class="shell-fill"></div>
+  <aside id="shell-right">外壳右栏</aside>
+</div>
+<div class="CornerButtons--kanshan" id="kanshan">看山</div>
+</body></html>"""
+
+ZH_NEWUI_QHEAD_HTML = """<!doctype html><html style="--container-width:1000px;--container-main-column-width:694px;--container-main-column-padding-x:40px;--right-sidebar-width:320px;--container-gap:24px;--sidenav-width:176px"><head><meta charset="utf-8"><style>
+html,body{margin:0;font:14px/1.5 sans-serif}
+.shell{display:flex;align-items:flex-start;width:100%;overflow-x:clip}
+.shell-rail{flex:0 0 var(--sidenav-width);width:var(--sidenav-width);height:600px}
+aside{width:176px;height:500px}
+.shell-container{flex:1 1 auto;min-width:0}
+.shell-container > div,.App-main,.QuestionPage{width:100%}
+/* 顶栏：内部一层 flex，左右各 40px 内边距 + 右侧负外边距补偿滚动条（真实结构） */
+header.LeanAppHeaderBar{width:100%;background:#fff}
+.css-1dj87r3{display:flex;padding:0 var(--container-main-column-padding-x,40px);margin-right:-13.8px;box-sizing:border-box;position:relative}
+/* 真实结构：内层容器绝对定位从 Logo 右侧（x=83）开始，右侧贴近顶栏右内边距 */
+.css-1y3l2hj{position:absolute;left:83px;right:40px;top:0;height:58px}
+.PageHeader{position:absolute;left:0;right:0;top:58px;width:100%;background:#fff}
+.QuestionPage > div.css-1esd2rv{display:block;width:100%}
+.css-1orga8r{display:flex;width:100%}
+.css-efpnit{flex:1 1 0;min-width:0}
+h1{margin:0;font-size:22px}
+.QuestionPage > div{display:flex;justify-content:center;width:100%}
+.Question-mainColumn{width:694px;min-height:500px;background:#fff}
+.Question-sideColumn{width:320px;height:400px;background:#eee}
+.Card{width:100%;background:#fff;border-radius:0;border:0 solid transparent}
+.RichContent{width:100%}
+</style></head><body>
+<header class="LeanAppHeaderBar" id="hbar">
+  <div class="css-1dj87r3" id="hrow">
+    <div class="css-1y3l2hj" id="hbranch">
+      <div><div class="PageHeader" id="phead">
+        <div class="css-1orga8r"><div class="css-efpnit"><h1 id="qtitle">问题标题</h1></div></div>
+      </div></div>
+    </div>
+  </div>
+</header>
+<div class="shell" id="shell">
+  <div class="shell-rail" id="rail-slot"><aside><div><nav><a href="/creator" id="create">创作</a></nav></div></aside></div>
+  <div class="shell-container" id="main-shell">
+    <div><main class="App-main">
+      <div class="QuestionPage" id="qpage">
+        <div class="css-1esd2rv" id="qpagehead"><h1 id="qpageh1">首屏可见问题标题</h1></div>
+        <div>
+          <div class="Question-mainColumn" id="qmaincol">
+            <div class="Card" id="qcard"><div class="ContentItem AnswerItem"><div class="RichContent"><div class="RichContent-inner"><p>回答内容</p></div></div></div></div>
+          </div>
+          <div class="Question-sideColumn" id="qside">右栏</div>
+        </div>
+      </div>
+    </main></div>
+  </div>
+</div>
+<div class="CornerButtons--kanshan" id="kanshan">看山</div>
+</body></html>"""
+
+ZH_NEWUI_SSR_HTML = """<!doctype html><html style="--container-width:1000px;--container-main-column-width:694px;--container-main-column-padding-x:40px;--right-sidebar-width:320px;--container-gap:24px;--sidenav-width:176px"><head><meta charset="utf-8"><style>
+html,body{margin:0;font:14px/1.5 sans-serif}
+.shell{display:flex;align-items:flex-start;width:100%;overflow-x:clip}
+.shell-rail{flex:0 0 var(--sidenav-width);width:var(--sidenav-width);height:600px}
+aside{width:176px;height:500px}
+.shell-container{flex:1 1 auto;min-width:0}
+.shell-container > div,.App-main{width:100%}
+header.LeanAppHeaderBar{width:100%;background:#fff}
+.css-1dj87r3{display:flex;padding:0 var(--container-main-column-padding-x,40px);box-sizing:border-box;position:relative}
+.css-1y3l2hj{position:absolute;left:83px;right:40px;top:0;height:58px}
+.PageHeader{position:absolute;left:0;right:0;top:58px;width:auto;background:#fff}
+h1{margin:0;font-size:22px}
+/* 首屏 SSR：语义类名尚未出现，回答容器局部重定义布局变量并按其计算宽度 */
+.css-ssr-list{--container-main-column-width:694px;--container-main-column-padding-x:40px;width:calc(var(--container-main-column-width,694px) + var(--container-main-column-padding-x,40px)*2);margin:0 auto;background:#fff}
+.css-card{width:100%;padding:16px 18px;box-sizing:border-box}
+</style></head><body>
+<header class="LeanAppHeaderBar" id="hbar">
+  <div class="css-1dj87r3"><div class="css-1y3l2hj"><div>
+    <div class="PageHeader" id="phead"><h1 id="qtitle">问题标题</h1></div>
+  </div></div></div>
+</header>
+<div class="shell" id="shell">
+  <div class="shell-rail" id="rail-slot"><aside><div><nav><a href="/creator" id="create">创作</a></nav></div></aside></div>
+  <div class="shell-container" id="main-shell">
+    <div><main class="App-main">
+      <div class="css-ssr-list" id="ssr-answers">
+        <section class="css-card" id="ssr-card">回答内容</section>
+      </div>
+    </main></div>
+  </div>
+</div>
+<div class="CornerButtons--kanshan" id="kanshan">看山</div>
+</body></html>"""
+
+# 热榜 → 点进问题页（SPA 路由切换）：初始为热榜页，点击条目后 history.pushState
+# 切到问题页并替换为 SSR 形态 DOM（语义类名尚未出现、回答容器局部重定义布局变量），
+# 400ms 后模拟水合补上语义类名。
+ZH_NEWUI_HOTSPA_HTML = """<!doctype html><html style="--container-width:1000px;--container-main-column-width:694px;--container-main-column-padding-x:40px;--right-sidebar-width:320px;--container-gap:24px;--sidenav-width:176px"><head><meta charset="utf-8"><style>
+html,body{margin:0;font:14px/1.5 sans-serif}
+header.LeanAppHeaderBar{height:58px;background:#fff;border-bottom:1px solid #eee}
+.shell{display:flex;align-items:flex-start;min-width:1242px;overflow-x:clip;width:100%}
+.shell-rail{flex:0 0 var(--sidenav-width);width:var(--sidenav-width);height:600px}
+aside{width:176px;height:500px}
+.shell-container{flex:1 1 auto;min-width:0}
+.shell-container > div,.App-main,.HotList,.HotList-list{width:100%}
+.HotList{width:694px;margin:0 auto}
+.HotItem{display:flex;align-items:flex-start;gap:12px;width:694px;padding:12px 0;border-bottom:1px solid #eee;box-sizing:border-box;background:#fff}
+.HotItem-index{flex:0 0 32px;font-weight:700;color:#ff9607}
+.HotItem-content{flex:1 1 auto;min-width:0}
+/* 顶栏内部结构（真实导出）：40px 内边距 + 右侧负外边距补偿滚动条 */
+.css-1dj87r3{display:flex;padding:0 var(--container-main-column-padding-x,40px);margin-right:-13.8px;box-sizing:border-box;position:relative}
+.css-1y3l2hj{position:absolute;left:83px;right:40px;top:0;height:58px}
+.PageHeader{position:absolute;left:0;right:0;top:58px;width:auto;background:#fff}
+h1{margin:0;font-size:22px}
+/* SSR 形态：语义类名尚未出现，回答容器局部重定义布局变量并按其计算宽度 */
+.css-ssr-list{--container-main-column-width:694px;--container-main-column-padding-x:40px;width:calc(var(--container-main-column-width,694px) + var(--container-main-column-padding-x,40px)*2);margin:0 auto;background:#fff}
+.css-card{width:100%;padding:16px 18px;box-sizing:border-box}
+</style></head><body>
+<header class="LeanAppHeaderBar" id="hbar">
+  <div class="css-1dj87r3" id="hrow"><div class="css-1y3l2hj"><div id="hslot"></div></div></div>
+</header>
+<div class="shell" id="shell">
+  <div class="shell-rail" id="rail-slot"><aside><div><nav><a href="/creator" id="create">创作</a></nav></div></aside></div>
+  <div class="shell-container" id="main-shell">
+    <div><main class="App-main"><div class="HotList" id="hotlist">
+      <div class="HotList-list">
+        <section class="HotItem" id="hot1">
+          <div class="HotItem-index"><div class="HotItem-rank">1</div></div>
+          <div class="HotItem-content"><h2 class="HotItem-title"><a href="/question/2116885433758111387" id="hotlink">如何看待知乎新版 UI 的布局问题？</a></h2><div class="HotItem-excerpt">摘要内容</div><div class="HotItem-metrics">634 万热度</div></div>
+        </section>
+      </div>
+    </div></main></div>
+  </div>
+</div>
+<script>
+document.getElementById('hotlink').addEventListener('click', function (e) {
+  e.preventDefault();
+  history.pushState({}, '', '/question/2116885433758111387');
+  // SSR 形态：问题头部进顶栏，回答区为局部重定义变量的无语义类名容器
+  document.getElementById('hslot').innerHTML =
+    '<div class="PageHeader" id="phead"><h1 id="qtitle">问题标题</h1></div>';
+  document.querySelector('.App-main').innerHTML =
+    '<div class="css-ssr-list" id="ssr-answers"><section class="css-card" id="ssr-card">回答内容</section></div>';
+  // 400ms 后模拟水合：语义类名出现
+  setTimeout(function () {
+    document.getElementById('ssr-answers').classList.add('Question-mainColumn');
+    document.querySelector('.App-main').classList.add('QuestionPage-host');
+  }, 400);
+});
+</script>
+<div class="CornerButtons--kanshan" id="kanshan">看山</div>
+</body></html>"""
+
+# 热榜 → 点进问题页（先渲染页面、稍后才更新 URL）：模拟站点路由在页面主世界更新
+# history（脚本隔离沙箱拦不到）或先提交 DOM 再写地址的时序。点击问题链接的瞬间
+# 就应预置问题路由标记，新页面首帧头部与回答区即按配置宽度渲染，不等路由回调 / 防抖。
+ZH_NEWUI_HOTSPA_DELAY_HTML = """<!doctype html><html style="--container-width:1000px;--container-main-column-width:694px;--container-main-column-padding-x:40px;--right-sidebar-width:320px;--container-gap:24px;--sidenav-width:176px"><head><meta charset="utf-8"><style>
+html,body{margin:0;font:14px/1.5 sans-serif}
+header.LeanAppHeaderBar{height:58px;background:#fff;border-bottom:1px solid #eee}
+.shell{display:flex;align-items:flex-start;min-width:1242px;overflow-x:clip;width:100%}
+.shell-rail{flex:0 0 var(--sidenav-width);width:var(--sidenav-width);height:600px}
+aside{width:176px;height:500px}
+.shell-container{flex:1 1 auto;min-width:0}
+.shell-container > div,.App-main,.HotList,.HotList-list{width:100%}
+.HotList{width:694px;margin:0 auto}
+.HotItem{display:flex;align-items:flex-start;gap:12px;width:694px;padding:12px 0;border-bottom:1px solid #eee;box-sizing:border-box;background:#fff}
+.HotItem-index{flex:0 0 32px;font-weight:700;color:#ff9607}
+.HotItem-content{flex:1 1 auto;min-width:0}
+.css-1dj87r3{display:flex;padding:0 40px;margin-right:-13.8px;box-sizing:border-box;position:relative}
+.css-1y3l2hj{position:absolute;left:83px;right:40px;top:0;height:58px}
+.PageHeader{position:absolute;left:0;right:0;top:58px;width:auto;background:#fff}
+h1{margin:0;font-size:22px}
+.css-ssr-list{--container-main-column-width:694px;--container-main-column-padding-x:40px;width:calc(var(--container-main-column-width,694px) + var(--container-main-column-padding-x,40px)*2);margin:0 auto;background:#fff}
+.css-card{width:100%;padding:16px 18px;box-sizing:border-box}
+</style></head><body>
+<header class="LeanAppHeaderBar" id="hbar">
+  <div class="css-1dj87r3" id="hrow"><div class="css-1y3l2hj"><div id="hslot"></div></div></div>
+</header>
+<div class="shell" id="shell">
+  <div class="shell-rail" id="rail-slot"><aside><div><nav><a href="/creator" id="create">创作</a></nav></div></aside></div>
+  <div class="shell-container" id="main-shell">
+    <div><main class="App-main"><div class="HotList" id="hotlist">
+      <div class="HotList-list">
+        <section class="HotItem" id="hot1">
+          <div class="HotItem-index"><div class="HotItem-rank">1</div></div>
+          <div class="HotItem-content"><h2 class="HotItem-title"><a href="/question/2116885433758111387" id="hotlink">如何看待知乎新版 UI 的布局问题？</a></h2><div class="HotItem-excerpt">摘要内容</div><div class="HotItem-metrics">634 万热度</div></div>
+        </section>
+        <section class="HotItem"><div class="HotItem-content"><h2 class="HotItem-title"><a href="/question/2116885433758111388" id="fakeq">会被站点拦截的问题链接</a></h2></div></section>
+      </div>
+    </div></main></div>
+  </div>
+</div>
+<script>
+document.getElementById('fakeq').addEventListener('click', function (e) { e.preventDefault(); });
+document.getElementById('hotlink').addEventListener('click', function (e) {
+  e.preventDefault();
+  // 先渲染新页面 DOM
+  setTimeout(function () {
+    document.getElementById('hslot').innerHTML =
+      '<div class="PageHeader" id="phead"><h1 id="qtitle">问题标题</h1></div>';
+    document.querySelector('.App-main').innerHTML =
+      '<div class="css-ssr-list" id="ssr-answers"><section class="css-card" id="ssr-card">回答内容</section></div>';
+    // 稍后才更新 URL（页面主世界直接调用原始方法，脚本拦不到也能靠预置标记撑住首帧）
+    setTimeout(function () { history.pushState({}, '', '/question/2116885433758111387'); }, 600);
+  }, 100);
+});
+</script>
+<div class="CornerButtons--kanshan" id="kanshan">看山</div>
+</body></html>"""
+
 XQ_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
 html,body{margin:0;font:14px/1.5 sans-serif}
 #xq-fallback{display:flex;align-items:flex-start}
@@ -341,6 +686,439 @@ with sync_playwright() as p:
             ctx.close()
         except Exception as e:  # noqa: BLE001
             check("G 新版知乎问题页回答区", False, repr(e))
+
+        # ---- H: 知乎新版 UI（LeanAppHeaderBar + CSS 变量 / 外壳 flex）问题页 ----
+        try:
+            ctx, pg = open_page(browser, "www.zhihu.com", "/question/1170370671",
+                                ZH_NEWUI_HTML, copy.deepcopy(DEFAULT_CONFIG), width=1200)
+            wait_for(pg, "() => document.documentElement.getAttribute('data-wb-zh-new') === '1'"
+                         " && !!document.querySelector('#shell[data-wb-zh-shell]')"
+                         " && !!document.querySelector('#create[data-wb-zh-create]')")
+            pg.wait_for_timeout(300)
+            st = pg.evaluate("""() => {
+              const rect = (sel) => {
+                const el = document.querySelector(sel);
+                const r = el.getBoundingClientRect();
+                return { w: Math.round(r.width), x: Math.round(r.left) };
+              };
+              const htmlStyle = getComputedStyle(document.documentElement);
+              const create = document.querySelector('#create');
+              const ccs = getComputedStyle(create);
+              const cr = create.getBoundingClientRect();
+              const card = getComputedStyle(document.querySelector('#qcard'));
+              return {
+                newFlag: document.documentElement.getAttribute('data-wb-zh-new'),
+                sidenavVar: htmlStyle.getPropertyValue('--sidenav-width').trim(),
+                shellAttr: document.querySelector('#shell').getAttribute('data-wb-zh-shell'),
+                mainShellAttr: document.querySelector('#main-shell').getAttribute('data-wb-zh-main-shell'),
+                railSlotAttr: document.querySelector('#rail-slot').getAttribute('data-wb-zh-rail-slot'),
+                spacerDisplay: getComputedStyle(document.querySelector('#shell-spacer')).display,
+                rightDisplay: getComputedStyle(document.querySelector('#shell-right')).display,
+                asideVis: getComputedStyle(document.querySelector('aside')).visibility,
+                createMark: create.getAttribute('data-wb-zh-create'),
+                createPos: ccs.position,
+                createVis: ccs.visibility,
+                createW: Math.round(cr.width),
+                kanshan: getComputedStyle(document.querySelector('#kanshan')).display,
+                side: getComputedStyle(document.querySelector('#qside')).display,
+                headerSide: getComputedStyle(document.querySelector('#qheader-side')).display,
+                main: rect('#qmaincol'),
+                header: rect('#qheader'),
+                headerMain: rect('#qheader-main'),
+                headerFooter: rect('#qheader-footer'),
+                viewAll: rect('#qviewall'),
+                list: rect('#qlist'),
+                card: rect('#qcard'),
+                rich: rect('.RichContent'),
+                shellW: Math.round(document.querySelector('#shell').getBoundingClientRect().width),
+                mainShellW: Math.round(document.querySelector('#main-shell').getBoundingClientRect().width),
+                railSlotW: Math.round(document.querySelector('#rail-slot').getBoundingClientRect().width),
+                vw: document.documentElement.clientWidth,
+                sw: document.documentElement.scrollWidth,
+                radius: card.borderRadius,
+                border: card.borderTopWidth + ' ' + card.borderTopStyle,
+                pad: card.paddingLeft + ' ' + card.paddingRight
+              };
+            }""")
+            check("H1 新版 UI：左导航隐藏、创作按钮仍在右下角、看山隐藏、侧栏隐藏",
+                  st["newFlag"] == "1" and st["sidenavVar"] == "0px"
+                  and st["asideVis"] == "hidden" and st["side"] == "none"
+                  and st["headerSide"] == "none"
+                  and st["createMark"] == "1" and st["createPos"] == "fixed"
+                  and st["createVis"] == "visible" and st["createW"] > 0
+                  and st["kanshan"] == "none", st)
+            check("H2 新版 UI：外壳收口（左栏槽位零宽、占位项隐藏、主区占满视口、无横向溢出）",
+                  st["shellAttr"] == "1" and st["mainShellAttr"] == "1"
+                  and st["railSlotAttr"] == "1" and st["railSlotW"] == 0
+                  and st["spacerDisplay"] == "none" and st["rightDisplay"] == "none"
+                  and abs(st["shellW"] - st["vw"]) <= 2
+                  and abs(st["mainShellW"] - st["vw"]) <= 2
+                  and st["sw"] <= st["vw"] + 1, st)
+            check("H3 新版 UI：问题主列按配置宽度 900 居中（不再被压成窄列）",
+                  abs(st["main"]["w"] - 900) <= 2
+                  and abs(st["main"]["x"] - round((st["vw"] - 900) / 2)) <= 2, st)
+            check("H4 新版 UI：问题头部 / 操作栏 / 查看全部 / 回答卡片与主列同宽同左边界",
+                  abs(st["header"]["w"] - 900) <= 2
+                  and abs(st["header"]["x"] - st["main"]["x"]) <= 2
+                  and abs(st["headerMain"]["w"] - 900) <= 2
+                  and abs(st["headerFooter"]["w"] - 900) <= 2
+                  and abs(st["viewAll"]["w"] - 900) <= 2
+                  and abs(st["list"]["w"] - 900) <= 2
+                  and abs(st["card"]["w"] - 900) <= 2
+                  and st["rich"]["w"] > 800, st)
+            check("H5 新版 UI：回答卡片套用简约卡片样式",
+                  st["radius"] == "12px" and st["border"] == "1px solid"
+                  and st["pad"] == "18px 18px", st)
+            ctx.close()
+        except Exception as e:  # noqa: BLE001
+            check("H 新版知乎问题页", False, repr(e))
+
+        # ---- I: 知乎新版 UI 用户主页 ----
+        try:
+            ctx, pg = open_page(browser, "www.zhihu.com", "/people/huang-wei-yan-30",
+                                ZH_NEWUI_PROFILE_HTML, copy.deepcopy(DEFAULT_CONFIG), width=1200)
+            wait_for(pg, "() => document.documentElement.getAttribute('data-wb-zh-new') === '1'"
+                         " && !!document.querySelector('#shell[data-wb-zh-shell]')")
+            pg.wait_for_timeout(300)
+            st = pg.evaluate("""() => {
+              const rect = (sel) => {
+                const el = document.querySelector(sel);
+                const r = el.getBoundingClientRect();
+                return { w: Math.round(r.width), x: Math.round(r.left) };
+              };
+              const card = getComputedStyle(document.querySelector('#profile-card'));
+              return {
+                side: getComputedStyle(document.querySelector('#profile-side')).display,
+                header: rect('#ProfileHeader'),
+                main: rect('#profile-maincol'),
+                card: rect('#profile-card'),
+                shellW: Math.round(document.querySelector('#shell').getBoundingClientRect().width),
+                railSlotW: Math.round(document.querySelector('#rail-slot').getBoundingClientRect().width),
+                vw: document.documentElement.clientWidth,
+                sw: document.documentElement.scrollWidth,
+                radius: card.borderRadius
+              };
+            }""")
+            check("I1 新版用户主页：侧栏隐藏、左栏槽位零宽、无横向溢出",
+                  st["side"] == "none" and st["railSlotW"] == 0
+                  and abs(st["shellW"] - st["vw"]) <= 2
+                  and st["sw"] <= st["vw"] + 1, st)
+            check("I2 新版用户主页：头部、主列与动态卡片同宽 900 且居中（不再缩成半宽）",
+                  abs(st["header"]["w"] - 900) <= 2
+                  and abs(st["main"]["w"] - 900) <= 2
+                  and abs(st["card"]["w"] - 900) <= 2
+                  and abs(st["header"]["x"] - st["main"]["x"]) <= 2
+                  and abs(st["main"]["x"] - st["card"]["x"]) <= 2
+                  and abs(st["main"]["x"] - round((st["vw"] - 900) / 2)) <= 2
+                  and st["radius"] == "12px", st)
+            ctx.close()
+        except Exception as e:  # noqa: BLE001
+            check("I 新版知乎用户主页", False, repr(e))
+
+        # ---- J: 新版 UI 自适应宽度（0）与模块关闭还原 ----
+        try:
+            cfg = copy.deepcopy(DEFAULT_CONFIG)
+            cfg["modules"]["zhihuWide"]["contentWidth"] = 0
+            ctx, pg = open_page(browser, "www.zhihu.com", "/question/1170370671",
+                                ZH_NEWUI_HTML, cfg, width=1200)
+            wait_for(pg, "() => document.documentElement.getAttribute('data-wb-zh-new') === '1'"
+                         " && !!document.querySelector('#shell[data-wb-zh-shell]')")
+            pg.wait_for_timeout(300)
+            st = pg.evaluate("""() => {
+              const rect = (sel) => {
+                const r = document.querySelector(sel).getBoundingClientRect();
+                return { w: Math.round(r.width), x: Math.round(r.left) };
+              };
+              return {
+                main: rect('#qmaincol'), header: rect('#qheader'), card: rect('#qcard'),
+                vw: document.documentElement.clientWidth,
+                sw: document.documentElement.scrollWidth
+              };
+            }""")
+            expect_w = st["vw"] - 48
+            check("J1 新版 UI 自适应宽度：主列 / 头部 / 卡片铺满视口减两侧留白且居中",
+                  abs(st["main"]["w"] - expect_w) <= 3
+                  and abs(st["header"]["w"] - expect_w) <= 3
+                  and abs(st["card"]["w"] - expect_w) <= 3
+                  and abs(st["main"]["x"] - 24) <= 2
+                  and st["sw"] <= st["vw"] + 1, st)
+            ctx.close()
+
+            cfg = copy.deepcopy(DEFAULT_CONFIG)
+            cfg["modules"]["zhihuWide"]["enabled"] = False
+            ctx, pg = open_page(browser, "www.zhihu.com", "/question/1170370671",
+                                ZH_NEWUI_HTML, cfg, width=1200)
+            pg.wait_for_timeout(700)
+            st = pg.evaluate("""() => {
+              const aside = document.querySelector('aside');
+              const main = document.querySelector('#qmaincol');
+              return {
+                styleCount: document.querySelectorAll('#wb-zh-wide-style,#wb-zh-wide-dyn').length,
+                newFlag: document.documentElement.getAttribute('data-wb-zh-new'),
+                shellMarks: document.querySelectorAll('[data-wb-zh-shell],[data-wb-zh-main-shell],'
+                  + '[data-wb-zh-rail-slot],[data-wb-zh-shell-extra]').length,
+                asideVis: getComputedStyle(aside).visibility,
+                mainW: Math.round(main.getBoundingClientRect().width)
+              };
+            }""")
+            check("J2 新版 UI 模块关闭：样式表 / 标记全部撤销，左导航与原生宽度还原",
+                  st["styleCount"] == 0 and st["newFlag"] is None and st["shellMarks"] == 0
+                  and st["asideVis"] != "hidden" and abs(st["mainW"] - 774) <= 2, st)
+            ctx.close()
+        except Exception as e:  # noqa: BLE001
+            check("J 新版 UI 自适应与还原", False, repr(e))
+
+        # ---- K: 新版 UI 热榜页卡片式排版 ----
+        try:
+            ctx, pg = open_page(browser, "www.zhihu.com", "/hot",
+                                ZH_NEWUI_HOT_HTML, copy.deepcopy(DEFAULT_CONFIG), width=1200)
+            wait_for(pg, "() => document.documentElement.getAttribute('data-wb-zh-new') === '1'"
+                         " && !!document.querySelector('#shell[data-wb-zh-shell]')")
+            pg.wait_for_timeout(300)
+            st = pg.evaluate("""() => {
+              const rect = (sel) => {
+                const r = document.querySelector(sel).getBoundingClientRect();
+                return { w: Math.round(r.width), x: Math.round(r.left), y: Math.round(r.top) };
+              };
+              const items = Array.from(document.querySelectorAll('.HotItem')).map((el) => {
+                const cs = getComputedStyle(el);
+                const r = el.getBoundingClientRect();
+                return {
+                  id: el.id, w: Math.round(r.width), x: Math.round(r.left),
+                  radius: cs.borderRadius, border: cs.borderTopWidth + ' ' + cs.borderTopStyle,
+                  pad: cs.paddingLeft + ' ' + cs.paddingRight, padTop: cs.paddingTop,
+                  mb: cs.marginBottom, bg: cs.backgroundColor
+                };
+              });
+              const create = document.querySelector('#create');
+              return {
+                hotlist: rect('#hotlist'), list: rect('#hotlist-list'), items,
+                side: getComputedStyle(document.querySelector('#shell-right')).display,
+                asideVis: getComputedStyle(document.querySelector('aside')).visibility,
+                createPos: getComputedStyle(create).position,
+                createVis: getComputedStyle(create).visibility,
+                shellW: Math.round(document.querySelector('#shell').getBoundingClientRect().width),
+                vw: document.documentElement.clientWidth,
+                sw: document.documentElement.scrollWidth
+              };
+            }""")
+            check("K1 新版热榜页：主列按配置宽度 900 居中、外壳收口无横向溢出、左导航隐藏",
+                  abs(st["hotlist"]["w"] - 900) <= 2
+                  and abs(st["hotlist"]["x"] - round((st["vw"] - 900) / 2)) <= 2
+                  and st["side"] == "none" and st["asideVis"] == "hidden"
+                  and st["createPos"] == "fixed" and st["createVis"] == "visible"
+                  and abs(st["shellW"] - st["vw"]) <= 2 and st["sw"] <= st["vw"] + 1, st)
+            cards_ok = all(
+                abs(it["w"] - 900) <= 2
+                and abs(it["x"] - st["hotlist"]["x"]) <= 2
+                and it["radius"] == "12px" and it["border"] == "1px solid"
+                and it["pad"] == "18px 18px" and it["padTop"] == "16px"
+                and it["mb"] == "12px" for it in st["items"]
+            ) and len(st["items"]) == 3
+            check("K2 热榜条目套用卡片样式（900px 同宽、12px 圆角、1px 边框、16/18 内边距、12px 间距）",
+                  cards_ok, st)
+            ctx.close()
+        except Exception as e:  # noqa: BLE001
+            check("K 新版热榜页卡片式排版", False, repr(e))
+
+        # ---- L: 新版问题页顶栏头部保持铺满整行，回答主列按配置宽度居中 ----
+        try:
+            ctx, pg = open_page(browser, "www.zhihu.com", "/question/2117219070928015648",
+                                ZH_NEWUI_QHEAD_HTML, copy.deepcopy(DEFAULT_CONFIG), width=1400)
+            wait_for(pg, "() => !!document.querySelector('#wb-zh-wide-dyn')")
+            pg.wait_for_timeout(300)
+            st = pg.evaluate("""() => {
+              const rect = (sel) => {
+                const r = document.querySelector(sel).getBoundingClientRect();
+                return { w: Math.round(r.width), x: Math.round(r.left) };
+              };
+              return {
+                head: rect('#phead'),
+                title: rect('#qtitle'),
+                pageHead: rect('#qpagehead'),
+                pageH1: rect('#qpageh1'),
+                main: rect('#qmaincol'),
+                mark: document.querySelector('#phead').getAttribute('data-wb-zh-qhead'),
+                side: getComputedStyle(document.querySelector('#qside')).display,
+                vw: document.documentElement.clientWidth,
+                sw: document.documentElement.scrollWidth
+              };
+            }""")
+            check("L1 新版问题页：顶栏内的 PageHeader 与回答主列同宽同左边界（900 居中）",
+                  st["mark"] is None
+                  and abs(st["head"]["w"] - 900) <= 2
+                  and abs(st["main"]["w"] - 900) <= 2
+                  and abs(st["head"]["x"] - st["main"]["x"]) <= 2
+                  and abs(st["main"]["x"] - round((st["vw"] - 900) / 2)) <= 2, st)
+            check("L2 问题标题随头部收进配置宽度，与回答列同左边界",
+                  abs(st["title"]["w"] - 900) <= 2
+                  and abs(st["title"]["x"] - st["main"]["x"]) <= 2
+                  and st["side"] == "none" and st["sw"] <= st["vw"] + 16, st)
+            check("L3 首屏可见问题头部（QuestionPage 内 h1 整块）与回答主列同宽同左边界",
+                  abs(st["pageHead"]["w"] - 900) <= 2
+                  and abs(st["pageHead"]["x"] - st["main"]["x"]) <= 2
+                  and abs(st["pageH1"]["w"] - 900) <= 2
+                  and abs(st["pageH1"]["x"] - st["main"]["x"]) <= 2, st)
+            ctx.close()
+        except Exception as e:  # noqa: BLE001
+            check("L 新版问题页顶栏头部铺满整行", False, repr(e))
+
+        # ---- M: 问题页首屏 SSR（无语义类名、局部重定义布局变量）首帧即按配置宽度 ----
+        try:
+            ctx, pg = open_page(browser, "www.zhihu.com", "/question/2116885433758111387",
+                                ZH_NEWUI_SSR_HTML, copy.deepcopy(DEFAULT_CONFIG), width=1400)
+            wait_for(pg, "() => document.documentElement.getAttribute('data-wb-zh-q') === '1'"
+                         " && !!document.querySelector('#wb-zh-wide-dyn')")
+            pg.wait_for_timeout(300)
+            st = pg.evaluate("""() => {
+              const rect = (sel) => {
+                const r = document.querySelector(sel).getBoundingClientRect();
+                return { w: Math.round(r.width), x: Math.round(r.left) };
+              };
+              const cs = getComputedStyle(document.querySelector('#ssr-answers'));
+              return {
+                qFlag: document.documentElement.getAttribute('data-wb-zh-q'),
+                head: rect('#phead'),
+                answers: rect('#ssr-answers'),
+                card: rect('#ssr-card'),
+                ssrVar: cs.getPropertyValue('--container-main-column-width').trim(),
+                vw: document.documentElement.clientWidth
+              };
+            }""")
+            check("M1 问题页首屏：路由标记在首帧前置位，顶栏内 PageHeader 与回答区同宽同左边界",
+                  st["qFlag"] == "1"
+                  and abs(st["head"]["w"] - 900) <= 2
+                  and abs(st["head"]["x"] - st["answers"]["x"]) <= 2
+                  and abs(st["head"]["x"] - round((st["vw"] - 900) / 2)) <= 2, st)
+            check("M2 问题页首屏：局部重定义的布局变量被强制覆写，回答容器首帧即 900 居中",
+                  st["ssrVar"] == "max(320px,min(900px,calc(100vw - 48px)))"
+                  and abs(st["answers"]["w"] - 900) <= 2
+                  and abs(st["answers"]["x"] - round((st["vw"] - 900) / 2)) <= 2, st)
+            ctx.close()
+        except Exception as e:  # noqa: BLE001
+            check("M 问题页首屏 SSR 首帧布局", False, repr(e))
+
+        # ---- N: 热榜 → 点进问题页（SPA 路由切换）全流程 ----
+        try:
+            ctx, pg = open_page(browser, "www.zhihu.com", "/hot",
+                                ZH_NEWUI_HOTSPA_HTML, copy.deepcopy(DEFAULT_CONFIG), width=1400)
+            wait_for(pg, "() => !!document.querySelector('#wb-zh-wide-dyn')")
+            pg.wait_for_timeout(300)
+            before = pg.evaluate("""() => ({
+              q: document.documentElement.getAttribute('data-wb-zh-q'),
+              hotW: Math.round(document.querySelector('#hotlist').getBoundingClientRect().width)
+            })""")
+            pg.click("#hotlink")
+            wait_for(pg, """() => document.documentElement.getAttribute('data-wb-zh-q') === '1'
+                         && !!document.querySelector('#phead')""", timeout=3000)
+            pg.wait_for_timeout(150)
+            early = pg.evaluate("""() => {
+              const rect = (sel) => {
+                const r = document.querySelector(sel).getBoundingClientRect();
+                return { w: Math.round(r.width), x: Math.round(r.left) };
+              };
+              return {
+                q: document.documentElement.getAttribute('data-wb-zh-q'),
+                semantic: !!document.querySelector('.Question-mainColumn'),
+                head: rect('#phead'), answers: rect('#ssr-answers'),
+                vw: document.documentElement.clientWidth,
+                sw: document.documentElement.scrollWidth,
+                railW: Math.round(document.getElementById('rail-slot').getBoundingClientRect().width)
+              };
+            }""")
+            pg.wait_for_timeout(600)
+            late = pg.evaluate("""() => {
+              const rect = (sel) => {
+                const r = document.querySelector(sel).getBoundingClientRect();
+                return { w: Math.round(r.width), x: Math.round(r.left) };
+              };
+              return {
+                semantic: !!document.querySelector('.Question-mainColumn'),
+                head: rect('#phead'), answers: rect('#ssr-answers'),
+                vw: document.documentElement.clientWidth
+              };
+            }""")
+            check("N1 热榜页：问题路由标记未误置位，热榜主列已是 900",
+                  before["q"] is None and abs(before["hotW"] - 900) <= 2, before)
+            check("N2 点进问题页首帧（语义类名未出现）：头部与回答区即 900 同宽同左边界",
+                  early["q"] == "1" and not early["semantic"]
+                  and abs(early["head"]["w"] - 900) <= 2
+                  and abs(early["answers"]["w"] - 900) <= 2
+                  and abs(early["head"]["x"] - early["answers"]["x"]) <= 3
+                  and abs(early["answers"]["x"] - round((early["vw"] - 900) / 2)) <= 2
+                  and early["sw"] <= early["vw"] + 16, early)
+            check("N3 水合后（语义类名出现）布局保持正确",
+                  late["semantic"]
+                  and abs(late["head"]["w"] - 900) <= 2
+                  and abs(late["answers"]["w"] - 900) <= 2
+                  and abs(late["head"]["x"] - late["answers"]["x"]) <= 3, late)
+            ctx.close()
+        except Exception as e:  # noqa: BLE001
+            check("N 热榜点进问题页 SPA 路由切换", False, repr(e))
+
+        # ---- O: 热榜点击问题链接，页面先渲染、URL 稍后更新（不等路由回调 / 防抖） ----
+        try:
+            ctx, pg = open_page(browser, "www.zhihu.com", "/hot",
+                                ZH_NEWUI_HOTSPA_DELAY_HTML, copy.deepcopy(DEFAULT_CONFIG), width=1400)
+            wait_for(pg, "() => !!document.querySelector('#wb-zh-wide-dyn')")
+            pg.wait_for_timeout(300)
+            pg.click("#hotlink")
+            wait_for(pg, "() => !!document.querySelector('#phead')", timeout=3000)
+            early = pg.evaluate("""() => {
+              const rect = (sel) => {
+                const r = document.querySelector(sel).getBoundingClientRect();
+                return { w: Math.round(r.width), x: Math.round(r.left) };
+              };
+              return {
+                path: location.pathname,
+                q: document.documentElement.getAttribute('data-wb-zh-q'),
+                semantic: !!document.querySelector('.Question-mainColumn'),
+                head: rect('#phead'), answers: rect('#ssr-answers')
+              };
+            }""")
+            check("O1 点击问题链接即预置路由标记：URL 尚未更新时新页面首帧头部与回答区即 900 渲染",
+                  early["path"] == "/hot" and early["q"] == "1" and not early["semantic"]
+                  and abs(early["head"]["w"] - 900) <= 2
+                  and abs(early["answers"]["w"] - 900) <= 2
+                  and abs(early["head"]["x"] - early["answers"]["x"]) <= 3, early)
+            wait_for(pg, "() => location.pathname.startsWith('/question/')", timeout=3000)
+            pg.wait_for_timeout(250)
+            late = pg.evaluate("""() => {
+              const rect = (sel) => {
+                const r = document.querySelector(sel).getBoundingClientRect();
+                return { w: Math.round(r.width), x: Math.round(r.left) };
+              };
+              return {
+                q: document.documentElement.getAttribute('data-wb-zh-q'),
+                head: rect('#phead'), answers: rect('#ssr-answers'),
+                vw: document.documentElement.clientWidth,
+                sw: document.documentElement.scrollWidth,
+                railW: Math.round(document.getElementById('rail-slot').getBoundingClientRect().width)
+              };
+            }""")
+            check("O2 URL 更新后头部与回答区同宽同左边界，外壳收口无横向溢出",
+                  late["q"] == "1"
+                  and abs(late["head"]["w"] - 900) <= 2
+                  and abs(late["answers"]["w"] - 900) <= 2
+                  and abs(late["head"]["x"] - late["answers"]["x"]) <= 3
+                  and abs(late["answers"]["x"] - round((late["vw"] - 900) / 2)) <= 2
+                  and late["railW"] == 0 and late["sw"] <= late["vw"] + 16, late)
+            ctx.close()
+            ctx, pg = open_page(browser, "www.zhihu.com", "/hot",
+                                ZH_NEWUI_HOTSPA_DELAY_HTML, copy.deepcopy(DEFAULT_CONFIG), width=1400)
+            wait_for(pg, "() => !!document.querySelector('#wb-zh-wide-dyn')")
+            pg.wait_for_timeout(300)
+            pg.click("#fakeq")
+            pg.wait_for_timeout(650)
+            reverted = pg.evaluate("""() => ({
+              path: location.pathname,
+              q: document.documentElement.getAttribute('data-wb-zh-q')
+            })""")
+            check("O3 问题链接被站点拦截未跳转：预置标记在校验后撤销",
+                  reverted["path"] == "/hot" and reverted["q"] is None, reverted)
+            ctx.close()
+        except Exception as e:  # noqa: BLE001
+            check("O 热榜点击预置问题路由标记（URL 后更新）", False, repr(e))
     finally:
         browser.close()
 

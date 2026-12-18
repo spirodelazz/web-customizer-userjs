@@ -5,10 +5,10 @@
 | 环境 | 状态 |
 | --- | --- |
 | Chrome / Edge + Tampermonkey | 主要验证组合（本地与 CI 冒烟） |
-| Chrome / Edge + Violentmonkey 等其它管理器 | 未验证；脚本只使用 `GM_getValue` / `GM_setValue` / `GM_registerMenuCommand`（B 站相关另需 `unsafeWindow`） |
+| Chrome / Edge + Violentmonkey 等其它管理器 | 未验证；脚本只使用 `GM_getValue` / `GM_setValue` / `GM_registerMenuCommand`（B 站与知乎相关另需 `unsafeWindow`） |
 | Firefox / Safari | 未验证 |
 
-脚本不发起网络请求、不加载远程代码、`@run-at document-end`、`@noframes`；页面样式位于 Shadow DOM 或独立 `<style>`，不会与站点全局样式互相污染。
+脚本不发起网络请求、不加载远程代码、`@run-at document-start`、`@noframes`；页面样式位于 Shadow DOM 或独立 `<style>`，不会与站点全局样式互相污染。
 
 ## 已知限制
 
@@ -35,8 +35,8 @@
 **回到顶部悬浮球为什么看不到？**
 默认只有下滑超过 200px 才显示（面板/配置可把阈值设为 0 始终显示）；如果开启了回到顶部黑名单命中了当前站点也会隐藏；如果悬浮球被拖到屏幕外，在面板回到顶部区块点击「重置悬浮球位置」。
 
-**知乎问题页的回答区宽度和问题头部不一致 / 没有卡片边框？**
-脚本已适配新版 `QuestionPage` 问题页布局（回答区、卡片与「查看全部回答」分隔线随内容宽度铺满，卡片式分隔覆盖新版 `.Card` 回答卡片）。若站点再次改版，请启用调试日志并提供问题页 URL 与截图。
+**知乎问题页的问题头部和回答区宽度不一致 / 没有卡片边框？**
+这是预期布局：问题头部（新版位于顶栏内的 `.PageHeader`，不在 `.QuestionPage` 里）与回答主列同宽居中，左边界和回答区对齐；回答区按配置宽度居中。脚本分别适配知乎新旧两套布局：新版 UI（`LeanAppHeaderBar`）覆写 html 布局 CSS 变量并把左侧导航槽位与外壳占位收口，路由标记 `data-wb-zh-q`（document-start 置位，覆盖首屏 SSR 阶段语义类名未出现的场景）对 `main.App-main` 后代强制布局变量，回答区首帧即按配置宽度渲染；旧版 UI 使用精确选择器与几何兜底。问题页内部原约 694px 的定宽子区块、卡片与「查看全部回答」分隔线统一铺满配置宽度，卡片式分隔覆盖 `.Card` 回答卡片；热榜页的 `.HotList` 与 `.HotItem` 条目同样按配置宽度居中并套用卡片样式。若站点再次改版，请启用调试日志并提供问题页 URL 与截图。
 
 **B 站随机播放按钮没有出现？**
 确认当前页属于合集 / 分P（`/video/`）、视频列表（`/list/...`）或 UP 主投稿页（`space.bilibili.com/.../upload/video`），且脚本变体是聚合版或 B站专版、没有被黑名单或阈值拦截；播放列表需要等待列表全部加载完成，列表缓存过期后首次点击会重新拉取。

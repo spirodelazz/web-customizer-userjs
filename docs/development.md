@@ -95,7 +95,7 @@ defineModule({
   - `modules.test.js`：构建产物中的模块声明、配置迁移矩阵（v1 扁平 / v2 无 schema / 当前 schema / 幂等）、迁移钩子归属、旧字段回收、平台专版清单与独立配置读写；
   - `scheduler.test.js`：`everyTask` 去重与停表、`onBodyMutation` 单观察器 / 过滤 / 异常兜底 / 注销断开；
   - `version.test.js`：`set-version.js` 纯函数与版本单一来源一致性。
-- **浏览器冒烟**（`diagnostic/smoke/`）：共享几何识别（含新版知乎问题页回答区）、模块生命周期、DOM 变更过滤、界面偏好（主题 / 焦点 / 调试 / 面板保存越界修正）、平台专版与同页互斥；需要 Python 3 + `pip install playwright`，本地有 Chrome / Edge 时复用，否则回退 Playwright 自带 Chromium。脚本清单与说明见 [diagnostic/README.md](../diagnostic/README.md)。
+- **浏览器冒烟**（`diagnostic/smoke/`）：共享几何识别（含知乎新版 UI 问题页 / 用户主页与旧版问题页）、模块生命周期、DOM 变更过滤、界面偏好（主题 / 焦点 / 调试 / 面板保存越界修正）、平台专版与同页互斥；需要 Python 3 + `pip install playwright`，本地有 Chrome / Edge 时复用，否则回退 Playwright 自带 Chromium。脚本清单与说明见 [diagnostic/README.md](../diagnostic/README.md)。
 - 修改页面选择器或模块行为时，优先在对应冒烟脚本补一条本地夹具断言，避免依赖线上页面（真实站点脚本放在 `diagnostic/live/`，一次性排查脚本放在 `diagnostic/archive/`）。
 
 ## 项目结构

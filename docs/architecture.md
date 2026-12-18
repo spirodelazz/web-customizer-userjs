@@ -42,6 +42,8 @@ flowchart TD
 - **共享调度器**：`everyTask(fn, ms)` 注册周期任务，同函数只注册一次（重复调用更新周期）；`onBodyMutation(fn, filter?)` 订阅 body 子树变化，同函数只保留一条订阅。两者都返回注销函数，无任务时停掉共享定时器、无订阅时断开共享观察器；标签页切后台时停摆、回到前台补跑。
 - **DOM 变更过滤**：`mutationRelevant(records, opts)` 支持 `ignoreTargetSel`（变更发生在其内部时忽略）、`ignoreNodeSel`（增删命中节点时忽略）、`onlyInside`（只看某元素内部）与 `force`（优先强制判定相关）；模块把它作为 `onBodyMutation` 的 `filter`，跳过正文 / 评论 / 卡片内容 / 弹窗等无关更新，减少防抖调度。
 
+- **首帧预注入与路由即时应用**：脚本以 `@run-at document-start` 运行；知乎优化在该阶段只读取原始存储里的知乎字段（不触发配置归一写回，避免丢失未注册模块命名空间），预先写入宽度 CSS 变量、左导航隐藏、问题页 / 热榜铺满与卡片规则，并预置 `data-wb-zh-nav` / `data-wb-zh-card` 标记。激活后同时监听页面世界与本世界的 `history.pushState` / `replaceState`（带 `@grant` 的用户脚本位于隔离沙箱，页面路由调用发生在主世界，需经 `unsafeWindow.history` 挂钩）与 `popstate`；`document` 捕获阶段识别指向 `/question/` 的站内链接并预置 `data-wb-zh-q`（未实际跳转时按真实路径纠正），覆盖站点先提交 DOM 再更新 URL 的时序；变更过滤在地址已切换时强制派发，路由变化与宽限期内的 DOM 变更跳过 500ms 防抖立即应用，消除热榜 → 问题页跳转时的原生布局闪烁。
+
 ## 配置与迁移
 
 - **配置结构**：配置按 `modules.<id>` 分命名空间存储；`normalizeConfig(saved)` 为每个已注册模块补齐字段、按 `settings` 声明校验类型与范围（数字夹取到 `[min, max]`，布尔兼容 `0 / 1` / 字符串，下拉限定选项）、丢弃未声明字段与未注册模块命名空间，并回收旧版全局黑名单与站点专属模块的旧黑名单。
@@ -68,7 +70,7 @@ flowchart LR
 
 - 只扫描页面级布局层（`body` 往下 5 层、宽度 ≥900px、高 ≥200px、子元素 ≤40），弹窗 / 抽屉 / 弹层内部跳过；`skipPair` 用于豁免已由精确类名规则处理的容器。
 - 知乎 / 雪球模块共用该算法，各自传入自己的属性名、忽略选择器与日志 tag；标记与样式在模块停用 / 关闭时由 `clearAll()` 撤销。
-- 知乎模块在精确类名兜底之外还处理新版问题页（`QuestionPage` 布局）内部沿用旧版心（约 694px）的定宽子区块，让回答区、卡片与分隔线铺满主栏。
+- 知乎模块同时覆盖知乎新旧两套布局：新版 UI（`header.LeanAppHeaderBar`）通过 `data-wb-zh-new` 区分，直接覆写 html 布局 CSS 变量，并从左侧导航与主栏的共同祖先识别页面外壳，打上 `data-wb-zh-shell` / `data-wb-zh-main-shell` / `data-wb-zh-rail-slot` / `data-wb-zh-shell-extra` 后收口左栏槽位与占位项，再统一回答列 / 用户主页头部与主列的宽度并居中（此模式下不运行几何扫描）；问题页在 DOM 中有两份头部：首屏可见的头部是 `.QuestionPage` 直接子级、内含 `h1` 的整块容器，脚本把它约束为 `width: var(--wb-zh-w)` 居中，与回答主列同宽同左边界；顶栏内的 `.PageHeader` 是滚动吸顶副本（外层为 `css-xxxx` 哈希类名、绝对定位容器原生从 Logo 右侧开始且宽度偏窄），通过 `header.LeanAppHeaderBar > div > div:has(.PageHeader)` 与内部 `.PageHeader` 把容器宽度设为 `--wb-zh-w`，并按实测回答主列左边界 `--wb-zh-qhead-left` 定位（顶栏内容行因滚动条补偿负外边距比可视版心宽出滚动条宽度，记入 `--wb-zh-sbw`，SSR 阶段无主列时按 `(100% - --wb-zh-sbw - --wb-zh-w) / 2` 兜底），吸顶态同样与回答主列对齐；路由标记 `html[data-wb-zh-q="1"]` 由 document-start 按路径置位，并经问题链接点击预置与页面世界 history 钩子维持（覆盖语义类名尚未出现的首屏 SSR 阶段），对 `main.App-main` 全部后代强制布局变量（防止局部重定义遮蔽 `:root` 覆写），回答区首帧即按配置宽度渲染；旧版 UI 保留精确选择器与几何兜底。问题页沿用旧版心（约 694px）的定宽子区块统一铺满主列；热榜页 `.HotList` 纳入主列选择器，`.HotList-list` / `.HotItem` 铺满内容宽度并套用卡片式分隔。
 
 ## 样式隔离与界面主题
 

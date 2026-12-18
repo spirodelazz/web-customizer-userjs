@@ -10,7 +10,7 @@
 // @updateURL    https://raw.githubusercontent.com/spirodelazz/web-customizer-userjs/main/web-customizer-bilibili.user.js
 // @match        *://www.bilibili.com/*
 // @match        *://space.bilibili.com/*
-// @run-at       document-end
+// @run-at       document-start
 // @noframes
 // @grant        GM_getValue
 // @grant        GM_setValue

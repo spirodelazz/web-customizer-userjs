@@ -9,7 +9,7 @@
 // @downloadURL  https://raw.githubusercontent.com/spirodelazz/web-customizer-userjs/main/web-customizer-xueqiu.user.js
 // @updateURL    https://raw.githubusercontent.com/spirodelazz/web-customizer-userjs/main/web-customizer-xueqiu.user.js
 // @match        *://*.xueqiu.com/*
-// @run-at       document-end
+// @run-at       document-start
 // @noframes
 // @grant        GM_getValue
 // @grant        GM_setValue

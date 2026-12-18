@@ -2,6 +2,126 @@
 
 本项目所有版本变更记录。版本号遵循语义化版本，最新条目在最前。
 
+## [2.28.13] - 2026-12-18
+
+修复问题头部在顶部仍贴页面最左侧的问题（定位到真正的可见头部）：
+
+- 根因：新版问题页在 DOM 中存在两份问题头部——顶栏 `header.LeanAppHeaderBar` 内的 `.PageHeader` 是滚动吸顶副本（首屏被顶栏裁剪，之前的对齐规则都作用在它上面），而首屏可见的标题 / 描述 / 操作栏是 `.QuestionPage` 直接子级、内含 `h1` 的整块容器，它一直按整行宽度渲染，所以视觉上始终未对齐。
+- 修复：把 `.QuestionPage > div:has(> h1)` 约束为 `width: var(--wb-zh-w)` 居中，与回答主列同宽同左边界；顶栏 `.PageHeader` 的居中规则保留用于吸顶态。
+- 测试：L 夹具补充 QuestionPage 内的可见头部与 `h1`，新增 L3 断言其与回答主列同宽（900）同左边界。
+
+## [2.28.12] - 2026-12-18
+
+修正问题头部与回答列仍差半个滚动条宽（约 7px）的问题：
+
+- 根因：顶栏内容行因滚动条补偿负外边距比可视版心宽出滚动条宽度（973px 视口下为 987px），`left:50%; translateX(-50%)` 在更宽的父级里居中，结果比回答列偏右约 7px。
+- 修复：测量顶栏内容行比可视版心多出的宽度（`--wb-zh-sbw`，点击问题链接时即预置，首帧公式即可精确居中）并写入实测的回答主列左边界（`--wb-zh-qhead-left`）供头部容器使用；语义类名未出现的 SSR 阶段回退到 `(100% - --wb-zh-sbw - --wb-zh-w) / 2` 公式，模块停用时清理这两个变量。
+- 测试：L / M / N / O 继续断言头部与回答区 `x` 完全一致、宽度同为 900（夹具父级宽 1413.8 / 视口 1400 模拟滚动条补偿）。
+
+## [2.28.11] - 2026-12-18
+
+问题头部改为与回答主列同宽居中（与原生页一致的版心对齐）：
+
+- 归零顶栏内容行的滚动条补偿负外边距（`header.LeanAppHeaderBar > div:has(.PageHeader)`），使其居中基准与回答主列一致。
+- 把顶栏内 `.PageHeader` 的绝对定位容器改为 `left:50%; transform:translateX(-50%); width:var(--wb-zh-w)`，内部 `.PageHeader` 撑满容器：问题头部左边界对齐回答主列（900px 居中版心），不再贴顶栏 Logo 或铺满整行。
+- 测试更新 L / M / N / O：断言头部与回答区同宽（900）同左边界，保留真实顶栏绝对定位结构。
+
+## [2.28.10] - 2026-12-18
+
+问题头部与顶栏内容盒对齐，真正铺满整行：
+
+- 根因：新版顶栏内 `.PageHeader` 的绝对定位容器（Logo 右侧分支）原生从 `x=83px` 开始、宽度比顶栏内容盒窄；回答列按配置宽度居中后，头部整体比回答列右移约 47px 且更窄。
+- 修复：把顶栏内 `.PageHeader` 的定位容器改为 `left:40px; right:40px; width:auto`，内部 `.PageHeader` 同步 `left/right:0` 撑满，使头部左边界与顶栏 Logo 对齐（距页面左侧 40px）、右边界对称留 40px，与顶栏内容盒同宽。
+- 测试：L / M / N / O 夹具改为真实顶栏结构（内层容器绝对定位 `left:83px; right:40px`），断言头部最终 `x=40`、宽度等于顶栏内容盒宽度。
+
+## [2.28.9] - 2026-12-18
+
+修复问题头部铺满整行后仍贴页面最左侧的问题：
+
+- 根因：`:root` 上将 `--container-main-column-padding-x` 强制清零，而新版顶栏内的问题头部（位于 `main.App-main` 之外）用该变量作为原生左右内边距，导致 `padding-left/right` 变为 0、内容贴住视口左边缘。
+- 修复：`:root` 不再清零 `--container-main-column-padding-x`，仅在问题路由标记生效时对 `main.App-main` 后代清零（回答容器宽度仍按配置宽度计算），问题头部恢复原生 40px 内边距。
+- 测试：L / M / N / O 夹具改为用 `var(--container-main-column-padding-x,40px)` 驱动顶栏内边距，断言头部左边界保持 40px。
+
+## [2.28.8] - 2026-12-18
+
+修复问题头部铺满整行后内容贴页面最左侧、内边距丢失：
+
+- 移除对 `.QuestionPage .QuestionHeader` 与 `[data-za-detail-view-path-module="QuestionDescription"]` 的宽度 / 内边距覆写（原规则把 `padding-left/right` 清零）；问题头部 / 问题描述恢复站点原生整行布局与原生内边距，不再由脚本改宽度或内边距。
+- 浏览器冒烟同步收紧 L / M / N / O 断言：顶栏内 `.PageHeader` 铺满整行且保留顶栏两侧 40px 留白（左边界 40px）。
+
+## [2.28.7] - 2026-12-18
+
+问题头部不再按配置宽度收窄，保持铺满整行：
+
+- 移除新版问题页顶栏内 `.PageHeader` 的 900px 宽度约束、顶栏负外边距归零规则，以及配套的运行期标记 `data-wb-zh-qhead` / `--wb-zh-qhead-dx` 与实测对齐逻辑；旧版 UI 的 `.QuestionHeader` / `QuestionDescription` 显式设为铺满整行。
+- 回答区、回答卡片、「查看全部回答」、用户主页与热榜条目仍按配置宽度居中；`data-wb-zh-q` 路由标记继续用于首屏 SSR 阶段强制布局变量，保证回答区首帧宽度正确。
+- 浏览器冒烟同步更新（G / H / J / L / M / N / O）：断言问题头部铺满整行，回答区保持 900 居中。
+
+## [2.28.6] - 2026-12-18
+
+消除从热榜点进问题页时首帧问题头部仍按原生整行宽度渲染、约 0.5 秒后才收进内容宽度的闪烁：
+
+- **页面世界路由钩子**：站点路由在页面主世界调用 `history.pushState` / `replaceState`，带 `@grant` 的用户脚本运行在隔离沙箱里，改写本世界 `history` 拦不到页面调用；同时改写页面世界的 `history`（`unsafeWindow.history`，知乎专版补充 `@grant unsafeWindow`），停用时成对还原。
+- **问题链接点击预置标记**：`document` 捕获阶段识别指向 `/question/` 的站内链接并立即置位 `data-wb-zh-q`，即使站点先提交新页面 DOM 再更新 URL（或拦不到页面 `history`），新页面首帧即命中头部 / 回答区规则；未实际跳转时 400ms 后按真实路径纠正。
+- **路由状态与变更过滤联动**：变更过滤的 `force` 判据加入路由比对（地址已切换时即使变更落在忽略区域也立即派发），样式应用入口同步路由状态，避免被过滤的批次把应用拖到 500ms 防抖之后。
+- **测试**：浏览器冒烟新增 O1–O3（页面先渲染、URL 延迟更新，以及问题链接被站点拦截未跳转两种时序）。
+
+## [2.28.5] - 2026-12-18
+
+消除「热榜点进问题页」SPA 路由切换后的首帧头部偏移（约 7px，约 0.5s 后才被实测补偿拉回）：
+
+- 顶栏内容行自带 `margin-right` 负值（站点用于补偿滚动条宽度），使其居中基准比按 `clientWidth` 居中的回答主栏偏右半个滚动条宽；原方案依赖 `zhAlignQuestionHead` 实测左边界差值回写 `--wb-zh-qhead-dx`，但该测量要等 DOM 变更后的防抖 apply（约 500ms）才执行，首帧存在偏移窗口。
+- 新增纯 CSS 规则 `html[data-wb-zh-q="1"] header.LeanAppHeaderBar :has(.PageHeader){margin-right:0!important}`，归零补偿后顶栏与主栏的居中基准一致，首帧即精确对齐，不再依赖 JS 测量；实测补偿保留作为其他不对称场景的兜底。
+- 新增冒烟用例 N1–N3（热榜 → 点击条目 → `history.pushState` 切换为 SSR 形态问题页 → 水合补语义类名的完整流程）：断言热榜页路由标记不误置位、点击后首帧（语义类名未出现时）头部与回答区即同宽同左边界、水合后布局保持正确。
+
+## [2.28.4] - 2026-12-18
+
+修复从热榜点进问题页时首帧仍闪现原生布局（v2.28.1 未根治的场景）：
+
+- **路由级首帧标记**：新增 `html[data-wb-zh-q="1"]`，`document-start` 阶段即按 `location.pathname` 置位（路由切换时同步更新）。首屏 SSR 渲染时语义类名（`.Question-mainColumn` / `.QuestionPage`）可能尚未出现在 DOM 中，原 `body:has(.Question-mainColumn)` 门控的规则会整批落空；顶栏内 `.PageHeader` 的宽度约束现同时挂在路由标记上，首帧即生效。
+- **后代强制布局变量**：首屏 SSR 布局仍由布局变量驱动，但局部元素会重定义这些变量（如 `--container-main-column-width:694px`）遮蔽 `:root` 的覆写；问题页内对 `main.App-main` 全部后代强制 `--container-width` / `--container-main-column-width` / `--container-main-column-padding-x` / `--right-sidebar-width` / `--container-gap`，回答容器首帧即按配置宽度渲染。
+
+## [2.28.3] - 2026-12-18
+
+修复 v2.28.2 引入的滚动吸顶紧凑标题栏重叠：
+
+- **补偿方式改用 `translate`**：问题头部的左边界像素级对齐原用 `position:relative + left` 实现，但头部滚动进入吸顶紧凑态时站点自身的定位方案被 `position!important` 覆盖，紧凑标题栏与顶栏重叠、标题被裁切。改为独立的 `translate` 属性承载偏移，完全不触碰 `position`，吸顶定位恢复原生行为。
+
+## [2.28.2] - 2026-12-18
+
+修复新版知乎问题页头部与回答列错位：
+
+- **问题头部定位修正**：新版 UI 把问题标题 / 描述 / 操作按钮放在顶部应用栏 `header.LeanAppHeaderBar` 内部的 `div.PageHeader`（外层为 `css-xxxx` 哈希类名，宽度由顶栏自身内边距决定，不受 `--container-*` 变量控制），并不在 `.QuestionPage` 内；原 `.QuestionPage .QuestionHeader` / `QuestionDescription` 规则无法命中，导致头部保持原生整行宽度、回答列却是居中定宽。
+- **头部与主列对齐**：按运行期标记 `data-wb-zh-qhead` 与 `body:has(.Question-mainColumn) header.LeanAppHeaderBar .PageHeader` 双路径（后者让首帧即生效）把头部约束到同一内容宽度；顶栏内容盒与主栏的居中基准不同，纯 `margin:auto` 仍差数像素，故实测两者左边界差值写入 `--wb-zh-qhead-dx` 由 `left` 补偿。模块关闭时清除标记与变量。
+
+## [2.28.1] - 2026-12-18
+
+修复从热榜点进问题页时首帧闪现原生布局：
+
+- **document-start 预注入**：全部脚本 `@run-at` 改为 `document-start`；知乎优化在该阶段读取原始存储里的知乎字段（不调用 `loadConfig()`，其归一化会丢弃未注册模块命名空间并写回存储），预先注入宽度 CSS 变量、左导航隐藏、问题页 / 热榜铺满与卡片规则，并预置 `data-wb-zh-nav` / `data-wb-zh-card` 标记，首帧即套用定制布局。
+- **宽度规则与标记解耦**：动态宽度规则不再依赖 `data-wb-zh-new`（旧版 UI 不使用这些变量，覆写无副作用），预注入样式与后续动态样式完全一致；左导航 `--sidenav-width:0` 与宽度归零规则同样不再要求新版标记。
+- **新版识别兜底修正**：无顶栏时改用「aside 左导航 + `#root` / `main.App-main`」判断，不再以 CSS 变量存在性为准（脚本自身也会注入这些变量，会造成旧版布局误判为新版）。
+- **路由即时应用**：激活时接管 `history.pushState` / `replaceState` / `popstate`，路由变化与切换后 1.2s 宽限期内的 DOM 变更跳过 500ms 防抖立即应用；滚动防抖不再拦住路由切换后的首帧收口。停用时还原原生 history 方法。
+- 全部单元测试 48 项、浏览器冒烟 90 项通过；新增 document-start 注入本地探针验证（首帧样式、关闭不注入、自适应宽度）；同步 FAQ 与架构说明。
+
+## [2.28.0] - 2026-12-18
+
+知乎热榜页卡片式排版：
+
+- **热榜主列与条目铺满内容宽度**：`.HotList` 纳入知乎主列选择器，热榜页在配置宽度（默认 900px，窄视口按 `100vw - 48px` 收缩）下居中；`.HotList-list` 与 `.HotItem` 统一铺满主列宽度，新版 UI 下 `div:has(> .HotList)` 外层容器同步放开为单列全宽。
+- **热榜卡片式分隔**：卡片式分隔选择器补充 `.HotList .HotItem` 与 `.HotList-list > section`（含顶部活动横幅条目），热榜条目套用统一的 12px 圆角、1px 细边框、16px 18px 内边距与 12px 间距；关闭「卡片式分隔」开关时热榜恢复原生外观。
+- **变更过滤**：`.HotItem` / `.HotList-list` 加入 DOM 变更忽略区域，热榜滚动加载条目时不触发整轮布局重算。
+- **测试与文档**：浏览器冒烟新增新版 UI 热榜页夹具（K1–K2，共 27 项通过）；同步更新 README、使用说明、架构说明与 FAQ。
+
+## [2.27.0] - 2026-12-18
+
+知乎新版 UI（`LeanAppHeaderBar` + CSS 变量 / flex 外壳）布局适配：
+
+- **新版 UI 识别与主题隔离**：新增 `zhDetectNewUi` / `zhSyncUiMode`（顶栏 `header.LeanAppHeaderBar`、旧版 `header.AppHeader` 兜底，再回退检测 html 上的 `--container-width` / `--sidenav-width` 变量），在 `<html>` 标记 `data-wb-zh-new="1"`，新版 / 旧版样式互不串用；该模式下不再运行几何兜底扫描，避免误标外壳内的列。
+- **覆写布局 CSS 变量与外壳收口**：新版 UI 栏宽由 `html` 变量驱动，模块直接覆写 `--container-width`、`--container-main-column-width`、`--container-main-column-padding-x`、`--right-sidebar-width`、`--container-gap`，并按 `max(320px, min(配置宽度, 100vw - 48px))` 收缩兜底；`--sidenav-width` 归零、左侧导航自身宽度收为 0，同时从左侧导航与主栏的共同祖先识别页面外壳，标记 `data-wb-zh-shell` / `data-wb-zh-main-shell` / `data-wb-zh-rail-slot` / `data-wb-zh-shell-extra`，把左栏槽位收成零宽（保留其中原生创作按钮 fixed 可见）、主内容区占满整行、其余占位项与外壳右栏隐藏，消除 `min-width:1242px` 引起的横向溢出与内容偏移。
+- **问题页 / 用户主页统一宽度**：问题头部（`QuestionHeader`）与问题描述（`QuestionDescription`）、回答主列（`Question-mainColumn`）及内部定宽子区块（`QuestionAnswer-content` / `Card` / `RichContent` / `ListShortcut` / `ViewAll` 等）统一按配置宽度居中并同左边界；用户主页 `Profile-main` / `ProfileHeader` / `Profile-mainColumn` 与动态卡片同宽居中，列表 / 卡片写死的 694px 定宽铺满主列；外层容器与页面网格统一单列、清零水平内边距与列间距。
+- **测试**：浏览器冒烟新增知乎新版 UI 问题页（H1–H5）、用户主页（I1–I2）、自适应宽度与模块关闭还原（J1–J2）夹具，共 25 项全部通过；全部单元测试 48 项、浏览器冒烟 88 项通过；同步更新使用说明、架构说明、FAQ 与 README。
+
 ## [2.26.0] - 2026-12-17
 
 工程收尾：配置迁移下沉、测试收敛、诊断归档、文档拆分与 CI 升级：

@@ -10,7 +10,7 @@
 // @updateURL    https://raw.githubusercontent.com/spirodelazz/web-customizer-userjs/main/web-customizer-x.user.js
 // @match        *://*.x.com/*
 // @match        *://*.twitter.com/*
-// @run-at       document-end
+// @run-at       document-start
 // @noframes
 // @grant        GM_getValue
 // @grant        GM_setValue
