@@ -363,7 +363,7 @@ test("平台专版产物：只包含对应平台模块且 @match 限定平台域
     const defs = loadSandbox({}, file).__wbDefs;
     assert.deepEqual(defs.map((d) => d.id).sort(), spec.ids.slice().sort(), file + " 模块清单");
     assert.deepEqual(util.validateModuleSpecs(defs), [], file + " 模块声明");
-    assert.ok(/^\/\/ @name\s+网页定制助手 · /m.test(src), file + " 应使用专版 @name");
+    assert.ok(/^\/\/ @name\s+网页助手 · /m.test(src), file + " 应使用专版 @name");
     assert.ok(
       src.includes("// @downloadURL  ") && src.includes("/" + file + "\n"),
       file + " 更新地址指向自身"

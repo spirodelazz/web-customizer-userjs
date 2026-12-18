@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         网页定制助手 · B站
+// @name         网页助手 · B站
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs#bilibili
-// @version      2.28.13
-// @description  网页定制助手 B站专版：合集 / 分P 与视频列表随机播放（当前视频置顶、SPA 免刷新连播、顺序跨刷新续播、列表打乱），UP 主投稿页同样支持。
+// @version      2.29.0
+// @description  网页助手 B站专版：合集 / 分P 与视频列表随机播放（当前视频置顶、SPA 免刷新连播、顺序跨刷新续播、列表打乱），UP 主投稿页同样支持。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
 // @supportURL   https://github.com/spirodelazz/web-customizer-userjs/issues
@@ -359,8 +359,8 @@
   function wbDebug(tag, msg, data) {
     if (!config || !config.debug) return;
     try {
-      if (data === undefined) console.debug("[网页定制助手][" + tag + "] " + msg);
-      else console.debug("[网页定制助手][" + tag + "] " + msg, data);
+      if (data === undefined) console.debug("[网页助手][" + tag + "] " + msg);
+      else console.debug("[网页助手][" + tag + "] " + msg, data);
     } catch (e) { /* 无 console 时忽略 */ }
   }
 
@@ -2542,7 +2542,7 @@
     /* 头部：标题 + 当前网站 */
     var head = el("div", "wb-header");
     var title = el("span", "wb-title");
-    title.textContent = "⚙️ 网页定制助手";
+    title.textContent = "⚙️ 网页助手";
     var hostPill = el("code", "wb-host-pill");
     hostPill.textContent = location.hostname || "(未知)";
     hostPill.title = "当前网站";
@@ -2849,7 +2849,7 @@
   /* ==========================================================
    * 十七、初始化
    * ========================================================== */
-  // 同一页面已有其它「网页定制助手」变体（聚合版 / 平台专版）在运行时整体让位：
+  // 同一页面已有其它「网页助手」变体（聚合版 / 平台专版）在运行时整体让位：
   // 各变体共用宿主 id 与页面标记，重复初始化会互相覆盖样式、面板与监听
   var WB_BOOT_TAKEN = !!document.getElementById(HOST_ID);
 
@@ -2858,7 +2858,7 @@
     var ver = "?";
     try {
       ver = (typeof GM_info === "object" && GM_info && GM_info.script) ? GM_info.script.version : "?";
-      console.log("[网页定制助手] v" + ver + " 已加载");
+      console.log("[网页助手] v" + ver + " 已加载");
     } catch (e) { /* 无 GM_info 时忽略 */ }
     config = loadConfig();
     ensureShadowRoot();

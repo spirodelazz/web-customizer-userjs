@@ -4,7 +4,7 @@
 
 **模块化的网页定制工具箱 · Tampermonkey 用户脚本**
 
-[![Version](https://img.shields.io/badge/version-2.28.13-0078D4.svg)](web-customizer.user.js)
+[![Version](https://img.shields.io/badge/version-2.29.0-0078D4.svg)](web-customizer.user.js)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Tampermonkey](https://img.shields.io/badge/requires-Tampermonkey-00485B.svg)](https://www.tampermonkey.net/)
 [![CI](https://github.com/spirodelazz/web-customizer-userjs/actions/workflows/ci.yml/badge.svg)](https://github.com/spirodelazz/web-customizer-userjs/actions/workflows/ci.yml)
@@ -63,7 +63,7 @@
 | B站 | [web-customizer-bilibili.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-bilibili.user.js) | `www.bilibili.com`、`space.bilibili.com` | B站随机播放 |
 | X（推特） | [web-customizer-x.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-x.user.js) | `*.x.com`、`*.twitter.com` | X 隐藏右侧栏 |
 
-> 同一个页面只会有一个「网页定制助手」脚本生效：聚合版与对应平台专版同时安装时，先加载者照常初始化，后加载者检测到页面已有宿主后整体让位（不创建面板与样式、不注册菜单、不重复绑定监听）；建议只安装其中一种。
+> 同一个页面只会有一个「网页助手」脚本生效：聚合版与对应平台专版同时安装时，先加载者照常初始化，后加载者检测到页面已有宿主后整体让位（不创建面板与样式、不注册菜单、不重复绑定监听）；建议只安装其中一种。
 
 ## 隐私与权限
 

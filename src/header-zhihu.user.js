@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         网页定制助手 · 知乎
+// @name         网页助手 · 知乎
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs#zhihu
-// @description  网页定制助手知乎专版：隐藏左右侧栏、自定义中间内容宽度（默认 900px 居中）、左侧导航永久隐藏并保留右下角创作按钮、简约卡片式分隔回答。
+// @description  网页助手知乎专版：隐藏左右侧栏、自定义中间内容宽度（默认 900px 居中）、左侧导航永久隐藏并保留右下角创作按钮、简约卡片式分隔回答。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
 // @supportURL   https://github.com/spirodelazz/web-customizer-userjs/issues

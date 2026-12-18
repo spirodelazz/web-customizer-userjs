@@ -83,7 +83,7 @@
     /* 头部：标题 + 当前网站 */
     var head = el("div", "wb-header");
     var title = el("span", "wb-title");
-    title.textContent = "⚙️ 网页定制助手";
+    title.textContent = "⚙️ 网页助手";
     var hostPill = el("code", "wb-host-pill");
     hostPill.textContent = location.hostname || "(未知)";
     hostPill.title = "当前网站";

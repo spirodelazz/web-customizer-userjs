@@ -36,8 +36,8 @@
   function wbDebug(tag, msg, data) {
     if (!config || !config.debug) return;
     try {
-      if (data === undefined) console.debug("[网页定制助手][" + tag + "] " + msg);
-      else console.debug("[网页定制助手][" + tag + "] " + msg, data);
+      if (data === undefined) console.debug("[网页助手][" + tag + "] " + msg);
+      else console.debug("[网页助手][" + tag + "] " + msg, data);
     } catch (e) { /* 无 console 时忽略 */ }
   }
 

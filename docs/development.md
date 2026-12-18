@@ -83,7 +83,7 @@ defineModule({
 
 ## 新增平台专版
 
-1. 在 `src/` 新增头部 `header-<平台>.user.js`：`@name`（网页定制助手 · 平台）、带平台后缀的 `@namespace`、限定平台的 `@match`，以及指向自身产物文件的 `@downloadURL` / `@updateURL`；**不要手写 `@version`**（由构建注入）。需要 `unsafeWindow` 时显式声明 `@grant`。
+1. 在 `src/` 新增头部 `header-<平台>.user.js`：`@name`（网页助手 · 平台）、带平台后缀的 `@namespace`、限定平台的 `@match`，以及指向自身产物文件的 `@downloadURL` / `@updateURL`；**不要手写 `@version`**（由构建注入）。需要 `unsafeWindow` 时显式声明 `@grant`。
 2. 在 `build.js` 的 `TARGETS` 追加目标：`out`、`header`、`parts`（模块分片按依赖顺序）与 `modules`（应注册的模块 id 清单）。
 3. 在 `test/modules.test.js` 的 `PLATFORMS` 登记产物名、模块清单与 `@match`。
 4. 更新 README 平台专版表与 `docs/settings.md`（运行 `npm run docs:gen`），按需在 `diagnostic/smoke/test-platform-scripts.py` 增加该专版的初始化 / 互斥断言。
