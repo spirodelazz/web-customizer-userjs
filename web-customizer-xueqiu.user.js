@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页助手 · 雪球
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs#xueqiu
-// @version      2.34.0
+// @version      2.34.1
 // @description  网页助手雪球专版：隐藏右侧栏并拉宽正文（首页 / 帖子 / 用户主页 / 个股与指数页，可调中间栏与正文最大宽度）、精简左侧导航（隐藏行情 / 基金 / 私募 / 我的资产 / 创作者中心）、防页面自动跳顶。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
@@ -1705,7 +1705,11 @@
          max-width 与居中不在这里写死，由 wb-xq-wide-dyn 按「正文最大宽度」设置生成 */
       '[data-wb-xq-scope][class*="profiles__main__container"] > div:not([class*="profiles__side"])' +
       '{width:auto!important;flex:1 1 auto!important;float:none!important;}',
-      /* 登录版首页：中间内容栏宽度可调（动态样式见 wb-xq-wide-dyn），默认拉满 */
+      /* 登录版首页：中间内容栏宽度可调（动态样式见 wb-xq-wide-dyn），默认拉满。
+         外层容器 user__container 带 margin-right:-150px（外层按「占用 1000px」居中），
+         1150px 的实际内容因此在容器中右偏 75px；隐藏右栏后不再需要这段负边距补偿，
+         左右 auto 让容器真正居中 */
+      '[data-wb-xq-scope][class*="user__container"]{margin-left:auto!important;margin-right:auto!important;}',
       '[data-wb-xq-scope] [class*="user__col--middle"] > div{max-width:none!important;}',
       '.seekball-container{display:none!important;}',
       /* 兜底标记：flex:1 拉宽 flex 主栏；grid-column 让 grid 主栏跨全行；
