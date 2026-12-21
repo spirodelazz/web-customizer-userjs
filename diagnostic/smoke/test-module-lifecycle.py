@@ -268,49 +268,47 @@ with sync_playwright() as p:
         except Exception as e:
             check("B B站生命周期", False, repr(e))
 
-        # ---------- C: 雪球双模块：逐模块撤销，共享资源仅剩一人时不释放、全关才释放 ----------
+        # ---------- C: 雪球优化（已合并精简左侧导航）：单模块统一激活 / 还原 ----------
         try:
             ctx, pg = open_page(browser, "xueqiu.com", "/S/SH600519", XQ_HTML, copy.deepcopy(DEFAULT_CONFIG))
-            pg.wait_for_function("() => getComputedStyle(document.querySelector('.xq-side')).display === 'none'")
-            check("C1 雪球双模块激活：共享调度器 1 定时器 + 1 观察器",
-                  counters(pg) == {"intervals": 1, "obs": 1}, counters(pg))
+            pg.wait_for_function(
+                "() => getComputedStyle(document.querySelector('.xq-side')).display === 'none'"
+                " && getComputedStyle(document.querySelector('#row-market')).display === 'none'",
+                timeout=2500)
+            c = counters(pg)
+            check("C1 雪球优化激活：共享调度器 1 定时器 + 1 观察器",
+                  c == {"intervals": 1, "obs": 1}, c)
 
             set_module(pg, "xueqiuWide", False)
-            st = pg.evaluate("""() => ({
+            wide_off = pg.evaluate("""() => ({
               side: getComputedStyle(document.querySelector('.xq-side')).display,
               styles: document.querySelectorAll('#wb-xq-wide-style,#wb-xq-wide-dyn').length,
               marks: document.querySelectorAll('[data-wb-xq-done],[data-wb-xq-side],[data-wb-xq-main],[data-wb-xq-scope]').length
             })""")
-            check("C2 停用雪球优化：侧栏恢复、样式与标记全部撤回",
-                  st["side"] != "none" and st["styles"] == 0 and st["marks"] == 0, st)
-            check("C3 仍有雪球导航激活：共享定时器与观察器保留",
-                  counters(pg) == {"intervals": 1, "obs": 1}, counters(pg))
-            nav_on = pg.evaluate("""() => ({
-              mark: document.querySelector('#row-market').getAttribute('data-wb-xqnav'),
-              display: getComputedStyle(document.querySelector('#row-market')).display
-            })""")
-            check("C3b 雪球导航入口被标记隐藏", nav_on == {"mark": "1", "display": "none"}, nav_on)
-
-            set_module(pg, "xueqiuNav", False)
-            check("C4 两个雪球模块全关：定时器停止、观察器断开",
-                  counters(pg) == {"intervals": 0, "obs": 0}, counters(pg))
+            check("C2 停用雪球优化：右侧栏恢复、布局样式与标记全部撤回",
+                  wide_off["side"] != "none" and wide_off["styles"] == 0 and wide_off["marks"] == 0, wide_off)
             nav_off = pg.evaluate("""() => ({
               marks: document.querySelectorAll('[data-wb-xqnav]').length,
               style: !!document.getElementById('wb-xq-nav-style'),
               display: getComputedStyle(document.querySelector('#row-market')).display
             })""")
-            check("C4b 停用雪球导航：标记与样式撤下，入口恢复显示",
+            check("C3 停用雪球优化：左侧导航精简标记与样式一并撤下，入口恢复显示",
                   nav_off["marks"] == 0 and nav_off["style"] is False and nav_off["display"] != "none", nav_off)
+            check("C4 雪球优化停用：定时器停止、观察器断开",
+                  counters(pg) == {"intervals": 0, "obs": 0}, counters(pg))
 
             set_module(pg, "xueqiuWide", True)
-            pg.wait_for_timeout(150)
-            st = pg.evaluate("() => getComputedStyle(document.querySelector('.xq-side')).display")
-            check("C5 仅重新启用雪球优化：重新激活且资源仅 1 份",
-                  st == "none" and counters(pg) == {"intervals": 1, "obs": 1}, [st, counters(pg)])
-
-            set_module(pg, "xueqiuNav", True)
-            check("C6 两个都启用：共享调度器仍只有 1 份资源",
-                  counters(pg) == {"intervals": 1, "obs": 1}, counters(pg))
+            pg.wait_for_timeout(200)
+            side = pg.evaluate("() => getComputedStyle(document.querySelector('.xq-side')).display")
+            check("C5 重新启用雪球优化：右侧栏重新隐藏",
+                  side == "none", side)
+            nav_on = pg.evaluate("""() => ({
+              mark: document.querySelector('#row-market').getAttribute('data-wb-xqnav'),
+              display: getComputedStyle(document.querySelector('#row-market')).display
+            })""")
+            check("C6 重新启用雪球优化：左侧导航精简同步恢复且资源仍只有 1 份",
+                  nav_on == {"mark": "1", "display": "none"}
+                  and counters(pg) == {"intervals": 1, "obs": 1}, [nav_on, counters(pg)])
             ctx.close()
         except Exception as e:
             check("C 雪球生命周期", False, repr(e))

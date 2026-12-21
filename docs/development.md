@@ -130,7 +130,7 @@ web-customizer-userjs/
 │       ├── bili-space.js            投稿页随机入口（space.bilibili.com）
 │       ├── xueqiu-common.js         雪球模块共享选择器（忽略区域 / 变更过滤）
 │       ├── xueqiu-wide.js           雪球优化：隐藏右侧栏并拉宽正文 + 防页面自动跳顶（含 scrollGuard 并入钩子）
-│       ├── xueqiu-nav.js            雪球精简左侧导航
+│       ├── xueqiu-nav.js            雪球优化内部子能力：精简左侧导航（随 xueqiuWide 开关生效）
 │       ├── x-sidebar.js             X（推特）隐藏右侧栏
 │       ├── zhihu-contract.js        知乎结构契约表 / 选择器 / 共享状态 / 几何兜底实例
 │       ├── zhihu-base.css           知乎基础样式（构建时编译为 WB_CSS_ZHIHU_BASE）

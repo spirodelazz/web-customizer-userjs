@@ -2,7 +2,7 @@
 // 按固定顺序拼接 src/ 源文件，生成聚合版与各平台专版 userscript：
 //   web-customizer.user.js            聚合版：全部模块
 //   web-customizer-zhihu.user.js      知乎专版：zhihuWide
-//   web-customizer-xueqiu.user.js     雪球专版：xueqiuWide + xueqiuNav
+//   web-customizer-xueqiu.user.js     雪球专版：xueqiuWide（含精简左侧导航）
 //   web-customizer-bilibili.user.js   B站专版：biliRandom
 //   web-customizer-x.user.js          X 专版：xSidebarHide
 // 所有源文件共享同一个 IIFE 作用域（无模块系统），构建只做文本拼接：
@@ -74,7 +74,7 @@ var TARGETS = [
       "src/modules/zhihu-diag.js",
       "src/modules/zhihu-wide.js"
     ],
-    modules: ["backToTop", "biliRandom", "xueqiuWide", "xueqiuNav", "xSidebarHide", "zhihuWide"]
+    modules: ["backToTop", "biliRandom", "xueqiuWide", "xSidebarHide", "zhihuWide"]
   },
   {
     id: "zhihu",
@@ -97,13 +97,14 @@ var TARGETS = [
     id: "xueqiu",
     out: "web-customizer-xueqiu.user.js",
     header: "src/header-xueqiu.user.js",
-    // 共享选择器（xueqiu-common.js）必须排在两个雪球模块之前
+    // 共享选择器（xueqiu-common.js）必须排在雪球各分片之前；导航精简分片并入
+    // 同一个 xueqiuWide 模块，不再单独注册模块 / 提供独立面板开关
     parts: [
       "src/modules/xueqiu-common.js",
       "src/modules/xueqiu-wide.js",
       "src/modules/xueqiu-nav.js"
     ],
-    modules: ["xueqiuWide", "xueqiuNav"]
+    modules: ["xueqiuWide"]
   },
   {
     id: "bilibili",

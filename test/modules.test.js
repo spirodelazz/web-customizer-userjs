@@ -15,7 +15,7 @@ const PLATFORMS = {
     match: ["*://*.zhihu.com/*"]
   },
   "web-customizer-xueqiu.user.js": {
-    ids: ["xueqiuWide", "xueqiuNav"],
+    ids: ["xueqiuWide"],
     match: ["*://*.xueqiu.com/*"]
   },
   "web-customizer-bilibili.user.js": {
@@ -78,7 +78,7 @@ function loadModuleDefs() {
 
 test("构建产物：模块声明通过 validateModuleSpecs 校验", () => {
   const defs = loadModuleDefs();
-  assert.ok(Array.isArray(defs) && defs.length >= 6, "应解析到全部模块");
+  assert.ok(Array.isArray(defs) && defs.length >= 5, "应解析到全部模块");
   assert.deepEqual(util.validateModuleSpecs(defs), []);
 });
 
@@ -251,7 +251,6 @@ test("旧版配置迁移：全局黑名单并入全站模块、命中作用域�
   });
   assert.deepEqual(out.modules.backToTop.blacklist, ["a.com", "c.com", "b.com", "xueqiu.com"]);
   assert.equal(out.modules.xueqiuWide.enabled, false);
-  assert.equal(out.modules.xueqiuNav.enabled, false);
   assert.equal(out.modules.biliRandom.enabled, true);
   assert.equal(out.modules.zhihuWide.enabled, true);
 
@@ -262,13 +261,21 @@ test("旧版配置迁移：全局黑名单并入全站模块、命中作用域�
       biliRandom: { blacklist: ["www.bilibili.com"] },
       xSidebarHide: { blacklist: ["x.com"] },
       zhihuWide: { blacklist: ["zhuanlan.zhihu.com"] },
-      xueqiuNav: { blacklist: ["baidu.com"] }
+      xueqiuWide: { blacklist: ["baidu.com"] }
     }
   });
   assert.equal(old.modules.biliRandom.enabled, false);
   assert.equal(old.modules.xSidebarHide.enabled, false);
   assert.equal(old.modules.zhihuWide.enabled, false);
-  assert.equal(old.modules.xueqiuNav.enabled, true, "与作用域无关的旧黑名单不关闭模块");
+  assert.equal(old.modules.xueqiuWide.enabled, true, "与作用域无关的旧黑名单不关闭模块");
+
+  // 旧配置里已移除的独立 xueqiuNav 模块键会被丢弃，精简导航随 xueqiuWide 生效
+  const merged = norm({
+    schema: 2,
+    modules: { xueqiuNav: { enabled: false }, xueqiuWide: { enabled: true } }
+  });
+  assert.equal(merged.modules.xueqiuNav, undefined);
+  assert.equal(merged.modules.xueqiuWide.enabled, true);
 });
 
 test("旧版配置迁移：默认宽度 800 按 schema 一次性升级到 850", () => {
@@ -393,7 +400,7 @@ test("平台专版配置：独立存储只读写本平台模块并应用默认�
     },
     "web-customizer-xueqiu.user.js"
   ).__wbLoadConfig();
-  assert.deepEqual(Object.keys(xq.modules).sort(), ["xueqiuNav", "xueqiuWide"]);
+  assert.deepEqual(Object.keys(xq.modules).sort(), ["xueqiuWide"]);
   assert.equal(xq.modules.xueqiuWide.jumpGuard, false);
   assert.equal(xq.modules.xueqiuWide.quietMs, 1500);
 });
@@ -441,7 +448,6 @@ test("配置迁移矩阵：v1 扁平 / v2 无 schema / 当前 schema 快照归�
     "backToTop",
     "biliRandom",
     "xSidebarHide",
-    "xueqiuNav",
     "xueqiuWide",
     "zhihuWide"
   ]);
@@ -479,7 +485,7 @@ test("模块迁移钩子：归属模块定义且只处理自己的字段", () =>
   for (const id of ["backToTop", "xueqiuWide", "zhihuWide"]) {
     assert.equal(typeof byId[id].migrate, "function", id + " 应有 migrate 钩子");
   }
-  for (const id of ["biliRandom", "xueqiuNav", "xSidebarHide"]) {
+  for (const id of ["biliRandom", "xSidebarHide"]) {
     assert.equal(byId[id].migrate, undefined, id + " 没有专属旧配置");
   }
   const xq = byId.xueqiuWide.migrate(

@@ -1,7 +1,9 @@
   /* ==========================================================
-   * 十三、模块：雪球精简左侧导航（配置命名空间 modules.xueqiuNav）
+   * 十三、雪球优化：精简左侧导航（并入 modules.xueqiuWide，不再单独注册模块）
    * 隐藏左侧导航里的「行情 / 基金 / 私募 / 我的资产 / 创作者中心」入口
    * ----------------------------------------------------------
+   * 雪球优化与左侧导航精简是同一套雪球站点优化能力，面板只保留一个
+   * xueqiuWide 模块开关，生命周期随 xueqiuWide 一起激活 / 还原。
    * 为什么不写成一条按类名的 CSS：这些入口属于登录版左侧导航，类名是 CSS
    * Module 的 hash（UserNav_xxx__item_1a2b3 这种），每次发版都会变；而入口的
    * 文字是用户能看到的稳定契约。所以定位只用文字 + 几何，不碰类名。
@@ -161,7 +163,7 @@
   // 每 3 秒整页扫一次
   function xqnavApply(urgent) {
     if (!hostIs("xueqiu.com") || !document.body || document.hidden) return;
-    if (!isModuleEnabledHere("xueqiuNav")) {
+    if (!isModuleEnabledHere("xueqiuWide")) {
       xqnavRestore();
       return;
     }
@@ -175,10 +177,10 @@
         xqnavNextFindAt = now + (urgent
           ? 1000                                                // 有信号：最多 1s 后再试
           : Math.min(15000, 3000 * Math.pow(2, xqnavFindMiss - 1)));
-        wbDebug("xueqiuNav", "未找到导航列", { miss: xqnavFindMiss, retryInMs: xqnavNextFindAt - now });
+        wbDebug("xueqiuWide", "未找到导航列", { miss: xqnavFindMiss, retryInMs: xqnavNextFindAt - now });
         return;
       }
-      wbDebug("xueqiuNav", "定位到导航列");
+      wbDebug("xueqiuWide", "定位到导航列");
       xqnavFindMiss = 0;
       xqnavNextFindAt = 0;
     }
@@ -259,16 +261,9 @@
     };
   }
 
-  defineModule({
-    id: "xueqiuNav",
-    label: "雪球精简左侧导航（隐藏行情 / 基金 / 私募 / 我的资产 / 创作者中心）",
-    icon: "🧭",
-    hosts: ["xueqiu.com"],
-    defaults: {},
-    activate: activateXqNav,
-    refresh: function () {
-      xqnavFindMiss = 0;
-      xqnavNextFindAt = 0;
-      xqnavApply(true);
-    }
-  });
+  // 配置变化 / 刷新入口：由 xueqiuWide.refresh 统一调用
+  function refreshXqNav() {
+    xqnavFindMiss = 0;
+    xqnavNextFindAt = 0;
+    xqnavApply(true);
+  }

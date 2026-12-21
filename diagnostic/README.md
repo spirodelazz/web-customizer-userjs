@@ -18,7 +18,7 @@
 | 文件 | 覆盖内容 | 断言数 |
 | --- | --- | --- |
 | `test-layout-geometry.py` | 共享几何识别（知乎 / 雪球随机类名兜底）、弹窗不误伤、skipPair 豁免、布局翻转复检、模块关闭还原、新版知乎问题页回答区铺满与卡片样式、用户主页吸顶头部按钮不换行 / 窄视口自适应、同页 Tab 切换回到顶部、窄视口顶栏导航与 Logo 不重合 | 51 |
-| `test-module-lifecycle.py` | 模块 activate / deactivate / disposer：开关切换时定时器、body 观察器、history 路由、播放器接管与样式真正撤销或恢复 | 24 |
+| `test-module-lifecycle.py` | 模块 activate / deactivate / disposer：开关切换时定时器、body 观察器、history 路由、播放器接管与样式真正撤销或恢复（含雪球单模块统一激活 / 还原） | 22 |
 | `test-mutation-filter.py` | `mutationRelevant` 相关性与忽略区域过滤：无关区域变更不触发调度，布局 / 导航 / 创作按钮变更仍派发 | 13 |
 | `test-ui-preferences.py` | 主题 auto / light / dark、`:focus-visible` 焦点轮廓、调试日志开关、面板保存越界数值修正与提示 | 26 |
 | `test-platform-scripts.py` | 四个平台专版独立初始化、只注册设置菜单、面板只含对应模块、平台效果生效、聚合版与专版同页互斥、无异常 | 11 |
@@ -56,4 +56,4 @@ npm run test:browser
 | `repro-with-userscript.py` | 在 webpool 容器里对比「带脚本 / 不带脚本」的雪球底部跳顶行为 |
 | `xq-bottom-scroll-repro.py` | 在 webpool 容器里复现雪球用户主页「滑到底部跳回顶部」并打印跳顶事件 |
 | `verify-xq-fixes.py` | 雪球随机类名布局（首页 / 帖子详情页）本地夹具验证，已被 `smoke/test-layout-geometry.py` 取代 |
-| `verify-xq-nav.py` | 雪球精简左侧导航本地夹具手动验证，已被 `smoke/test-module-lifecycle.py` 等覆盖 |
+| `verify-xq-nav.py` | 早期雪球精简左侧导航（当时为独立 xueqiuNav 模块）本地夹具手动验证，历史归档；已并入 `xueqiuWide` 并由 `smoke/test-module-lifecycle.py` 等覆盖 |

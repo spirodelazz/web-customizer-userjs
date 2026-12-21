@@ -139,8 +139,8 @@ with sync_playwright() as p:
         try:
             ctx, pg = open_page(browser, "xueqiu.com", XQ_HTML, XQ)
             mods = panel_modules(pg)
-            check("B1 雪球专版：面板含 xueqiuWide + xueqiuNav",
-                  sorted(mods) == ["xueqiuNav", "xueqiuWide"], mods)
+            check("B1 雪球专版：面板只含 xueqiuWide 区块（精简导航已并入同一模块）",
+                  mods == ["xueqiuWide"], mods)
             pg.wait_for_function(
                 "() => getComputedStyle(document.getElementById('xqside')).display === 'none'",
                 timeout=2500)

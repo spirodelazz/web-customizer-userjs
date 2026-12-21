@@ -462,7 +462,7 @@ with sync_playwright() as p:
               };
             }""")
             check("F7 统一 SVG 图标：模块徽章全部为内联 svg 且无 emoji 文本",
-                  icons["count"] >= 6 and icons["svgs"] == icons["count"]
+                  icons["count"] >= 5 and icons["svgs"] == icons["count"]
                   and icons["texts"] == [], icons)
             ctx.close()
         except Exception as e:  # noqa: BLE001

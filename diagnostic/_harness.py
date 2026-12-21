@@ -45,7 +45,6 @@ DEFAULT_CONFIG = {
         "biliRandom": {"enabled": True},
         "xueqiuWide": {"enabled": True, "middleWidth": 0, "maxWidth": 1000,
                        "jumpGuard": True, "minJump": 1200, "quietMs": 800},
-        "xueqiuNav": {"enabled": True},
         "xSidebarHide": {"enabled": True, "mainWidth": 0},
         "zhihuWide": {"enabled": True, "contentWidth": 850, "hideSideNav": True, "cardStyle": True}
     }

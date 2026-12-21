@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页助手 · 雪球
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs#xueqiu
-// @version      2.35.1
+// @version      2.36.0
 // @description  网页助手雪球专版：隐藏右侧栏并拉宽正文（首页 / 帖子 / 用户主页 / 个股与指数页，可调中间栏与正文最大宽度）、精简左侧导航（隐藏行情 / 基金 / 私募 / 我的资产 / 创作者中心）、防页面自动跳顶。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
@@ -1620,7 +1620,7 @@
   }
 
   /* ==========================================================
-   * 雪球模块共享选择器（xueqiuWide / xueqiuNav 共用）
+   * 雪球优化分片共享选择器（xueqiu-wide.js / xueqiu-nav.js 共用）
    * ----------------------------------------------------------
    * 两个模块从雪球同一份页面布局 / 内容区域取景：侧栏隐藏、几何扫描与 DOM
    * 变更过滤使用同一组忽略区域。抽到独立分片存放，聚合版与雪球专版都必须在
@@ -1648,7 +1648,8 @@
   var XQ_MUTATION_IGNORE_NODE_SEL = "script,style,link,template";
   /* ==========================================================
    * 十二、模块：雪球优化（配置命名空间 modules.xueqiuWide）
-   * 隐藏右侧栏并拉宽正文 + 防页面自动跳顶（内嵌能力，开关与阈值在模块设置中）
+   * 隐藏右侧栏并拉宽正文 + 精简左侧导航 + 防页面自动跳顶
+   * （三者是同一套雪球站点优化能力，统一随 xueqiuWide 开关激活 / 还原）
    * ----------------------------------------------------------
    * 两层策略：
    * 1) 精确选择器：首页/时间线页两栏为 AnonymousHome_container_2te 容器，
@@ -1927,6 +1928,8 @@
     guardBusy = false;
     document.addEventListener("click", guardMarkUserAct, true);
     document.addEventListener("keydown", guardMarkUserAct, true);
+    // 左侧导航精简属于同一模块能力，随模块一起注册周期任务 / 变更订阅
+    var offNav = activateXqNav();
     var offTask = everyTask(function () {
       if (!document.getElementById(HOST_ID)) return;
       try { applyXqWide(); } catch (e) { /* ignore */ }
@@ -1945,6 +1948,7 @@
     }, xqWideMutationsRelevant);
     try { applyXqWide(); } catch (e) { /* ignore */ }
     return function () {
+      if (typeof offNav === "function") offNav();
       offTask();
       offMutation();
       document.removeEventListener("click", guardMarkUserAct, true);
@@ -2032,7 +2036,7 @@
 
   defineModule({
     id: "xueqiuWide",
-    label: "雪球优化（隐藏右侧栏 / 防跳顶）",
+    label: "雪球优化（隐藏右侧栏 / 精简左侧导航 / 防跳顶）",
     icon: "📈",
     hosts: ["xueqiu.com"],
     // middleWidth：登录版首页中间栏宽度，0 = 自动拉满
@@ -2055,6 +2059,7 @@
     refresh: function () {
       xqDisplayDirty = true;
       applyXqWide();
+      refreshXqNav();
       guardLastHref = location.href;
       guardLastY = window.pageYOffset || document.documentElement.scrollTop || 0;
       guardLastH = document.documentElement.scrollHeight || 0;
@@ -2076,9 +2081,11 @@
     ]
   });
   /* ==========================================================
-   * 十三、模块：雪球精简左侧导航（配置命名空间 modules.xueqiuNav）
+   * 十三、雪球优化：精简左侧导航（并入 modules.xueqiuWide，不再单独注册模块）
    * 隐藏左侧导航里的「行情 / 基金 / 私募 / 我的资产 / 创作者中心」入口
    * ----------------------------------------------------------
+   * 雪球优化与左侧导航精简是同一套雪球站点优化能力，面板只保留一个
+   * xueqiuWide 模块开关，生命周期随 xueqiuWide 一起激活 / 还原。
    * 为什么不写成一条按类名的 CSS：这些入口属于登录版左侧导航，类名是 CSS
    * Module 的 hash（UserNav_xxx__item_1a2b3 这种），每次发版都会变；而入口的
    * 文字是用户能看到的稳定契约。所以定位只用文字 + 几何，不碰类名。
@@ -2238,7 +2245,7 @@
   // 每 3 秒整页扫一次
   function xqnavApply(urgent) {
     if (!hostIs("xueqiu.com") || !document.body || document.hidden) return;
-    if (!isModuleEnabledHere("xueqiuNav")) {
+    if (!isModuleEnabledHere("xueqiuWide")) {
       xqnavRestore();
       return;
     }
@@ -2252,10 +2259,10 @@
         xqnavNextFindAt = now + (urgent
           ? 1000                                                // 有信号：最多 1s 后再试
           : Math.min(15000, 3000 * Math.pow(2, xqnavFindMiss - 1)));
-        wbDebug("xueqiuNav", "未找到导航列", { miss: xqnavFindMiss, retryInMs: xqnavNextFindAt - now });
+        wbDebug("xueqiuWide", "未找到导航列", { miss: xqnavFindMiss, retryInMs: xqnavNextFindAt - now });
         return;
       }
-      wbDebug("xueqiuNav", "定位到导航列");
+      wbDebug("xueqiuWide", "定位到导航列");
       xqnavFindMiss = 0;
       xqnavNextFindAt = 0;
     }
@@ -2336,19 +2343,12 @@
     };
   }
 
-  defineModule({
-    id: "xueqiuNav",
-    label: "雪球精简左侧导航（隐藏行情 / 基金 / 私募 / 我的资产 / 创作者中心）",
-    icon: "🧭",
-    hosts: ["xueqiu.com"],
-    defaults: {},
-    activate: activateXqNav,
-    refresh: function () {
-      xqnavFindMiss = 0;
-      xqnavNextFindAt = 0;
-      xqnavApply(true);
-    }
-  });
+  // 配置变化 / 刷新入口：由 xueqiuWide.refresh 统一调用
+  function refreshXqNav() {
+    xqnavFindMiss = 0;
+    xqnavNextFindAt = 0;
+    xqnavApply(true);
+  }
   /* ==========================================================
    * 十六、设置面板（按已注册模块自动生成区块）
    * 结构：头部（标题 / 当前站点 / 生效摘要）→ 工具栏（站点过滤 / 搜索）
@@ -2372,7 +2372,6 @@
     backToTop: '<path d="M8 13V3M4 7l4-4 4 4"/>',
     biliRandom: '<path d="M2.5 4.2l3.4 3.8-3.4 3.8zM8.1 4.2l3.4 3.8-3.4 3.8z"/>',
     xueqiuWide: '<path d="M2 12l3.5-4 2.6 2.2L12 5M10.5 5H13v2.5"/>',
-    xueqiuNav: '<path d="M2.5 4h11M2.5 8h11M2.5 12h7"/>',
     xSidebarHide: '<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M9.5 3v10"/>',
     zhihuWide: '<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M5 6.5h6M5 9.5h4"/>'
   };

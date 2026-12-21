@@ -12,7 +12,6 @@
     biliRandom:   { enabled: true },
     xueqiuWide:   { enabled: true, middleWidth: 0, maxWidth: 1000,
                     jumpGuard: true, minJump: 1200, quietMs: 800 },
-    xueqiuNav:    { enabled: true },
     xSidebarHide: { enabled: true, mainWidth: 0 },
     zhihuWide:    { enabled: true, contentWidth: 850, hideSideNav: true, cardStyle: true }
   }
@@ -32,8 +31,7 @@
 | --- | --- | --- | --- |
 | ⬆️ 回到顶部悬浮球 | `backToTop` | 全站 | 重置悬浮球位置 |
 | 🎲 B站合集 / 列表随机播放 | `biliRandom` | `www.bilibili.com`、`space.bilibili.com` | — |
-| 📈 雪球优化（隐藏右侧栏 / 防跳顶） | `xueqiuWide` | `xueqiu.com` | — |
-| 🧭 雪球精简左侧导航（隐藏行情 / 基金 / 私募 / 我的资产 / 创作者中心） | `xueqiuNav` | `xueqiu.com` | — |
+| 📈 雪球优化（隐藏右侧栏 / 精简左侧导航 / 防跳顶） | `xueqiuWide` | `xueqiu.com` | — |
 | 🐦 X（推特）隐藏右侧栏 | `xSidebarHide` | `x.com`、`twitter.com` | — |
 | 📘 知乎优化（隐藏左右侧栏 / 自定义内容宽度） | `zhihuWide` | `zhihu.com` | 输出知乎布局诊断快照（Console + 剪贴板） |
 

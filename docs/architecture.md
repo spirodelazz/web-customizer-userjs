@@ -50,7 +50,7 @@ flowchart TD
 
 - **配置结构**：配置按 `modules.<id>` 分命名空间存储；`normalizeConfig(saved)` 为每个已注册模块补齐字段、按 `settings` 声明校验类型与范围（数字夹取到 `[min, max]`，布尔兼容 `0 / 1` / 字符串，下拉限定选项）、丢弃未声明字段与未注册模块命名空间，并回收旧版全局黑名单与站点专属模块的旧黑名单。
 - **模块迁移钩子**：模块专属的旧配置兼容写在 `defineModule({ migrate(m, ctx) })` 中，在默认值归一之前调用；`ctx` 提供 `{ schema, upgrading, legacy, legacyModules, legacyGlobalBlacklist, hostsHit(patterns) }`。框架只负责调用钩子与通用归一，不在 `registry.js` 硬编码模块 id：
-  - `xueqiuWide.migrate`：旧独立 `scrollGuard` 的开关、黑名单、阈值并入 `jumpGuard / minJump / quietMs`（已有新键优先）；
+  - `xueqiuWide.migrate`：旧独立 `scrollGuard` 的开关、黑名单、阈值并入 `jumpGuard / minJump / quietMs`（已有新键优先）；原独立 `xueqiuNav`（雪球精简左侧导航）已并入同一 `xueqiuWide` 模块，旧配置里的 `xueqiuNav` 命名空间按未注册模块丢弃；
   - `zhihuWide.migrate`：无 `schema` 的旧配置中 `contentWidth === 800` 一次性升级为 `850`；
   - `backToTop.migrate`：校验 `btnPos` 坐标，损坏 / 缺失回退默认位置。
 - **写回触发**：读取旧键（`wb_web_customizer_config_v1` / `wb_backtop_config_v1`）、无 `modules` 的旧结构、`schema` 低于当前修订，或检测到旧字段（全局黑名单 / 已移除模块命名空间 / 站点专属模块旧黑名单）时，归一结果写回 `wb_web_customizer_config_v2`（旧键保留）。

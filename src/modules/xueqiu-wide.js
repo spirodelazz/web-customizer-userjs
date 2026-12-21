@@ -1,6 +1,7 @@
   /* ==========================================================
    * 十二、模块：雪球优化（配置命名空间 modules.xueqiuWide）
-   * 隐藏右侧栏并拉宽正文 + 防页面自动跳顶（内嵌能力，开关与阈值在模块设置中）
+   * 隐藏右侧栏并拉宽正文 + 精简左侧导航 + 防页面自动跳顶
+   * （三者是同一套雪球站点优化能力，统一随 xueqiuWide 开关激活 / 还原）
    * ----------------------------------------------------------
    * 两层策略：
    * 1) 精确选择器：首页/时间线页两栏为 AnonymousHome_container_2te 容器，
@@ -279,6 +280,8 @@
     guardBusy = false;
     document.addEventListener("click", guardMarkUserAct, true);
     document.addEventListener("keydown", guardMarkUserAct, true);
+    // 左侧导航精简属于同一模块能力，随模块一起注册周期任务 / 变更订阅
+    var offNav = activateXqNav();
     var offTask = everyTask(function () {
       if (!document.getElementById(HOST_ID)) return;
       try { applyXqWide(); } catch (e) { /* ignore */ }
@@ -297,6 +300,7 @@
     }, xqWideMutationsRelevant);
     try { applyXqWide(); } catch (e) { /* ignore */ }
     return function () {
+      if (typeof offNav === "function") offNav();
       offTask();
       offMutation();
       document.removeEventListener("click", guardMarkUserAct, true);
@@ -384,7 +388,7 @@
 
   defineModule({
     id: "xueqiuWide",
-    label: "雪球优化（隐藏右侧栏 / 防跳顶）",
+    label: "雪球优化（隐藏右侧栏 / 精简左侧导航 / 防跳顶）",
     icon: "📈",
     hosts: ["xueqiu.com"],
     // middleWidth：登录版首页中间栏宽度，0 = 自动拉满
@@ -407,6 +411,7 @@
     refresh: function () {
       xqDisplayDirty = true;
       applyXqWide();
+      refreshXqNav();
       guardLastHref = location.href;
       guardLastY = window.pageYOffset || document.documentElement.scrollTop || 0;
       guardLastH = document.documentElement.scrollHeight || 0;

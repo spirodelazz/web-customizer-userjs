@@ -21,7 +21,6 @@
     backToTop: '<path d="M8 13V3M4 7l4-4 4 4"/>',
     biliRandom: '<path d="M2.5 4.2l3.4 3.8-3.4 3.8zM8.1 4.2l3.4 3.8-3.4 3.8z"/>',
     xueqiuWide: '<path d="M2 12l3.5-4 2.6 2.2L12 5M10.5 5H13v2.5"/>',
-    xueqiuNav: '<path d="M2.5 4h11M2.5 8h11M2.5 12h7"/>',
     xSidebarHide: '<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M9.5 3v10"/>',
     zhihuWide: '<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M5 6.5h6M5 9.5h4"/>'
   };
