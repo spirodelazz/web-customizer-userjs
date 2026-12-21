@@ -161,6 +161,19 @@ def set_module(pg, mod_id, on):
     pg.wait_for_timeout(300)
 
 
+def set_module_bool(pg, mod_id, key, checked):
+    pg.evaluate("""([id, key, checked]) => {
+      window.__gmMenu['⚙️ 设置 / 管理黑名单']();
+      const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
+      const cb = root.querySelector(
+        'input[data-mod-setting="' + id + '"][data-setting-key="' + key + '"]');
+      cb.checked = checked;
+      cb.dispatchEvent(new Event('change', { bubbles: true }));
+      root.querySelector('button[data-act="save"]').click();
+    }""", [mod_id, key, checked])
+    pg.wait_for_timeout(300)
+
+
 def counters(pg):
     return pg.evaluate("() => ({ intervals: window.__intervals.size, obs: window.__obsCount })")
 
@@ -309,6 +322,26 @@ with sync_playwright() as p:
             check("C6 重新启用雪球优化：左侧导航精简同步恢复且资源仍只有 1 份",
                   nav_on == {"mark": "1", "display": "none"}
                   and counters(pg) == {"intervals": 1, "obs": 1}, [nav_on, counters(pg)])
+
+            set_module_bool(pg, "xueqiuWide", "hideSideNav", False)
+            st = pg.evaluate("""() => ({
+              side: getComputedStyle(document.querySelector('.xq-side')).display,
+              navMark: document.querySelector('#row-market').getAttribute('data-wb-xqnav'),
+              navDisplay: getComputedStyle(document.querySelector('#row-market')).display,
+              navStyle: !!document.getElementById('wb-xq-nav-style')
+            })""")
+            check("C7 仅关闭精简左侧导航：导航入口恢复，右侧栏优化仍保持生效",
+                  st["side"] == "none" and st["navMark"] is None
+                  and st["navDisplay"] != "none" and st["navStyle"] is False, st)
+
+            set_module_bool(pg, "xueqiuWide", "hideSideNav", True)
+            st = pg.evaluate("""() => ({
+              side: getComputedStyle(document.querySelector('.xq-side')).display,
+              navMark: document.querySelector('#row-market').getAttribute('data-wb-xqnav'),
+              navDisplay: getComputedStyle(document.querySelector('#row-market')).display
+            })""")
+            check("C8 重新开启精简左侧导航：导航入口再次隐藏",
+                  st == {"side": "none", "navMark": "1", "navDisplay": "none"}, st)
             ctx.close()
         except Exception as e:
             check("C 雪球生命周期", False, repr(e))

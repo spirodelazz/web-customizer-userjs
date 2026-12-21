@@ -269,13 +269,54 @@ test("旧版配置迁移：全局黑名单并入全站模块、命中作用域�
   assert.equal(old.modules.zhihuWide.enabled, false);
   assert.equal(old.modules.xueqiuWide.enabled, true, "与作用域无关的旧黑名单不关闭模块");
 
-  // 旧配置里已移除的独立 xueqiuNav 模块键会被丢弃，精简导航随 xueqiuWide 生效
+  // 旧配置里已移除的独立 xueqiuNav 模块键会被丢弃，其开关 / 黑名单迁移为 hideSideNav
   const merged = norm({
     schema: 2,
     modules: { xueqiuNav: { enabled: false }, xueqiuWide: { enabled: true } }
   });
   assert.equal(merged.modules.xueqiuNav, undefined);
   assert.equal(merged.modules.xueqiuWide.enabled, true);
+  assert.equal(
+    merged.modules.xueqiuWide.hideSideNav,
+    false,
+    "旧 xueqiuNav 关闭迁移为 hideSideNav=false"
+  );
+
+  const navBlacklisted = norm({
+    schema: 2,
+    modules: { xueqiuNav: { blacklist: ["xueqiu.com"] } }
+  });
+  assert.equal(
+    navBlacklisted.modules.xueqiuWide.hideSideNav,
+    false,
+    "旧导航黑名单命中站点关闭导航精简"
+  );
+
+  const navEnabled = norm({
+    schema: 2,
+    modules: { xueqiuNav: { enabled: true, blacklist: ["baidu.com"] } }
+  });
+  assert.equal(navEnabled.modules.xueqiuWide.hideSideNav, true, "旧导航启用时默认保留精简导航");
+
+  // 新键优先：xueqiuWide.hideSideNav 已存在时不被旧 xueqiuNav 覆盖
+  const preferred = norm({
+    schema: 2,
+    modules: { xueqiuNav: { enabled: false }, xueqiuWide: { hideSideNav: true } }
+  });
+  assert.equal(preferred.modules.xueqiuWide.hideSideNav, true);
+});
+
+test("配置归一：站点模块保留 excludePaths（保留大小写、去重并规范化前导斜杠）", () => {
+  const norm = loadSandbox().__wbNormalizeConfig;
+  const out = norm({
+    schema: 2,
+    modules: {
+      zhihuWide: { excludePaths: ["question/", "/Question/*", "/question"] },
+      xueqiuWide: { excludePaths: "not-array" }
+    }
+  });
+  assert.deepEqual(out.modules.zhihuWide.excludePaths, ["/question", "/Question/*"]);
+  assert.deepEqual(out.modules.xueqiuWide.excludePaths, []);
 });
 
 test("旧版配置迁移：默认宽度 800 按 schema 一次性升级到 850", () => {
@@ -505,5 +546,8 @@ test("模块迁移钩子：归属模块定义且只处理自己的字段", () =>
     byId.zhihuWide.migrate({ contentWidth: 800 }, { upgrading: false }).contentWidth,
     800
   );
-  assert.equal(util.validateModuleSpecs([{ id: "x", defaults: {}, migrate: "bad" }]).length, 1);
+  assert.equal(
+    util.validateModuleSpecs([{ id: "x", label: "x", defaults: {}, migrate: "bad" }]).length,
+    1
+  );
 });

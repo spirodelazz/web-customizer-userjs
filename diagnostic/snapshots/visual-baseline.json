@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "snapshots": {
+    "snapshot-bilibili-pod.json": {
+      "shuffleBtn": true
+    },
+    "snapshot-xueqiu-home.json": {
+      "navMarks": 5,
+      "visibleSides": 0
+    },
+    "snapshot-xueqiu-stock.json": {
+      "navMarks": 0,
+      "visibleSides": 0
+    },
+    "snapshot-zhihu-follow.json": {
+      "firstNav": [
+        112,
+        0,
+        34,
+        58
+      ],
+      "logo": [
+        40,
+        0,
+        64,
+        58
+      ]
+    },
+    "snapshot-zhihu-profile.json": {
+      "buttons": [
+        [
+          904,
+          12,
+          118,
+          34
+        ]
+      ],
+      "headerMain": [
+        106,
+        298,
+        850,
+        146
+      ],
+      "stickyHeader": [
+        106,
+        0,
+        916,
+        58
+      ]
+    },
+    "snapshot-zhihu-question.json": {
+      "questionMain": [
+        106,
+        332,
+        850,
+        1626
+      ]
+    }
+  },
+  "tolerance": 12
+}

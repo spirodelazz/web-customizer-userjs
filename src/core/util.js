@@ -28,6 +28,35 @@
     return host === pattern || host.slice(-pattern.length - 1) === "." + pattern;
   }
 
+  // 路径排除规则：每行一个前缀或通配（/S/*、/question/*），不区分主机名
+  function sanitizePaths(v) {
+    var seen = {}, out = [];
+    (Array.isArray(v) ? v : []).forEach(function (x) {
+      var t = String(x || "").trim();
+      if (!t) return;
+      if (t.charAt(0) !== "/") t = "/" + t;
+      if (t.length > 1 && t.charAt(t.length - 1) === "/") t = t.slice(0, -1);
+      if (!t || seen[t]) return;
+      seen[t] = true;
+      out.push(t);
+    });
+    return out;
+  }
+
+  function pathMatchesPattern(pathname, pattern) {
+    var p = String(pathname || "");
+    var pat = String(pattern || "").trim();
+    if (!p || !pat) return false;
+    if (pat === "*") return true;
+    if (pat.charAt(0) !== "/") pat = "/" + pat;
+    if (pat.length > 1 && pat.charAt(pat.length - 1) === "/") pat = pat.slice(0, -1);
+    if (pat.indexOf("*") !== -1) {
+      var re = new RegExp("^" + pat.split("*").map(escapeReg).join(".*") + "$");
+      return re.test(p);
+    }
+    return p === pat || p.indexOf(pat + "/") === 0;
+  }
+
   // 本机 / 内网地址：所有功能一律禁用（本地开发页面不受脚本干扰）
   function isLocalHostname(host) {
     var h = String(host || "").toLowerCase();
@@ -209,8 +238,45 @@
       }
       if (seenIds[id]) errs.push("模块 id 重复：" + id);
       seenIds[id] = true;
+      if (!def || typeof def !== "object") {
+        errs.push(id + " 模块声明必须是对象");
+        return;
+      }
+      if (typeof def.label !== "string" || !def.label) errs.push(id + " 缺少 label");
+      if (def.icon !== undefined && typeof def.icon !== "string") errs.push(id + ".icon 必须是字符串");
+      if (def.hosts !== undefined) {
+        if (!Array.isArray(def.hosts) || !def.hosts.length) {
+          errs.push(id + ".hosts 必须是非空数组");
+        } else {
+          def.hosts.forEach(function (h) {
+            if (typeof h !== "string" || !h) errs.push(id + ".hosts 含非法项");
+          });
+        }
+      }
+      if (def.defaults !== undefined &&
+          (!def.defaults || typeof def.defaults !== "object" || Array.isArray(def.defaults))) {
+        errs.push(id + ".defaults 必须是对象");
+      }
+      ["activate", "deactivate", "refresh", "onScroll", "onResize", "renderSettings"].forEach(function (hook) {
+        if (def[hook] !== undefined && typeof def[hook] !== "function") {
+          errs.push(id + "." + hook + " 必须是函数");
+        }
+      });
       if (def.migrate !== undefined && typeof def.migrate !== "function") {
         errs.push(id + ".migrate 必须是函数");
+      }
+      if (def.actions !== undefined) {
+        if (!Array.isArray(def.actions)) {
+          errs.push(id + ".actions 必须是数组");
+        } else {
+          def.actions.forEach(function (act) {
+            if (!act || typeof act.id !== "string" || !act.id ||
+                typeof act.label !== "string" || !act.label ||
+                typeof act.run !== "function") {
+              errs.push(id + ".actions 项必须包含 id / label / run");
+            }
+          });
+        }
       }
       var defaults = (def.defaults && typeof def.defaults === "object") ? def.defaults : {};
       var settings = def.settings === undefined ? [] : def.settings;
@@ -278,6 +344,8 @@
     module.exports = {
       escapeReg: escapeReg,
       hostMatchesPattern: hostMatchesPattern,
+      sanitizePaths: sanitizePaths,
+      pathMatchesPattern: pathMatchesPattern,
       isLocalHostname: isLocalHostname,
       sanitizeList: sanitizeList,
       parseLines: parseLines,

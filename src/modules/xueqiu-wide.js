@@ -282,10 +282,14 @@
     document.addEventListener("keydown", guardMarkUserAct, true);
     // 左侧导航精简属于同一模块能力，随模块一起注册周期任务 / 变更订阅
     var offNav = activateXqNav();
+    var offResize = observeLayoutResize(function () {
+      xqDisplayDirty = true;
+      scheduleXqWide();
+    });
     var offTask = everyTask(function () {
       if (!document.getElementById(HOST_ID)) return;
       try { applyXqWide(); } catch (e) { /* ignore */ }
-    }, 2000);
+    }, 3000);
     var offMutation = onBodyMutation(function () {
       // 重渲染把布局容器换掉时 data-wb-xq-scope 会跟着消失，类名规则随即失效，
       // 右栏会露出来直到下一轮防抖（500ms）才补回来——这正是「偶尔闪一下」的来源。
@@ -301,6 +305,7 @@
     try { applyXqWide(); } catch (e) { /* ignore */ }
     return function () {
       if (typeof offNav === "function") offNav();
+      offResize();
       offTask();
       offMutation();
       document.removeEventListener("click", guardMarkUserAct, true);
@@ -394,9 +399,16 @@
     // middleWidth：登录版首页中间栏宽度，0 = 自动拉满
     // maxWidth：拉宽后正文的版心宽度，0 = 不限制（拉满容器）
     // jumpGuard / minJump / quietMs：防页面自动跳顶开关与判定阈值（默认 1200px / 800ms）
-    defaults: { middleWidth: 0, maxWidth: 1000, jumpGuard: true, minJump: 1200, quietMs: 800 },
-    // 旧版独立 scrollGuard 模块（2.7 前）的开关 / 阈值并入新设置，已有新键优先
+    // hideSideNav：精简左侧导航（原独立 xueqiuNav 模块并入后的开关）
+    defaults: { middleWidth: 0, maxWidth: 1000, jumpGuard: true, minJump: 1200, quietMs: 800, hideSideNav: true },
     migrate: function (m, ctx) {
+      // 旧版独立 xueqiuNav 模块（2.36 前）的开关 / 黑名单并入 hideSideNav，已有新键优先
+      var nav = ctx.legacyModules && ctx.legacyModules.xueqiuNav;
+      if (nav && typeof nav === "object" && m.hideSideNav === undefined) {
+        var navOn = parseBoolCompat(nav.enabled);
+        if (navOn === false || ctx.hostsHit(nav.blacklist)) m.hideSideNav = false;
+      }
+      // 旧版独立 scrollGuard 模块（2.7 前）的开关 / 阈值并入新设置，已有新键优先
       var guard = ctx.legacyModules && ctx.legacyModules.scrollGuard;
       if (!guard || typeof guard !== "object") return m;
       if (m.jumpGuard === undefined) {
@@ -429,6 +441,7 @@
       { key: "maxWidth", label: "正文最大宽度 (px，0=不限，≥400 生效)：", min: 0, max: 2400, step: 50 },
       { key: "jumpGuard", label: "防页面自动跳顶", type: "boolean" },
       { key: "minJump", label: "跳顶判定下坠阈值 (px)：", min: 400, max: 8000, step: 100 },
-      { key: "quietMs", label: "点击 / 按键后静默 (ms)：", min: 0, max: 3000, step: 100 }
+      { key: "quietMs", label: "点击 / 按键后静默 (ms)：", min: 0, max: 3000, step: 100 },
+      { key: "hideSideNav", label: "精简左侧导航（隐藏行情 / 基金 / 私募 / 我的资产 / 创作者中心）", type: "boolean" }
     ]
   });

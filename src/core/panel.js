@@ -296,6 +296,22 @@
           scope.appendChild(code);
         });
         modBody.appendChild(scope);
+
+        var pathLabel = el("div", "wb-field-label");
+        var pathTitle = el("span", "wb-field-title");
+        pathTitle.textContent = "排除页面路径（仅禁用本模块）";
+        var pathHint = el("span", "wb-field-hint");
+        pathHint.textContent = "每行一个路径前缀或通配，如 /S/*、/question/*";
+        pathLabel.appendChild(pathTitle);
+        pathLabel.appendChild(pathHint);
+        modBody.appendChild(pathLabel);
+        var pta = document.createElement("textarea");
+        pta.className = "small";
+        pta.setAttribute("data-mod-paths", def.id);
+        pta.spellcheck = false;
+        pta.setAttribute("aria-label", def.label + " 排除页面路径");
+        pta.placeholder = "每行一条，如 /S/*";
+        modBody.appendChild(pta);
       } else {
         var blLabel = el("div", "wb-field-label");
         var blTitle = el("span", "wb-field-title");
@@ -466,6 +482,7 @@
     });
     panel.addEventListener("input", function (e) {
       var t = e.target;
+      if (t && t.getAttribute && t.getAttribute("data-role") === "config-import") return;
       if (t && t.getAttribute && t.getAttribute("data-role") === "panel-search") {
         panelQuery = String(t.value || "").trim().toLowerCase();
         applyPanelFilter();
@@ -483,6 +500,7 @@
     });
     panel.addEventListener("change", function (e) {
       var t = e.target;
+      if (t && t.getAttribute && t.getAttribute("data-role") === "config-import") return;
       if (t && t.tagName === "TEXTAREA" && t.getAttribute("data-mod-blacklist")) {
         renderBlacklistTags(t.getAttribute("data-mod-blacklist"));
       }
@@ -495,6 +513,11 @@
     });
     panel.addEventListener("keydown", function (e) {
       var t = e.target;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closePanel();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && (e.key === "s" || e.key === "S")) {
         e.preventDefault();
         saveFromPanel();
@@ -651,6 +674,8 @@
       ta.value = "";
       renderBlacklistTags(id);
     }
+    var pta = modulePathsTa(id);
+    if (pta) pta.value = "";
     var d = def.defaults || {};
     for (var k in d) {
       if (!Object.prototype.hasOwnProperty.call(d, k)) continue;
@@ -706,6 +731,10 @@
 
   function moduleTa(id) {
     return panel.querySelector('textarea[data-mod-blacklist="' + id + '"]');
+  }
+
+  function modulePathsTa(id) {
+    return panel.querySelector('textarea[data-mod-paths="' + id + '"]');
   }
 
   // 快捷操作只写入对应文本框，点「保存」后统一生效
@@ -780,25 +809,50 @@
     }
   }
 
+  var WB_IMPORT_MAX_BYTES = 1024 * 1024; // 配置文件上限 1 MB，避免误选大文件卡死面板
+
+  function validateImportedConfig(parsed) {
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return "不是有效的配置 JSON";
+    }
+    if (parsed.modules !== undefined && (
+      !parsed.modules || typeof parsed.modules !== "object" || Array.isArray(parsed.modules))) {
+      return "modules 字段应为对象";
+    }
+    if (parsed.schema !== undefined && (
+      typeof parsed.schema !== "number" || !isFinite(parsed.schema) || parsed.schema < 0)) {
+      return "schema 字段应为非负数字";
+    }
+    return "";
+  }
+
   function importConfigFile(input) {
     var file = input && input.files && input.files[0];
     if (!file) return;
+    if (file.size > WB_IMPORT_MAX_BYTES) {
+      input.value = "";
+      toast("导入失败：配置文件超过 1 MB 上限");
+      return;
+    }
     var doImport = true;
     try {
       doImport = window.confirm("导入配置会覆盖当前全部设置，确定继续？");
     } catch (e) { doImport = true; }
-    if (!doImport) return;
+    if (!doImport) { input.value = ""; return; }
     var reader = new FileReader();
     reader.onload = function () {
       var parsed = null;
       try { parsed = JSON.parse(String(reader.result || "")); } catch (e) { parsed = null; }
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-        toast("导入失败：不是有效的配置 JSON");
+      var err = validateImportedConfig(parsed);
+      if (err) {
+        input.value = "";
+        toast("导入失败：" + err);
         return;
       }
+      input.value = "";
       applyReplacedConfig(parsed, "配置已导入并生效");
     };
-    reader.onerror = function () { toast("导入失败：文件读取错误"); };
+    reader.onerror = function () { input.value = ""; toast("导入失败：文件读取错误"); };
     reader.readAsText(file);
   }
 
@@ -834,6 +888,8 @@
         ta.value = (m.blacklist || []).join("\n");
         renderBlacklistTags(def.id);
       }
+      var pta = modulePathsTa(def.id);
+      if (pta) pta.value = (m.excludePaths || []).join("\n");
       var d = def.defaults || {};
       for (var k in d) {
         if (!Object.prototype.hasOwnProperty.call(d, k)) continue;
@@ -909,6 +965,11 @@
         var ta = moduleTa(def.id);
         m.blacklist = ta ? parseLines(ta.value) : (m.blacklist || []);
         renderBlacklistTags(def.id);
+      } else {
+        var pta = modulePathsTa(def.id);
+        m.excludePaths = sanitizePaths(pta
+          ? String(pta.value || "").split(/\n+/)
+          : (m.excludePaths || []));
       }
       var d = def.defaults || {};
       for (var k in d) {

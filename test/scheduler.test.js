@@ -16,6 +16,7 @@ function loadScheduler() {
       "  globalThis.__wbSched = {",
       "    everyTask: everyTask,",
       "    onBodyMutation: onBodyMutation,",
+      "    observeLayoutResize: observeLayoutResize,",
       "    state: function () {",
       "      return { tasks: schedTasks.length, timer: schedTimer !== null,",
       "        subs: bodySubs.length, obs: bodyObs !== null };",
@@ -28,6 +29,32 @@ function loadScheduler() {
   assert.notEqual(probe, src, "产物应以 IIFE 收尾");
   const timers = { intervals: [], cleared: [] };
   const observers = [];
+  const resizeObservers = [];
+  const visListeners = [];
+  const doc = {
+    readyState: "loading",
+    hidden: false,
+    body: {},
+    documentElement: { clientWidth: 1200 },
+    addEventListener(type, fn) {
+      if (type === "visibilitychange") visListeners.push(fn);
+    },
+    getElementById() {
+      return null;
+    }
+  };
+  function FakeRO(cb) {
+    this.cb = cb;
+    this.observed = [];
+    this.disconnected = false;
+    resizeObservers.push(this);
+  }
+  FakeRO.prototype.observe = function (el) {
+    this.observed.push(el);
+  };
+  FakeRO.prototype.disconnect = function () {
+    this.disconnected = true;
+  };
   function FakeMO(cb) {
     this.cb = cb;
     this.observed = false;
@@ -44,21 +71,14 @@ function loadScheduler() {
   };
   const sandbox = {
     console: { log() {}, debug() {}, warn() {}, error() {} },
-    document: {
-      readyState: "loading",
-      hidden: false,
-      body: {},
-      addEventListener() {},
-      getElementById() {
-        return null;
-      }
-    },
+    document: doc,
     location: { hostname: "", protocol: "https:", href: "" },
     GM_getValue: (k, d) => d,
     GM_setValue() {},
     GM_registerMenuCommand() {},
     GM_info: { script: { version: "test" } },
     MutationObserver: FakeMO,
+    ResizeObserver: FakeRO,
     setInterval(fn) {
       timers.intervals.push(fn);
       return timers.intervals.length;
@@ -74,7 +94,7 @@ function loadScheduler() {
   };
   sandbox.window = sandbox;
   vm.runInNewContext(probe, sandbox, { filename: "web-customizer.user.js" });
-  return { sched: sandbox.__wbSched, timers, observers };
+  return { sched: sandbox.__wbSched, timers, observers, resizeObservers, doc, visListeners };
 }
 
 test("everyTask：同函数注册去重并更新周期，无任务时停表", () => {
@@ -101,6 +121,71 @@ test("everyTask：同函数注册去重并更新周期，无任务时停表", ()
   offB();
   assert.deepEqual(sched.state(), { tasks: 0, timer: false, subs: 0, obs: false });
   assert.equal(timers.cleared.length, 1);
+});
+
+test("everyTask：标签页隐藏时停表，回前台重置周期并恢复", () => {
+  const { sched, timers, doc, visListeners } = loadScheduler();
+  let calls = 0;
+  function a() {
+    calls++;
+  }
+  const off = sched.everyTask(a, 1000);
+  assert.deepEqual(sched.state(), { tasks: 1, timer: true, subs: 0, obs: false });
+  assert.equal(visListeners.length, 1);
+  const fireVis = () => visListeners.slice().forEach((fn) => fn());
+
+  doc.hidden = true;
+  fireVis();
+  assert.deepEqual(sched.state(), { tasks: 1, timer: false, subs: 0, obs: false });
+  assert.equal(timers.cleared.length, 1, "隐藏时直接清除共享定时器");
+  assert.equal(timers.intervals.length, 1, "隐藏期间不再创建定时器");
+
+  doc.hidden = false;
+  fireVis();
+  assert.deepEqual(sched.state(), { tasks: 1, timer: true, subs: 0, obs: false });
+  assert.equal(timers.intervals.length, 2, "回前台重新启动共享定时器");
+  timers.intervals[1]();
+  assert.equal(calls, 1, "回前台后任务立即补跑");
+
+  doc.hidden = true;
+  fireVis();
+  off();
+  assert.deepEqual(sched.state(), { tasks: 0, timer: false, subs: 0, obs: false });
+});
+
+test("observeLayoutResize：单观察器、仅宽度变化派发、隐藏跳过与注销断开", () => {
+  const { sched, resizeObservers, doc } = loadScheduler();
+  let hits = 0;
+  const fn = () => {
+    hits++;
+  };
+  const off = sched.observeLayoutResize(fn);
+  assert.equal(resizeObservers.length, 1);
+  assert.equal(resizeObservers[0].observed[0], doc.documentElement);
+
+  // 同函数重复注册不叠加观察器
+  sched.observeLayoutResize(fn);
+  assert.equal(resizeObservers.length, 1);
+
+  // 宽度未变（例如信息流加载只增高）不派发
+  resizeObservers[0].cb();
+  assert.equal(hits, 0);
+
+  doc.documentElement.clientWidth = 1000;
+  resizeObservers[0].cb();
+  assert.equal(hits, 1);
+
+  // 隐藏页不派发，回前台后宽度已变化再派发
+  doc.hidden = true;
+  doc.documentElement.clientWidth = 900;
+  resizeObservers[0].cb();
+  assert.equal(hits, 1);
+  doc.hidden = false;
+  resizeObservers[0].cb();
+  assert.equal(hits, 2);
+
+  off();
+  assert.equal(resizeObservers[0].disconnected, true, "无订阅者时断开观察器");
 });
 
 test("onBodyMutation：单观察器、幂等订阅、filter 过滤与注销断开", () => {

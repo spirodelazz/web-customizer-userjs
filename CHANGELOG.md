@@ -2,6 +2,27 @@
 
 本项目所有版本变更记录。版本号遵循语义化版本，最新条目在最前。
 
+## [2.38.0] - 2026-12-21
+
+P1 性能与面板体验批次：
+
+- **调度器隐藏页停表**：统一调度器在 `visibilitychange` 进入后台时直接 `clearInterval` 停表，回到前台重置所有任务周期并恢复定时器（不再靠后台空转 tick 自检 `document.hidden`）；新增单测覆盖停表 / 恢复 / 补跑。
+- **面板可访问性与导入校验**：`Esc` 可关闭设置面板（沿用未保存确认与焦点还原）；配置文件导入新增 1 MB 大小上限、`modules` / `schema` 结构校验与明确失败提示，失败不覆盖当前配置；修正选择配置文件触发 `input/change` 时误把面板标记为「未保存」的问题。浏览器冒烟新增 E4–E6。
+- **站点路径级细粒度排除**：站点专属模块新增 `excludePaths`（面板「排除页面路径」多行输入，每行一个路径前缀或通配，如 `/S/*`、`/question/*`，保留大小写、按路径段前缀匹配）；命中时仅当前路径停用该模块，其他路径不受影响，模块状态显示「已排除当前路径」，切换路径后缓存自动失效。新增 S1–S2 冒烟与工具函数 / 配置归一单测。
+- **ResizeObserver 共享监听**：新增 `observeLayoutResize` 共享 `ResizeObserver`（仅版面宽度变化派发、隐藏页跳过、无订阅自动断开），知乎 / 雪球优化 / 雪球导航在视口缩放与响应式断点切换时即时重排，并将周期兜底扫描从 2–3s 放宽到 3–6s。
+- **构建期契约与源码覆盖校验**：`validateModuleSpecs` 扩展校验 `label` / `hosts` / `defaults` / 生命周期钩子 / `actions` 类型；构建新增未接入任何 `TARGETS` 的 `src/modules` 分片断言，避免孤儿源码遗漏；同步补充单测。
+- **视觉几何基线**：新增 `diagnostic/smoke/test-visual-baselines.py` 与 `diagnostic/snapshots/visual-baseline.json`，对 6 份真实快照采样关键元素矩形 / 可见性并按容差比对，跨内核防布局回归。
+- **测试**：单元测试 53 项；浏览器冒烟固定夹具 135 项 + 真实快照 18 项 + 视觉几何基线 6 项（Chromium / Firefox / WebKit）。
+
+## [2.37.0] - 2026-12-21
+
+P0 稳定性与兼容性批次：
+
+- **雪球旧配置迁移补齐**：`xueqiuWide` 新增 `hideSideNav` 布尔设置（默认开启，面板可单独关闭「精简左侧导航」而保留右侧栏优化 / 防跳顶）；旧配置里的 `xueqiuNav.enabled=false` 或命中 `xueqiu.com` 的旧黑名单自动迁移为 `hideSideNav=false`，已有新键优先，不再直接丢弃用户偏好。
+- **跨浏览器冒烟与 CI**：`diagnostic/_harness.py` 支持 `WB_SMOKE_BROWSER=chromium|firefox|webkit` 切换内核；CI 的 `Browser smoke tests` job 在 Chromium / Firefox / WebKit 三内核下完整执行 7 个冒烟脚本（130 项固定夹具断言 + 18 项真实快照断言），并修复 Firefox 下键盘焦点用例误把面板容器当按钮的测试脆弱点。
+- **真实页面 DOM 快照夹具**：新增 `diagnostic/live/capture-dom-snapshot.js`（登录态页面 F12 Console 执行，脱敏采集 DOM + 内联 CSS 并下载 JSON）与 `diagnostic/smoke/test-dom-snapshots.py`（离线加载 `diagnostic/snapshots/*.json`，注入平台专版脚本后校验真实结构下的个人主页头部 / 吸顶按钮、关注页导航避让 Logo、问题主列宽度、雪球侧栏与导航精简、B 站随机按钮、X 侧栏隐藏）；已内置 6 份脱敏快照（知乎个人主页 / 关注页 / 问题页、雪球首页 / 个股页、B 站分P页），Chromium / Firefox / WebKit 18/18 通过；无快照时自动跳过，采集后直接生效。
+- **测试与文档**：新增 `hideSideNav` 子开关生命周期 C7/C8 与旧配置迁移单测；同步使用说明、架构说明、设置文档、开发指南与诊断脚本索引。
+
 ## [2.36.0] - 2026-12-21
 
 按网站统一模块划分：每个网站对应一个功能模块与一个专版脚本，聚合版汇总全部模块：

@@ -40,7 +40,7 @@ flowchart TD
 
 - **作用域与判定**：`isModuleEnabledHere(id)` = 模块开关开启 && 非本机地址 &&（未声明 `hosts` 或当前域名命中 `hosts`）&& 不在本模块黑名单。判定结果按 hostname 缓存，`saveConfig()` 时失效。
 - **生命周期**：`mount` 只建 UI；`activate` 在模块于当前站点生效时启动任务 / 监听 / 样式并返回清理函数（或声明 `deactivate`）；关闭开关、拉黑、不在作用域或 UI 重建时框架调用 `deactivateAllModules()` 并逆序执行清理，页面还原原状；UI 重建后重新 `activate`，不泄漏资源。
-- **共享调度器**：`everyTask(fn, ms)` 注册周期任务，同函数只注册一次（重复调用更新周期）；`onBodyMutation(fn, filter?)` 订阅 body 子树变化，同函数只保留一条订阅。两者都返回注销函数，无任务时停掉共享定时器、无订阅时断开共享观察器；标签页切后台时停摆、回到前台补跑。
+- **共享调度器**：`everyTask(fn, ms)` 注册周期任务，同函数只注册一次（重复调用更新周期）；`onBodyMutation(fn, filter?)` 订阅 body 子树变化，同函数只保留一条订阅；`observeLayoutResize(fn)` 通过共享 `ResizeObserver` 观察版面宽度变化（仅宽度变化派发、隐藏页跳过），供知乎 / 雪球在视口缩放与断点切换时即时重排并降低轮询频率。三者都返回注销函数，无任务时停掉共享定时器、无订阅时断开对应观察器；标签页切后台时直接清除共享定时器停表、回到前台重置所有任务周期并重启补跑。
 - **DOM 变更过滤**：`mutationRelevant(records, opts)` 支持 `ignoreTargetSel`（变更发生在其内部时忽略）、`ignoreNodeSel`（增删命中节点时忽略）、`onlyInside`（只看某元素内部）与 `force`（优先强制判定相关）；模块把它作为 `onBodyMutation` 的 `filter`，跳过正文 / 评论 / 卡片内容 / 弹窗等无关更新，减少防抖调度。
 - **共享路由能力**：`route-watch.js` 提供 `wbRouteKey()`、`wbWatchRoutes(onChange)` 与 `wbWatchLinks(matcher, onMatch)`——同时挂钩页面世界与本世界 `history.pushState` / `replaceState` 并监听 `popstate`，以及在捕获阶段预判站内链接点击（隔离沙箱拦不到主世界 history 时仍可提前预置目标路由状态），供知乎等单页路由模块复用。
 
@@ -48,9 +48,9 @@ flowchart TD
 
 ## 配置与迁移
 
-- **配置结构**：配置按 `modules.<id>` 分命名空间存储；`normalizeConfig(saved)` 为每个已注册模块补齐字段、按 `settings` 声明校验类型与范围（数字夹取到 `[min, max]`，布尔兼容 `0 / 1` / 字符串，下拉限定选项）、丢弃未声明字段与未注册模块命名空间，并回收旧版全局黑名单与站点专属模块的旧黑名单。
+- **配置结构**：配置按 `modules.<id>` 分命名空间存储；`normalizeConfig(saved)` 为每个已注册模块补齐字段、按 `settings` 声明校验类型与范围（数字夹取到 `[min, max]`，布尔兼容 `0 / 1` / 字符串，下拉限定选项）、丢弃未声明字段与未注册模块命名空间，并回收旧版全局黑名单与站点专属模块的旧黑名单；站点专属模块另保留 `excludePaths`（路径前缀或通配，按当前 pathname 命中时仅该路径停用模块，模块启用缓存按 host+pathname 失效）。
 - **模块迁移钩子**：模块专属的旧配置兼容写在 `defineModule({ migrate(m, ctx) })` 中，在默认值归一之前调用；`ctx` 提供 `{ schema, upgrading, legacy, legacyModules, legacyGlobalBlacklist, hostsHit(patterns) }`。框架只负责调用钩子与通用归一，不在 `registry.js` 硬编码模块 id：
-  - `xueqiuWide.migrate`：旧独立 `scrollGuard` 的开关、黑名单、阈值并入 `jumpGuard / minJump / quietMs`（已有新键优先）；原独立 `xueqiuNav`（雪球精简左侧导航）已并入同一 `xueqiuWide` 模块，旧配置里的 `xueqiuNav` 命名空间按未注册模块丢弃；
+  - `xueqiuWide.migrate`：旧独立 `scrollGuard` 的开关、黑名单、阈值并入 `jumpGuard / minJump / quietMs`（已有新键优先）；原独立 `xueqiuNav`（雪球精简左侧导航）已并入同一 `xueqiuWide` 模块，旧配置里的 `xueqiuNav.enabled` / 站点黑名单迁移到 `xueqiuWide.hideSideNav`（已有新键优先）；
   - `zhihuWide.migrate`：无 `schema` 的旧配置中 `contentWidth === 800` 一次性升级为 `850`；
   - `backToTop.migrate`：校验 `btnPos` 坐标，损坏 / 缺失回退默认位置。
 - **写回触发**：读取旧键（`wb_web_customizer_config_v1` / `wb_backtop_config_v1`）、无 `modules` 的旧结构、`schema` 低于当前修订，或检测到旧字段（全局黑名单 / 已移除模块命名空间 / 站点专属模块旧黑名单）时，归一结果写回 `wb_web_customizer_config_v2`（旧键保留）。

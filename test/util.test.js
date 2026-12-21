@@ -35,6 +35,24 @@ test("hostMatchesPattern 中间通配与正则元字符转义", () => {
   assert.equal(m("a+b.com", "a+b.com"), true); // + 不能被当成量词
 });
 
+test("pathMatchesPattern / sanitizePaths：前缀、通配、大小写与去重", () => {
+  const p = util.pathMatchesPattern;
+  assert.equal(p("/S/SH600519", "/S/*"), true);
+  assert.equal(p("/S/SH600519", "/S"), true);
+  assert.equal(p("/Search", "/S"), false); // 前缀必须按路径段边界匹配
+  assert.equal(p("/question/123", "/question"), true);
+  assert.equal(p("/Question/123", "/question"), false); // 路径区分大小写
+  assert.equal(p("/a/b/c", "*"), true);
+  assert.equal(p("/x", "/a/*"), false);
+  assert.equal(p("/", "/"), true);
+  assert.deepEqual(util.sanitizePaths(["S/", "/Question/*", "/s", "/S", "", "*", "/S"]), [
+    "/S",
+    "/Question/*",
+    "/s",
+    "/*"
+  ]);
+});
+
 test("isLocalHostname 覆盖本机与内网段", () => {
   const f = util.isLocalHostname;
   for (const h of [
@@ -271,6 +289,8 @@ test("validateModuleSpecs：合法模块声明返回空数组", () => {
   const defs = [
     {
       id: "demo",
+      label: "示例",
+      hosts: ["example.com"],
       defaults: { width: 100, hide: true, mode: "a" },
       settings: [
         { key: "width", label: "宽度：", min: 0, max: 500, step: 10 },
@@ -284,12 +304,38 @@ test("validateModuleSpecs：合法模块声明返回空数组", () => {
             { value: "b", label: "B" }
           ]
         }
-      ]
+      ],
+      activate() {
+        return null;
+      },
+      onScroll() {}
     },
-    { id: "plain", defaults: {} }
+    { id: "plain", label: "纯模块", defaults: {} }
   ];
   assert.deepEqual(util.validateModuleSpecs(defs), []);
   assert.deepEqual(util.validateModuleSpecs(null), []);
+});
+
+test("validateModuleSpecs：报出模块钩子 / 标签 / hosts / actions 类型问题", () => {
+  const errs = util.validateModuleSpecs([
+    { id: "hook", defaults: {}, activate: "nope", refresh: 1, deactivate: true },
+    { id: "label", label: "", defaults: {} },
+    { id: "hosts", label: "x", defaults: {}, hosts: [] },
+    { id: "hosts2", label: "x", defaults: {}, hosts: ["ok.com", ""] },
+    { id: "defs", label: "x", defaults: [] },
+    { id: "acts", label: "x", defaults: {}, actions: [{ id: "a", label: "A" }] },
+    { id: "acts2", label: "x", defaults: {}, actions: "nope" }
+  ]);
+  const all = errs.join("\n");
+  assert.match(all, /hook\.activate 必须是函数/);
+  assert.match(all, /hook\.refresh 必须是函数/);
+  assert.match(all, /hook\.deactivate 必须是函数/);
+  assert.match(all, /label 缺少 label/);
+  assert.match(all, /hosts\.hosts 必须是非空数组/);
+  assert.match(all, /hosts2\.hosts 含非法项/);
+  assert.match(all, /defs\.defaults 必须是对象/);
+  assert.match(all, /acts\.actions 项必须包含 id \/ label \/ run/);
+  assert.match(all, /acts2\.actions 必须是数组/);
 });
 
 test("validateModuleSpecs：报出缺省值 / 类型 / 控件配置问题", () => {
@@ -297,6 +343,7 @@ test("validateModuleSpecs：报出缺省值 / 类型 / 控件配置问题", () =
     { id: "bad-id", defaults: {} },
     {
       id: "demo",
+      label: "demo",
       defaults: { width: "100", hide: 1, mode: "c" },
       settings: [
         { key: "missing", label: "无默认值", min: 0, max: 1 },
@@ -316,6 +363,7 @@ test("validateModuleSpecs：报出缺省值 / 类型 / 控件配置问题", () =
     },
     {
       id: "demo2",
+      label: "demo2",
       defaults: { x: 1 },
       settings: [
         { key: "x", label: "未声明范围" },
@@ -324,6 +372,7 @@ test("validateModuleSpecs：报出缺省值 / 类型 / 控件配置问题", () =
     },
     {
       id: "demo3",
+      label: "demo3",
       defaults: { x: "a" },
       settings: [
         {
@@ -337,7 +386,7 @@ test("validateModuleSpecs：报出缺省值 / 类型 / 控件配置问题", () =
         }
       ]
     },
-    { id: "demo4", defaults: {}, settings: "nope" }
+    { id: "demo4", label: "demo4", defaults: {}, settings: "nope" }
   ]);
   const all = errs.join("\n");
   assert.match(all, /模块 id 非法：bad-id/);

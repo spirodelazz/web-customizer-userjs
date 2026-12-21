@@ -161,9 +161,16 @@
   // urgent：本轮由 DOM 变化 / 配置变化触发（有真实信号），可以越过退避窗口；
   // 周期任务没有信号，连续找不到时按 3→6→12→15s 退避，避免在未登录的页面上
   // 每 3 秒整页扫一次
+  // 模块关闭、黑名单生效或面板关闭「精简左侧导航」时都不打标
+  function xqnavWanted() {
+    if (!isModuleEnabledHere("xueqiuWide")) return false;
+    var m = (config && config.modules && config.modules.xueqiuWide) || {};
+    return m.hideSideNav !== false;
+  }
+
   function xqnavApply(urgent) {
     if (!hostIs("xueqiu.com") || !document.body || document.hidden) return;
-    if (!isModuleEnabledHere("xueqiuWide")) {
+    if (!xqnavWanted()) {
       xqnavRestore();
       return;
     }
@@ -250,10 +257,12 @@
     var offTask = everyTask(function () {
       if (!document.getElementById(HOST_ID)) return;
       try { xqnavApply(); } catch (e) { /* ignore */ }
-    }, 3000);
+    }, 6000);
+    var offResize = observeLayoutResize(function () { xqnavSchedule(); });
     var offMutation = onBodyMutation(function () { xqnavSchedule(); }, xqnavMutationsRelevant);
     try { xqnavApply(true); } catch (e) { /* ignore */ }
     return function () {
+      offResize();
       offTask();
       offMutation();
       xqnavCancelSchedule();

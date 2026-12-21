@@ -132,6 +132,23 @@ function fail(msg) {
   process.exit(1);
 }
 
+// 源码目录里的模块分片必须被至少一个构建目标引用，避免新增文件忘记接入或残留废弃分片
+function checkSourceCoverage() {
+  var dir = path.join(ROOT, "src", "modules");
+  if (!fs.existsSync(dir)) return;
+  var used = Object.create(null);
+  TARGETS.forEach(function (target) {
+    (target.parts || []).forEach(function (rel) {
+      used[rel] = true;
+    });
+  });
+  fs.readdirSync(dir).forEach(function (name) {
+    if (!/\.(js|css)$/i.test(name)) return;
+    var rel = "src/modules/" + name;
+    if (!used[rel]) fail("源码分片未被任何构建目标引用：" + rel);
+  });
+}
+
 // CSS 分片（如 zhihu-base.css）编译为同名 JS 字符串常量（WB_CSS_ZHIHU_BASE），
 // 与 JS 分片共享同一 IIFE 作用域，构建期即可做语法 / 重名检查
 function cssVarName(rel) {
@@ -521,6 +538,7 @@ function checkModuleDocs(defs) {
 var headers = [];
 var outputs = [];
 var allDefs = null;
+checkSourceCoverage();
 TARGETS.forEach(function (target) {
   var bundle = assemble(target);
   var headerText = bundle.texts[0];

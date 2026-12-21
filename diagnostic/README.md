@@ -4,7 +4,7 @@
 
 | 目录 | 用途 | 是否纳入 `npm run test:browser` / CI |
 | --- | --- | --- |
-| [`smoke/`](smoke/) | 基于本地夹具的无头浏览器冒烟回归，改代码后必须跑 | 是（CI 的 `Browser smoke tests` job 执行全部 6 个脚本） |
+| [`smoke/`](smoke/) | 基于本地夹具与真实 DOM 快照的无头浏览器冒烟回归，改代码后必须跑；默认 Chromium，可用 `WB_SMOKE_BROWSER=firefox` / `webkit` 切换内核 | 是（CI 的 `Browser smoke tests` job 依次在 Chromium / Firefox / WebKit 下执行全部 8 个脚本） |
 | [`live/`](live/) | 需要真实站点 / 登录态 / webpool 容器 / 人工操作的手动诊断 | 否 |
 | [`archive/`](archive/) | 已结束问题的一次性排查脚本，仅作留档 | 否 |
 
@@ -17,18 +17,32 @@
 
 | 文件 | 覆盖内容 | 断言数 |
 | --- | --- | --- |
-| `test-layout-geometry.py` | 共享几何识别（知乎 / 雪球随机类名兜底）、弹窗不误伤、skipPair 豁免、布局翻转复检、模块关闭还原、新版知乎问题页回答区铺满与卡片样式、用户主页吸顶头部按钮不换行 / 窄视口自适应、同页 Tab 切换回到顶部、窄视口顶栏导航与 Logo 不重合 | 51 |
-| `test-module-lifecycle.py` | 模块 activate / deactivate / disposer：开关切换时定时器、body 观察器、history 路由、播放器接管与样式真正撤销或恢复（含雪球单模块统一激活 / 还原） | 22 |
+| `test-layout-geometry.py` | 共享几何识别（知乎 / 雪球随机类名兜底）、弹窗不误伤、skipPair 豁免、布局翻转复检、模块关闭还原、新版知乎问题页回答区铺满与卡片样式、用户主页吸顶头部按钮不换行 / 窄视口自适应、同页 Tab 切换回到顶部、窄视口顶栏导航与 Logo 不重合、站点路径级排除 | 53 |
+| `test-module-lifecycle.py` | 模块 activate / deactivate / disposer：开关切换时定时器、body 观察器、history 路由、播放器接管与样式真正撤销或恢复（含雪球单模块统一激活 / 还原、精简导航子开关） | 24 |
 | `test-mutation-filter.py` | `mutationRelevant` 相关性与忽略区域过滤：无关区域变更不触发调度，布局 / 导航 / 创作按钮变更仍派发 | 13 |
-| `test-ui-preferences.py` | 主题 auto / light / dark、`:focus-visible` 焦点轮廓、调试日志开关、面板保存越界数值修正与提示 | 26 |
+| `test-ui-preferences.py` | 主题 auto / light / dark、`:focus-visible` 焦点轮廓、调试日志开关、面板保存越界数值修正与提示、配置导入大小 / 结构校验与 Esc 关闭 | 29 |
 | `test-platform-scripts.py` | 四个平台专版独立初始化、只注册设置菜单、面板只含对应模块、平台效果生效、聚合版与专版同页互斥、无异常 | 11 |
 | `test-xueqiu-offset.py` | 雪球登录版内容容器负边距导致整体右偏的修复验证 | 5 |
+| `test-dom-snapshots.py` | 真实页面脱敏快照回归（`diagnostic/snapshots/*.json`）：注入平台专版脚本后校验个人主页头部 / 吸顶按钮、关注页导航不压 Logo、问题主列宽度、雪球侧栏隐藏与导航精简、B 站随机按钮、X 侧栏隐藏；无快照时自动跳过 | 按快照动态（每个快照 3–5 项） |
+| `test-visual-baselines.py` | 视觉几何基线：对 6 份真实快照采样关键元素矩形 / 可见性，与 `diagnostic/snapshots/visual-baseline.json` 按容差比对；`WB_UPDATE_VISUAL=1` 可更新基线 | 6（每个快照 1 项） |
 
 运行方式（需要 Python 3 + `pip install playwright`，本机有 Chrome / Edge 时优先复用，否则用 Playwright 自带 Chromium）：
 
 ```bash
 npm run test:browser
+WB_SMOKE_BROWSER=firefox npm run test:browser   # 指定 Firefox
+WB_SMOKE_BROWSER=webkit npm run test:browser    # 指定 WebKit
 ```
+
+### 真实 DOM 快照夹具
+
+1. **先临时停用本用户脚本**（Tampermonkey 关闭本脚本，或使用已登录的无痕窗口），避免快照混入脚本自身注入的样式与改动。
+2. 在**已登录**浏览器打开目标页面（如知乎个人主页 `/people/...`、关注页 `/follow`、问题页 `/question/...`；雪球首页 / 个股页；B 站分P页；X 时间线），等待页面渲染稳定；需要吸顶状态时先滚动到目标位置。
+3. F12 → Console 粘贴 `live/capture-dom-snapshot.js` 全文回车，浏览器会下载 `snapshot-<kind>.json`。
+4. 把下载文件移动或重命名到 `diagnostic/snapshots/`（如 `zhihu-profile.json`、`zhihu-follow.json`），再重新启用脚本。
+5. 运行 `npm run test:browser`，`test-dom-snapshots.py` 会离线加载快照并校验真实结构下的脚本行为。
+
+快照采集时已做脱敏：移除脚本 / 外链 / 图片真实地址 / `data-*`（仅保留 `data-testid` / `data-key` / `data-bvid`），`href` 仅保留同源站内路径（去掉域名与查询参数 / hash）；文本除已知 UI 标签外替换为等长「字」，样式剔除 `@font-face` 与外链 `url()`，可离线打开。
 
 ## live/
 
@@ -44,6 +58,7 @@ npm run test:browser
 | `test-scroll-guard.py` | 雪球真实页面复现「内容塌陷 → scrollTop 归零」，验证防自动跳顶还原位置（需 `patchright` + webpool） |
 | `xq-layout-probe.py` | 雪球页面布局探针：查看 `xueqiuWide` 的 CSS 命中了哪些元素、命中后高度变化（需 webpool） |
 | `xq-console-diagnostic.js` | 雪球个股页诊断：浏览器 F12 Console 粘贴执行，输出布局标记与命中链并复制到剪贴板 |
+| `capture-dom-snapshot.js` | 登录态下采集脱敏 DOM + CSS 快照（F12 Console 粘贴执行并下载 JSON），供 `diagnostic/snapshots/` 与 `smoke/test-dom-snapshots.py` 使用 |
 | `scroll-jump-trace.js` | 控制台追踪脚本：监控滚动位置归零来源，抓出触发自动跳顶的调用栈 |
 
 ## archive/

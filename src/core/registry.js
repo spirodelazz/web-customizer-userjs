@@ -11,6 +11,22 @@
    * ========================================================== */
   var MODULE_DEFS = [];
 
+  /**
+   * @typedef {Object} ModuleDef
+   * @property {string} id 配置命名空间 / 模块唯一标识（[A-Za-z0-9_]+）
+   * @property {string} label 面板显示名
+   * @property {string} [icon] 面板图标 key
+   * @property {string[]} [hosts] 站点专属作用域；缺省为全站模块
+   * @property {Object<string, *>} [defaults] 默认配置字段
+   * @property {Array<Object>} [settings] 面板设置声明（key/label/type/min/max/step/options）
+   * @property {Function} [migrate] (m, ctx) 旧配置迁移钩子
+   * @property {Function} [activate] 激活并返回清理函数
+   * @property {Function} [deactivate] 额外停用收尾
+   * @property {Function} [refresh] 配置 / 路由变化后的即时刷新
+   * @property {Function} [onScroll] 页面滚动钩子（仅激活时派发）
+   * @property {Function} [onResize] 视口尺寸变化钩子（仅激活时派发）
+   * @property {Array<Object>} [actions] 面板动作按钮（id/label/run）
+   */
   function defineModule(def) {
     MODULE_DEFS.push(def);
     return def;
@@ -93,6 +109,8 @@
         if (legacyHostsDisabled(def, legacyGlobal) || legacyHostsDisabled(def, s.blacklist)) {
           m.enabled = false;
         }
+        // 站点模块可按页面路径细粒度排除（保留大小写，如 /S/*、/question/*）
+        m.excludePaths = sanitizePaths(s.excludePaths);
       } else {
         // 全站模块：旧版全局黑名单并入本模块黑名单
         m.blacklist = sanitizeList((Array.isArray(s.blacklist) ? s.blacklist : []).concat(legacyGlobal));
@@ -289,15 +307,24 @@
   }
 
   // 模块在本站点是否生效：模块开关 && 非本机地址 && 命中模块作用域（hosts）
-  // && 不在本模块黑名单（仅回到顶部等全站模块有）
-  // 判定结果只取决于配置与当前 hostname，而它会被滚动事件与秒级 tick 反复调用
-  // （每模块每次一次），故按 hostname 缓存；saveConfig 时整体作废。
+  // && 不在本模块黑名单（仅回到顶部等全站模块有）&& 当前路径未被站点模块排除
+  // 判定结果只取决于配置、hostname 与 pathname，而它会被滚动事件与秒级 tick 反复调用
+  // （每模块每次一次），故按 host+pathname 缓存；saveConfig / 路径切换时整体作废。
   var enabledCache = Object.create(null);
   var enabledCacheHost = null;
 
   function invalidateEnabledCache() {
     enabledCache = Object.create(null);
     enabledCacheHost = null;
+  }
+
+  function pathExcluded(m) {
+    var list = m && m.excludePaths;
+    if (!list || !list.length) return false;
+    for (var i = 0; i < list.length; i++) {
+      if (pathMatchesPattern(location.pathname, list[i])) return true;
+    }
+    return false;
   }
 
   function computeModuleEnabled(id) {
@@ -307,12 +334,13 @@
     var def = moduleDef(id);
     if (def && def.hosts && !isBlacklistedHere(def.hosts)) return false;
     if (isBlacklistedHere(m.blacklist)) return false;
+    if (def && def.hosts && pathExcluded(m)) return false;
     return true;
   }
 
   function isModuleEnabledHere(id) {
     if (!config) return false; // 配置加载前不缓存，避免把「还没读到」记成 false
-    var host = location.hostname;
+    var host = location.hostname + "\n" + location.pathname;
     if (enabledCacheHost !== host) {
       enabledCache = Object.create(null);
       enabledCacheHost = host;
@@ -404,6 +432,9 @@
     var def = moduleDef(id);
     if (def && def.hosts && !isBlacklistedHere(def.hosts)) {
       return { on: false, text: "非适用站点", tone: "muted" };
+    }
+    if (def && def.hosts && pathExcluded(m)) {
+      return { on: false, text: "已排除当前路径", tone: "warn" };
     }
     if (isBlacklistedHere(m.blacklist)) return { on: false, text: "本模块黑名单", tone: "warn" };
     return { on: true, text: "已启用", tone: "on" };

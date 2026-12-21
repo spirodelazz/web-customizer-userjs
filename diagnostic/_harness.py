@@ -44,7 +44,8 @@ DEFAULT_CONFIG = {
         "backToTop": {"enabled": True, "blacklist": [], "showThreshold": 200, "btnPos": None},
         "biliRandom": {"enabled": True},
         "xueqiuWide": {"enabled": True, "middleWidth": 0, "maxWidth": 1000,
-                       "jumpGuard": True, "minJump": 1200, "quietMs": 800},
+                       "jumpGuard": True, "minJump": 1200, "quietMs": 800,
+                       "hideSideNav": True},
         "xSidebarHide": {"enabled": True, "mainWidth": 0},
         "zhihuWide": {"enabled": True, "contentWidth": 850, "hideSideNav": True, "cardStyle": True}
     }
@@ -52,7 +53,15 @@ DEFAULT_CONFIG = {
 
 
 def launch(pw):
-    """优先用本机已装的 Chrome / Edge：playwright 自带浏览器未下载时也能跑。"""
+    """按 WB_SMOKE_BROWSER 选择内核（chromium / firefox / webkit，默认 chromium）。
+
+    chromium 优先复用本机已装的 Chrome / Edge：playwright 自带浏览器未下载时也能跑。
+    """
+    kind = (os.environ.get("WB_SMOKE_BROWSER") or "chromium").strip().lower()
+    if kind in ("firefox", "webkit"):
+        return getattr(pw, kind).launch()
+    if kind not in ("chromium", "chrome", ""):
+        raise RuntimeError("不支持的 WB_SMOKE_BROWSER：" + kind)
     last = None
     for kw in ({"channel": "chrome"}, {"channel": "msedge"}, {}):
         try:

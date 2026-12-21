@@ -157,7 +157,9 @@ with sync_playwright() as p:
                     outlineWidth: cs.outlineWidth
                   };
                 }""")
-                if info and info["outlineStyle"] not in ("none", "") and info["outlineWidth"] not in ("0px", ""):
+                if (info and info["tag"] in ("BUTTON", "A", "INPUT", "SELECT", "TEXTAREA")
+                        and info["outlineStyle"] not in ("none", "")
+                        and info["outlineWidth"] not in ("0px", "")):
                     focus = info
                     break
             check("A3 键盘 Tab 聚焦的面板按钮有 :focus-visible 轮廓",
@@ -327,6 +329,50 @@ with sync_playwright() as p:
                   and saved["modules"]["zhihuWide"]["contentWidth"] == 850
                   and saved["modules"]["zhihuWide"]["hideSideNav"] is True,
                   saved["modules"]["zhihuWide"])
+
+            big = Path(tempfile.gettempdir()) / "wb-import-too-big.json"
+            big.write_text("{\"x\":\"" + ("a" * (1024 * 1024 + 32)) + "\"}", encoding="utf-8")
+            pg.locator('input[data-role="config-import"]').set_input_files(str(big))
+            pg.wait_for_timeout(250)
+            st = pg.evaluate("""() => {
+              const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
+              const t = root.querySelector('.wb-toast');
+              return {toast: t ? t.textContent : '', saved: window.__store['wb_web_customizer_config_v2'].theme};
+            }""")
+            check("E4 导入校验：超过 1 MB 的配置文件被拒绝且不覆盖当前配置",
+                  "超过 1 MB" in st["toast"] and st["saved"] == "auto", st)
+
+            bad = Path(tempfile.gettempdir()) / "wb-import-bad-shape.json"
+            bad.write_text(json.dumps({"schema": 2, "modules": []}), encoding="utf-8")
+            pg.once("dialog", lambda d: d.accept())
+            pg.locator('input[data-role="config-import"]').set_input_files(str(bad))
+            pg.wait_for_timeout(300)
+            st = pg.evaluate("""() => {
+              const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
+              const t = root.querySelector('.wb-toast');
+              const overlay = root.querySelector('.wb-overlay');
+              return {
+                toast: t ? t.textContent : '',
+                savedTheme: window.__store['wb_web_customizer_config_v2'].theme,
+                open: !!overlay && overlay.classList.contains('open')
+              };
+            }""")
+            check("E5 导入校验：modules 结构非法被拒绝并给出明确原因",
+                  "modules 字段应为对象" in st["toast"] and st["savedTheme"] == "auto"
+                  and st["open"], st)
+
+            pg.evaluate("""() => {
+              const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
+              const overlay = root.querySelector('.wb-overlay');
+              overlay.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+            }""")
+            pg.wait_for_timeout(120)
+            opened = pg.evaluate("""() => {
+              const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
+              const overlay = root.querySelector('.wb-overlay');
+              return !!overlay && overlay.classList.contains('open');
+            }""")
+            check("E6 Esc 可关闭设置面板", opened is False, opened)
             ctx.close()
         except Exception as e:  # noqa: BLE001
             check("E 配置备份与重置", False, repr(e))

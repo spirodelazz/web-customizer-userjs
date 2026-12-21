@@ -15,7 +15,9 @@ var tests = [
   "smoke/test-mutation-filter.py",
   "smoke/test-ui-preferences.py",
   "smoke/test-platform-scripts.py",
-  "smoke/test-xueqiu-offset.py"
+  "smoke/test-xueqiu-offset.py",
+  "smoke/test-dom-snapshots.py",
+  "smoke/test-visual-baselines.py"
 ];
 tests.forEach(function (f) {
   if (!fs.existsSync(path.join(__dirname, f))) {

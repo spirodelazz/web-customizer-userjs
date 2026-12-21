@@ -15,12 +15,17 @@
     var zhOffLinks = wbWatchLinks(zhIsQuestionUrl, zhOnQuestionLinkClick);
     var zhOffTabs = zhWatchTabClicks();
     zhPublishDiag(true);
+    var offResize = observeLayoutResize(function () {
+      zhDisplayDirty = true;
+      zhSchedule();
+    });
     var offTask = everyTask(function () {
       try { zhWatchdog(); } catch (e) { /* ignore */ }
-    }, 2000);
+    }, 4000);
     var offMutation = onBodyMutation(function () { zhSchedule(); }, zhMutationsRelevant);
     try { zhApply(); } catch (e) { /* ignore */ }
     return function () {
+      offResize();
       offTask();
       offMutation();
       zhCancelSchedule();

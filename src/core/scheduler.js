@@ -15,13 +15,16 @@
   var schedVisHooked = false;
   var bodySubs = [];         // [{ fn, filter }] body 变更订阅（各自负责防抖）
   var bodyObs = null;
+  var layoutResizeSubs = []; // 版面宽度变化订阅（共享 ResizeObserver）
+  var layoutResizeObs = null;
+  var layoutResizeWidth = -1;
 
   function stopSchedTick() {
     if (schedTimer) { clearInterval(schedTimer); schedTimer = null; }
   }
 
   function startSchedTick() {
-    if (schedTimer) return;
+    if (schedTimer || document.hidden) return;
     schedTimer = setInterval(function () {
       if (document.hidden) return; // 后台标签不跑任何周期任务
       var now = Date.now();
@@ -35,8 +38,12 @@
     if (!schedVisHooked) {
       schedVisHooked = true;
       document.addEventListener("visibilitychange", function () {
-        if (document.hidden) return;
+        if (document.hidden) {
+          stopSchedTick(); // 后台直接停表，避免空转唤醒
+          return;
+        }
         for (var i = 0; i < schedTasks.length; i++) schedTasks[i].lastAt = 0; // 回前台补跑
+        if (schedTasks.length) startSchedTick();
       });
     }
   }
@@ -66,6 +73,46 @@
       try { bodyObs.disconnect(); } catch (e) { /* ignore */ }
       bodyObs = null;
     }
+  }
+
+  // 订阅版面宽度变化：共享一个 ResizeObserver 观察 documentElement，只在视口 / 版心
+  // 宽度真正变化时派发（信息流加载只增高不触发，避免干扰 DOM 变更过滤）；模块用它
+  // 在窗口缩放、侧栏折叠、响应式断点切换时即时重排，其余时间可降低周期扫描频率。
+  // 返回注销函数；无订阅者时断开观察器，不支持 ResizeObserver 的环境静默降级。
+  function observeLayoutResize(fn) {
+    if (typeof fn !== "function") return function () {};
+    var off = function () {
+      for (var i = layoutResizeSubs.length - 1; i >= 0; i--) {
+        if (layoutResizeSubs[i] === fn) layoutResizeSubs.splice(i, 1);
+      }
+      if (!layoutResizeSubs.length && layoutResizeObs) {
+        try { layoutResizeObs.disconnect(); } catch (e) { /* ignore */ }
+        layoutResizeObs = null;
+        layoutResizeWidth = -1;
+      }
+    };
+    if (layoutResizeSubs.indexOf(fn) >= 0) return off;
+    layoutResizeSubs.push(fn);
+    if (layoutResizeObs || typeof ResizeObserver !== "function" || !document.documentElement) {
+      return off;
+    }
+    layoutResizeWidth = document.documentElement.clientWidth;
+    try {
+      layoutResizeObs = new ResizeObserver(function () {
+        if (document.hidden) return;
+        var w = document.documentElement.clientWidth;
+        if (w === layoutResizeWidth) return;
+        layoutResizeWidth = w;
+        var subs = layoutResizeSubs.slice();
+        for (var j = 0; j < subs.length; j++) {
+          try { subs[j](); } catch (e) { /* ignore */ }
+        }
+      });
+      layoutResizeObs.observe(document.documentElement);
+    } catch (e) {
+      layoutResizeObs = null;
+    }
+    return off;
   }
 
   // 单条 childList 记录里是否有「会影响布局的元素增删」：

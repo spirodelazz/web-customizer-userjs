@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页助手
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs
-// @version      2.36.0
+// @version      2.38.0
 // @description  网页助手（聚合版）：模块化开关与专属设置，内置回到顶部悬浮球、防页面自动跳顶、B站合集/列表随机播放、雪球优化与精简导航、X 隐藏右侧栏、知乎隐藏左右侧栏 / 自定义宽度 / 卡片式排版。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
@@ -50,6 +50,35 @@
       return re.test(host);
     }
     return host === pattern || host.slice(-pattern.length - 1) === "." + pattern;
+  }
+
+  // 路径排除规则：每行一个前缀或通配（/S/*、/question/*），不区分主机名
+  function sanitizePaths(v) {
+    var seen = {}, out = [];
+    (Array.isArray(v) ? v : []).forEach(function (x) {
+      var t = String(x || "").trim();
+      if (!t) return;
+      if (t.charAt(0) !== "/") t = "/" + t;
+      if (t.length > 1 && t.charAt(t.length - 1) === "/") t = t.slice(0, -1);
+      if (!t || seen[t]) return;
+      seen[t] = true;
+      out.push(t);
+    });
+    return out;
+  }
+
+  function pathMatchesPattern(pathname, pattern) {
+    var p = String(pathname || "");
+    var pat = String(pattern || "").trim();
+    if (!p || !pat) return false;
+    if (pat === "*") return true;
+    if (pat.charAt(0) !== "/") pat = "/" + pat;
+    if (pat.length > 1 && pat.charAt(pat.length - 1) === "/") pat = pat.slice(0, -1);
+    if (pat.indexOf("*") !== -1) {
+      var re = new RegExp("^" + pat.split("*").map(escapeReg).join(".*") + "$");
+      return re.test(p);
+    }
+    return p === pat || p.indexOf(pat + "/") === 0;
   }
 
   // 本机 / 内网地址：所有功能一律禁用（本地开发页面不受脚本干扰）
@@ -233,8 +262,45 @@
       }
       if (seenIds[id]) errs.push("模块 id 重复：" + id);
       seenIds[id] = true;
+      if (!def || typeof def !== "object") {
+        errs.push(id + " 模块声明必须是对象");
+        return;
+      }
+      if (typeof def.label !== "string" || !def.label) errs.push(id + " 缺少 label");
+      if (def.icon !== undefined && typeof def.icon !== "string") errs.push(id + ".icon 必须是字符串");
+      if (def.hosts !== undefined) {
+        if (!Array.isArray(def.hosts) || !def.hosts.length) {
+          errs.push(id + ".hosts 必须是非空数组");
+        } else {
+          def.hosts.forEach(function (h) {
+            if (typeof h !== "string" || !h) errs.push(id + ".hosts 含非法项");
+          });
+        }
+      }
+      if (def.defaults !== undefined &&
+          (!def.defaults || typeof def.defaults !== "object" || Array.isArray(def.defaults))) {
+        errs.push(id + ".defaults 必须是对象");
+      }
+      ["activate", "deactivate", "refresh", "onScroll", "onResize", "renderSettings"].forEach(function (hook) {
+        if (def[hook] !== undefined && typeof def[hook] !== "function") {
+          errs.push(id + "." + hook + " 必须是函数");
+        }
+      });
       if (def.migrate !== undefined && typeof def.migrate !== "function") {
         errs.push(id + ".migrate 必须是函数");
+      }
+      if (def.actions !== undefined) {
+        if (!Array.isArray(def.actions)) {
+          errs.push(id + ".actions 必须是数组");
+        } else {
+          def.actions.forEach(function (act) {
+            if (!act || typeof act.id !== "string" || !act.id ||
+                typeof act.label !== "string" || !act.label ||
+                typeof act.run !== "function") {
+              errs.push(id + ".actions 项必须包含 id / label / run");
+            }
+          });
+        }
       }
       var defaults = (def.defaults && typeof def.defaults === "object") ? def.defaults : {};
       var settings = def.settings === undefined ? [] : def.settings;
@@ -302,6 +368,8 @@
     module.exports = {
       escapeReg: escapeReg,
       hostMatchesPattern: hostMatchesPattern,
+      sanitizePaths: sanitizePaths,
+      pathMatchesPattern: pathMatchesPattern,
       isLocalHostname: isLocalHostname,
       sanitizeList: sanitizeList,
       parseLines: parseLines,
@@ -334,6 +402,22 @@
    * ========================================================== */
   var MODULE_DEFS = [];
 
+  /**
+   * @typedef {Object} ModuleDef
+   * @property {string} id 配置命名空间 / 模块唯一标识（[A-Za-z0-9_]+）
+   * @property {string} label 面板显示名
+   * @property {string} [icon] 面板图标 key
+   * @property {string[]} [hosts] 站点专属作用域；缺省为全站模块
+   * @property {Object<string, *>} [defaults] 默认配置字段
+   * @property {Array<Object>} [settings] 面板设置声明（key/label/type/min/max/step/options）
+   * @property {Function} [migrate] (m, ctx) 旧配置迁移钩子
+   * @property {Function} [activate] 激活并返回清理函数
+   * @property {Function} [deactivate] 额外停用收尾
+   * @property {Function} [refresh] 配置 / 路由变化后的即时刷新
+   * @property {Function} [onScroll] 页面滚动钩子（仅激活时派发）
+   * @property {Function} [onResize] 视口尺寸变化钩子（仅激活时派发）
+   * @property {Array<Object>} [actions] 面板动作按钮（id/label/run）
+   */
   function defineModule(def) {
     MODULE_DEFS.push(def);
     return def;
@@ -416,6 +500,8 @@
         if (legacyHostsDisabled(def, legacyGlobal) || legacyHostsDisabled(def, s.blacklist)) {
           m.enabled = false;
         }
+        // 站点模块可按页面路径细粒度排除（保留大小写，如 /S/*、/question/*）
+        m.excludePaths = sanitizePaths(s.excludePaths);
       } else {
         // 全站模块：旧版全局黑名单并入本模块黑名单
         m.blacklist = sanitizeList((Array.isArray(s.blacklist) ? s.blacklist : []).concat(legacyGlobal));
@@ -612,15 +698,24 @@
   }
 
   // 模块在本站点是否生效：模块开关 && 非本机地址 && 命中模块作用域（hosts）
-  // && 不在本模块黑名单（仅回到顶部等全站模块有）
-  // 判定结果只取决于配置与当前 hostname，而它会被滚动事件与秒级 tick 反复调用
-  // （每模块每次一次），故按 hostname 缓存；saveConfig 时整体作废。
+  // && 不在本模块黑名单（仅回到顶部等全站模块有）&& 当前路径未被站点模块排除
+  // 判定结果只取决于配置、hostname 与 pathname，而它会被滚动事件与秒级 tick 反复调用
+  // （每模块每次一次），故按 host+pathname 缓存；saveConfig / 路径切换时整体作废。
   var enabledCache = Object.create(null);
   var enabledCacheHost = null;
 
   function invalidateEnabledCache() {
     enabledCache = Object.create(null);
     enabledCacheHost = null;
+  }
+
+  function pathExcluded(m) {
+    var list = m && m.excludePaths;
+    if (!list || !list.length) return false;
+    for (var i = 0; i < list.length; i++) {
+      if (pathMatchesPattern(location.pathname, list[i])) return true;
+    }
+    return false;
   }
 
   function computeModuleEnabled(id) {
@@ -630,12 +725,13 @@
     var def = moduleDef(id);
     if (def && def.hosts && !isBlacklistedHere(def.hosts)) return false;
     if (isBlacklistedHere(m.blacklist)) return false;
+    if (def && def.hosts && pathExcluded(m)) return false;
     return true;
   }
 
   function isModuleEnabledHere(id) {
     if (!config) return false; // 配置加载前不缓存，避免把「还没读到」记成 false
-    var host = location.hostname;
+    var host = location.hostname + "\n" + location.pathname;
     if (enabledCacheHost !== host) {
       enabledCache = Object.create(null);
       enabledCacheHost = host;
@@ -728,6 +824,9 @@
     if (def && def.hosts && !isBlacklistedHere(def.hosts)) {
       return { on: false, text: "非适用站点", tone: "muted" };
     }
+    if (def && def.hosts && pathExcluded(m)) {
+      return { on: false, text: "已排除当前路径", tone: "warn" };
+    }
     if (isBlacklistedHere(m.blacklist)) return { on: false, text: "本模块黑名单", tone: "warn" };
     return { on: true, text: "已启用", tone: "on" };
   }
@@ -748,13 +847,16 @@
   var schedVisHooked = false;
   var bodySubs = [];         // [{ fn, filter }] body 变更订阅（各自负责防抖）
   var bodyObs = null;
+  var layoutResizeSubs = []; // 版面宽度变化订阅（共享 ResizeObserver）
+  var layoutResizeObs = null;
+  var layoutResizeWidth = -1;
 
   function stopSchedTick() {
     if (schedTimer) { clearInterval(schedTimer); schedTimer = null; }
   }
 
   function startSchedTick() {
-    if (schedTimer) return;
+    if (schedTimer || document.hidden) return;
     schedTimer = setInterval(function () {
       if (document.hidden) return; // 后台标签不跑任何周期任务
       var now = Date.now();
@@ -768,8 +870,12 @@
     if (!schedVisHooked) {
       schedVisHooked = true;
       document.addEventListener("visibilitychange", function () {
-        if (document.hidden) return;
+        if (document.hidden) {
+          stopSchedTick(); // 后台直接停表，避免空转唤醒
+          return;
+        }
         for (var i = 0; i < schedTasks.length; i++) schedTasks[i].lastAt = 0; // 回前台补跑
+        if (schedTasks.length) startSchedTick();
       });
     }
   }
@@ -799,6 +905,46 @@
       try { bodyObs.disconnect(); } catch (e) { /* ignore */ }
       bodyObs = null;
     }
+  }
+
+  // 订阅版面宽度变化：共享一个 ResizeObserver 观察 documentElement，只在视口 / 版心
+  // 宽度真正变化时派发（信息流加载只增高不触发，避免干扰 DOM 变更过滤）；模块用它
+  // 在窗口缩放、侧栏折叠、响应式断点切换时即时重排，其余时间可降低周期扫描频率。
+  // 返回注销函数；无订阅者时断开观察器，不支持 ResizeObserver 的环境静默降级。
+  function observeLayoutResize(fn) {
+    if (typeof fn !== "function") return function () {};
+    var off = function () {
+      for (var i = layoutResizeSubs.length - 1; i >= 0; i--) {
+        if (layoutResizeSubs[i] === fn) layoutResizeSubs.splice(i, 1);
+      }
+      if (!layoutResizeSubs.length && layoutResizeObs) {
+        try { layoutResizeObs.disconnect(); } catch (e) { /* ignore */ }
+        layoutResizeObs = null;
+        layoutResizeWidth = -1;
+      }
+    };
+    if (layoutResizeSubs.indexOf(fn) >= 0) return off;
+    layoutResizeSubs.push(fn);
+    if (layoutResizeObs || typeof ResizeObserver !== "function" || !document.documentElement) {
+      return off;
+    }
+    layoutResizeWidth = document.documentElement.clientWidth;
+    try {
+      layoutResizeObs = new ResizeObserver(function () {
+        if (document.hidden) return;
+        var w = document.documentElement.clientWidth;
+        if (w === layoutResizeWidth) return;
+        layoutResizeWidth = w;
+        var subs = layoutResizeSubs.slice();
+        for (var j = 0; j < subs.length; j++) {
+          try { subs[j](); } catch (e) { /* ignore */ }
+        }
+      });
+      layoutResizeObs.observe(document.documentElement);
+    } catch (e) {
+      layoutResizeObs = null;
+    }
+    return off;
   }
 
   // 单条 childList 记录里是否有「会影响布局的元素增删」：
@@ -3071,10 +3217,14 @@
     document.addEventListener("keydown", guardMarkUserAct, true);
     // 左侧导航精简属于同一模块能力，随模块一起注册周期任务 / 变更订阅
     var offNav = activateXqNav();
+    var offResize = observeLayoutResize(function () {
+      xqDisplayDirty = true;
+      scheduleXqWide();
+    });
     var offTask = everyTask(function () {
       if (!document.getElementById(HOST_ID)) return;
       try { applyXqWide(); } catch (e) { /* ignore */ }
-    }, 2000);
+    }, 3000);
     var offMutation = onBodyMutation(function () {
       // 重渲染把布局容器换掉时 data-wb-xq-scope 会跟着消失，类名规则随即失效，
       // 右栏会露出来直到下一轮防抖（500ms）才补回来——这正是「偶尔闪一下」的来源。
@@ -3090,6 +3240,7 @@
     try { applyXqWide(); } catch (e) { /* ignore */ }
     return function () {
       if (typeof offNav === "function") offNav();
+      offResize();
       offTask();
       offMutation();
       document.removeEventListener("click", guardMarkUserAct, true);
@@ -3183,9 +3334,16 @@
     // middleWidth：登录版首页中间栏宽度，0 = 自动拉满
     // maxWidth：拉宽后正文的版心宽度，0 = 不限制（拉满容器）
     // jumpGuard / minJump / quietMs：防页面自动跳顶开关与判定阈值（默认 1200px / 800ms）
-    defaults: { middleWidth: 0, maxWidth: 1000, jumpGuard: true, minJump: 1200, quietMs: 800 },
-    // 旧版独立 scrollGuard 模块（2.7 前）的开关 / 阈值并入新设置，已有新键优先
+    // hideSideNav：精简左侧导航（原独立 xueqiuNav 模块并入后的开关）
+    defaults: { middleWidth: 0, maxWidth: 1000, jumpGuard: true, minJump: 1200, quietMs: 800, hideSideNav: true },
     migrate: function (m, ctx) {
+      // 旧版独立 xueqiuNav 模块（2.36 前）的开关 / 黑名单并入 hideSideNav，已有新键优先
+      var nav = ctx.legacyModules && ctx.legacyModules.xueqiuNav;
+      if (nav && typeof nav === "object" && m.hideSideNav === undefined) {
+        var navOn = parseBoolCompat(nav.enabled);
+        if (navOn === false || ctx.hostsHit(nav.blacklist)) m.hideSideNav = false;
+      }
+      // 旧版独立 scrollGuard 模块（2.7 前）的开关 / 阈值并入新设置，已有新键优先
       var guard = ctx.legacyModules && ctx.legacyModules.scrollGuard;
       if (!guard || typeof guard !== "object") return m;
       if (m.jumpGuard === undefined) {
@@ -3218,7 +3376,8 @@
       { key: "maxWidth", label: "正文最大宽度 (px，0=不限，≥400 生效)：", min: 0, max: 2400, step: 50 },
       { key: "jumpGuard", label: "防页面自动跳顶", type: "boolean" },
       { key: "minJump", label: "跳顶判定下坠阈值 (px)：", min: 400, max: 8000, step: 100 },
-      { key: "quietMs", label: "点击 / 按键后静默 (ms)：", min: 0, max: 3000, step: 100 }
+      { key: "quietMs", label: "点击 / 按键后静默 (ms)：", min: 0, max: 3000, step: 100 },
+      { key: "hideSideNav", label: "精简左侧导航（隐藏行情 / 基金 / 私募 / 我的资产 / 创作者中心）", type: "boolean" }
     ]
   });
   /* ==========================================================
@@ -3384,9 +3543,16 @@
   // urgent：本轮由 DOM 变化 / 配置变化触发（有真实信号），可以越过退避窗口；
   // 周期任务没有信号，连续找不到时按 3→6→12→15s 退避，避免在未登录的页面上
   // 每 3 秒整页扫一次
+  // 模块关闭、黑名单生效或面板关闭「精简左侧导航」时都不打标
+  function xqnavWanted() {
+    if (!isModuleEnabledHere("xueqiuWide")) return false;
+    var m = (config && config.modules && config.modules.xueqiuWide) || {};
+    return m.hideSideNav !== false;
+  }
+
   function xqnavApply(urgent) {
     if (!hostIs("xueqiu.com") || !document.body || document.hidden) return;
-    if (!isModuleEnabledHere("xueqiuWide")) {
+    if (!xqnavWanted()) {
       xqnavRestore();
       return;
     }
@@ -3473,10 +3639,12 @@
     var offTask = everyTask(function () {
       if (!document.getElementById(HOST_ID)) return;
       try { xqnavApply(); } catch (e) { /* ignore */ }
-    }, 3000);
+    }, 6000);
+    var offResize = observeLayoutResize(function () { xqnavSchedule(); });
     var offMutation = onBodyMutation(function () { xqnavSchedule(); }, xqnavMutationsRelevant);
     try { xqnavApply(true); } catch (e) { /* ignore */ }
     return function () {
+      offResize();
       offTask();
       offMutation();
       xqnavCancelSchedule();
@@ -4686,12 +4854,17 @@
     var zhOffLinks = wbWatchLinks(zhIsQuestionUrl, zhOnQuestionLinkClick);
     var zhOffTabs = zhWatchTabClicks();
     zhPublishDiag(true);
+    var offResize = observeLayoutResize(function () {
+      zhDisplayDirty = true;
+      zhSchedule();
+    });
     var offTask = everyTask(function () {
       try { zhWatchdog(); } catch (e) { /* ignore */ }
-    }, 2000);
+    }, 4000);
     var offMutation = onBodyMutation(function () { zhSchedule(); }, zhMutationsRelevant);
     try { zhApply(); } catch (e) { /* ignore */ }
     return function () {
+      offResize();
       offTask();
       offMutation();
       zhCancelSchedule();
@@ -5034,6 +5207,22 @@
           scope.appendChild(code);
         });
         modBody.appendChild(scope);
+
+        var pathLabel = el("div", "wb-field-label");
+        var pathTitle = el("span", "wb-field-title");
+        pathTitle.textContent = "排除页面路径（仅禁用本模块）";
+        var pathHint = el("span", "wb-field-hint");
+        pathHint.textContent = "每行一个路径前缀或通配，如 /S/*、/question/*";
+        pathLabel.appendChild(pathTitle);
+        pathLabel.appendChild(pathHint);
+        modBody.appendChild(pathLabel);
+        var pta = document.createElement("textarea");
+        pta.className = "small";
+        pta.setAttribute("data-mod-paths", def.id);
+        pta.spellcheck = false;
+        pta.setAttribute("aria-label", def.label + " 排除页面路径");
+        pta.placeholder = "每行一条，如 /S/*";
+        modBody.appendChild(pta);
       } else {
         var blLabel = el("div", "wb-field-label");
         var blTitle = el("span", "wb-field-title");
@@ -5204,6 +5393,7 @@
     });
     panel.addEventListener("input", function (e) {
       var t = e.target;
+      if (t && t.getAttribute && t.getAttribute("data-role") === "config-import") return;
       if (t && t.getAttribute && t.getAttribute("data-role") === "panel-search") {
         panelQuery = String(t.value || "").trim().toLowerCase();
         applyPanelFilter();
@@ -5221,6 +5411,7 @@
     });
     panel.addEventListener("change", function (e) {
       var t = e.target;
+      if (t && t.getAttribute && t.getAttribute("data-role") === "config-import") return;
       if (t && t.tagName === "TEXTAREA" && t.getAttribute("data-mod-blacklist")) {
         renderBlacklistTags(t.getAttribute("data-mod-blacklist"));
       }
@@ -5233,6 +5424,11 @@
     });
     panel.addEventListener("keydown", function (e) {
       var t = e.target;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closePanel();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && (e.key === "s" || e.key === "S")) {
         e.preventDefault();
         saveFromPanel();
@@ -5389,6 +5585,8 @@
       ta.value = "";
       renderBlacklistTags(id);
     }
+    var pta = modulePathsTa(id);
+    if (pta) pta.value = "";
     var d = def.defaults || {};
     for (var k in d) {
       if (!Object.prototype.hasOwnProperty.call(d, k)) continue;
@@ -5444,6 +5642,10 @@
 
   function moduleTa(id) {
     return panel.querySelector('textarea[data-mod-blacklist="' + id + '"]');
+  }
+
+  function modulePathsTa(id) {
+    return panel.querySelector('textarea[data-mod-paths="' + id + '"]');
   }
 
   // 快捷操作只写入对应文本框，点「保存」后统一生效
@@ -5518,25 +5720,50 @@
     }
   }
 
+  var WB_IMPORT_MAX_BYTES = 1024 * 1024; // 配置文件上限 1 MB，避免误选大文件卡死面板
+
+  function validateImportedConfig(parsed) {
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return "不是有效的配置 JSON";
+    }
+    if (parsed.modules !== undefined && (
+      !parsed.modules || typeof parsed.modules !== "object" || Array.isArray(parsed.modules))) {
+      return "modules 字段应为对象";
+    }
+    if (parsed.schema !== undefined && (
+      typeof parsed.schema !== "number" || !isFinite(parsed.schema) || parsed.schema < 0)) {
+      return "schema 字段应为非负数字";
+    }
+    return "";
+  }
+
   function importConfigFile(input) {
     var file = input && input.files && input.files[0];
     if (!file) return;
+    if (file.size > WB_IMPORT_MAX_BYTES) {
+      input.value = "";
+      toast("导入失败：配置文件超过 1 MB 上限");
+      return;
+    }
     var doImport = true;
     try {
       doImport = window.confirm("导入配置会覆盖当前全部设置，确定继续？");
     } catch (e) { doImport = true; }
-    if (!doImport) return;
+    if (!doImport) { input.value = ""; return; }
     var reader = new FileReader();
     reader.onload = function () {
       var parsed = null;
       try { parsed = JSON.parse(String(reader.result || "")); } catch (e) { parsed = null; }
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-        toast("导入失败：不是有效的配置 JSON");
+      var err = validateImportedConfig(parsed);
+      if (err) {
+        input.value = "";
+        toast("导入失败：" + err);
         return;
       }
+      input.value = "";
       applyReplacedConfig(parsed, "配置已导入并生效");
     };
-    reader.onerror = function () { toast("导入失败：文件读取错误"); };
+    reader.onerror = function () { input.value = ""; toast("导入失败：文件读取错误"); };
     reader.readAsText(file);
   }
 
@@ -5572,6 +5799,8 @@
         ta.value = (m.blacklist || []).join("\n");
         renderBlacklistTags(def.id);
       }
+      var pta = modulePathsTa(def.id);
+      if (pta) pta.value = (m.excludePaths || []).join("\n");
       var d = def.defaults || {};
       for (var k in d) {
         if (!Object.prototype.hasOwnProperty.call(d, k)) continue;
@@ -5647,6 +5876,11 @@
         var ta = moduleTa(def.id);
         m.blacklist = ta ? parseLines(ta.value) : (m.blacklist || []);
         renderBlacklistTags(def.id);
+      } else {
+        var pta = modulePathsTa(def.id);
+        m.excludePaths = sanitizePaths(pta
+          ? String(pta.value || "").split(/\n+/)
+          : (m.excludePaths || []));
       }
       var d = def.defaults || {};
       for (var k in d) {

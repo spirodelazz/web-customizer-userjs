@@ -11,7 +11,7 @@
     backToTop:    { enabled: true, blacklist: [], showThreshold: 200, btnPos: null },
     biliRandom:   { enabled: true },
     xueqiuWide:   { enabled: true, middleWidth: 0, maxWidth: 1000,
-                    jumpGuard: true, minJump: 1200, quietMs: 800 },
+                    jumpGuard: true, minJump: 1200, quietMs: 800, hideSideNav: true },
     xSidebarHide: { enabled: true, mainWidth: 0 },
     zhihuWide:    { enabled: true, contentWidth: 850, hideSideNav: true, cardStyle: true }
   }
@@ -46,6 +46,7 @@
 | xueqiuWide | `jumpGuard` | 防页面自动跳顶 | boolean | `true` | true / false |
 | xueqiuWide | `minJump` | 跳顶判定下坠阈值 (px)： | number | `1200` | min 400 ~ max 8000，步进 100 |
 | xueqiuWide | `quietMs` | 点击 / 按键后静默 (ms)： | number | `800` | min 0 ~ max 3000，步进 100 |
+| xueqiuWide | `hideSideNav` | 精简左侧导航（隐藏行情 / 基金 / 私募 / 我的资产 / 创作者中心） | boolean | `true` | true / false |
 | xSidebarHide | `mainWidth` | 主栏宽度 (px，0=X 默认)： | number | `0` | min 0 ~ max 1600，步进 10 |
 | zhihuWide | `contentWidth` | 中间内容宽度 (px，0=自适应铺满)： | number | `850` | min 0 ~ max 2000，步进 10 |
 | zhihuWide | `hideSideNav` | 隐藏左侧导航（创作按钮移到右下角） | boolean | `true` | true / false |

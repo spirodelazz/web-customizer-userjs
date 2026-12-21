@@ -1491,6 +1491,35 @@ with sync_playwright() as p:
             ctx.close()
         except Exception as e:  # noqa: BLE001
             check("R 顶栏导航不压 Logo", False, repr(e))
+
+        # ---- S: 站点路径级细粒度排除：命中 excludedPaths 时仅停用当前路径，不改变其他页面 ----
+        try:
+            cfg = copy.deepcopy(DEFAULT_CONFIG)
+            cfg["modules"]["xueqiuWide"]["excludePaths"] = ["/S/*"]
+            ctx, pg = open_page(browser, "xueqiu.com", "/S/SH600519", XQ_HTML, cfg)
+            pg.wait_for_timeout(350)
+            off = pg.evaluate("""() => ({
+              side: getComputedStyle(document.querySelector('.xq-side')).display,
+              sideMark: document.querySelector('.xq-side').getAttribute('data-wb-xq-side'),
+              done: document.querySelector('#xq-fallback').getAttribute('data-wb-xq-done')
+            })""")
+            check("S1 路径排除命中 /S/*：雪球优化在个股页不生效、侧栏原样保留",
+                  off["side"] != "none" and off["sideMark"] is None and off["done"] is None, off)
+            ctx.close()
+
+            ctx, pg = open_page(browser, "xueqiu.com", "/", XQ_HTML, cfg)
+            pg.wait_for_function(
+                "() => getComputedStyle(document.querySelector('.xq-side')).display === 'none'",
+                timeout=3000)
+            on = pg.evaluate("""() => ({
+              side: getComputedStyle(document.querySelector('.xq-side')).display,
+              sideMark: document.querySelector('.xq-side').getAttribute('data-wb-xq-side')
+            })""")
+            check("S2 同一配置在未命中的首页路径：雪球优化照常生效",
+                  on["side"] == "none" and on["sideMark"] == "1", on)
+            ctx.close()
+        except Exception as e:  # noqa: BLE001
+            check("S 路径级细粒度排除", False, repr(e))
     finally:
         browser.close()
 
