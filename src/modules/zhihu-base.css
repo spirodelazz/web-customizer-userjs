@@ -19,6 +19,10 @@ header.LeanAppHeaderBar .PageHeader .ProfileMain-header .ProfileMain-contents{mi
 header.LeanAppHeaderBar .PageHeader .ProfileMain-header .ProfileMain-tabsWrapper{flex:0 1 656px!important;min-width:0!important;}
 header.LeanAppHeaderBar .PageHeader .ProfileMain-header .ProfileMain-tabs{width:100%!important;max-width:656px!important;}
 header.LeanAppHeaderBar .PageHeader .ProfileMain-header .ProfileMain-buttons{flex:0 0 auto!important;}
+/* 隐藏左侧导航后 --sidenav-width 归零，窄视口 / 内容接近视口宽时顶栏导航的 spacer 收成 0，
+ * 「关注 / 热榜」等导航会顶到左侧 Logo 上；给顶栏内容行补足 Logo 右侧 8px 最小空隙，
+ * 宽屏时此值为 0，不影响导航与正文列对齐 */
+html[data-wb-zh-new="1"] header.LeanAppHeaderBar > div > div:first-of-type:not(:has(.PageHeader)){padding-left:max(0px,calc(72px - var(--sidenav-width) - var(--container-main-column-padding-x, 0px) - (100vw - 80px - var(--sidenav-width) - var(--container-width)) / 2))!important;}
 
 /* 精确类名隐藏右侧栏；几何兜底标记 [data-wb-zh-side] 同步隐藏 */
 __ZH_SIDE_SEL__{display:none!important;}

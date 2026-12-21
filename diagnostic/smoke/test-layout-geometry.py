@@ -265,6 +265,32 @@ aside{width:176px;height:500px}
 <div class="CornerButtons--kanshan" id="kanshan">看山</div>
 </body></html>"""
 
+# 新版 UI 顶栏导航夹具：隐藏左导航后 --sidenav-width 归零，窄视口时 spacer 为 0，
+# 若顶栏内容行没有 Logo 右侧留白，「关注 / 热榜」导航会压在左侧知乎 Logo 上。
+ZH_NEWUI_TOPBAR_NAV_HTML = """<!doctype html><html style="--container-width:1000px;--container-main-column-width:694px;--container-main-column-padding-x:40px;--right-sidebar-width:320px;--container-gap:24px;--sidenav-width:176px"><head><meta charset="utf-8"><style>
+html,body{margin:0;font:14px/1.5 sans-serif}
+header.LeanAppHeaderBar{position:relative;height:58px;background:#fff}
+.hcontainer{position:relative;display:flex;align-items:center;height:58px;width:100vw;box-sizing:border-box;padding:0 40px}
+.hlogo{position:absolute;left:40px;top:0;height:100%;width:64px;background:#1772f6}
+.hinner{flex:1;height:100%;margin-left:var(--sidenav-width)}
+.hflex{display:flex;align-items:center;height:100%}
+.hspacer{flex-shrink:0;width:calc(var(--container-main-column-padding-x, 0px) + max(0px, calc((100vw - 80px - var(--sidenav-width) - var(--container-width)) / 2)))}
+.hnav{display:flex;align-items:center;gap:32px;flex-shrink:0}
+.houtlet{position:absolute;top:0;left:calc(40px + var(--sidenav-width) + max(0px, calc((100vw - 80px - var(--sidenav-width) - var(--container-width)) / 2)) + var(--container-main-column-padding-x));right:40px;height:100%}
+.Topstory-container{width:var(--container-width)}
+.Topstory-mainColumn{width:var(--container-main-column-width);height:300px;background:#fff}
+</style></head><body>
+<header class="LeanAppHeaderBar" id="hbar"><div class="hcontainer">
+  <a class="hlogo" id="hlogo" aria-label="知乎"></a>
+  <div class="hinner" id="hinner"><div class="hflex">
+    <div class="hspacer" id="hspacer"></div>
+    <nav class="hnav" id="hnav"><a>关注</a><a>热榜</a></nav>
+  </div></div>
+  <div class="houtlet"></div>
+</div></header>
+<main><div class="Topstory-container"><div class="Topstory-mainColumn" id="feed">动态</div></div></main>
+</body></html>"""
+
 ZH_NEWUI_HOT_HTML = """<!doctype html><html style="--container-width:1000px;--container-main-column-width:694px;--container-main-column-padding-x:40px;--right-sidebar-width:320px;--container-gap:24px;--sidenav-width:176px"><head><meta charset="utf-8"><style>
 html,body{margin:0;font:14px/1.5 sans-serif}
 header.LeanAppHeaderBar{height:58px;background:#fff;border-bottom:1px solid #eee}
@@ -1430,6 +1456,41 @@ with sync_playwright() as p:
             ctx.close()
         except Exception as e:  # noqa: BLE001
             check("Q 用户主页吸顶头部按钮不换行", False, repr(e))
+
+        # ---- R: 窄视口顶栏导航不与 Logo 重叠（隐藏左导航后 spacer 归零的补偿） ----
+        try:
+            ctx, pg = open_page(browser, "www.zhihu.com", "/follow",
+                                ZH_NEWUI_TOPBAR_NAV_HTML, copy.deepcopy(DEFAULT_CONFIG), width=964)
+            wait_for(pg, "() => document.documentElement.getAttribute('data-wb-zh-new') === '1'"
+                         " && !!document.getElementById('wb-zh-wide-dyn')")
+            pg.wait_for_timeout(300)
+            narrow = pg.evaluate("""() => {
+              const rect = (sel) => {
+                const r = document.querySelector(sel).getBoundingClientRect();
+                return { x: Math.round(r.left), w: Math.round(r.width), right: Math.round(r.right) };
+              };
+              return {
+                logo: rect('#hlogo'), nav: rect('#hnav'), inner: rect('#hinner'),
+                innerPad: getComputedStyle(document.querySelector('#hinner')).paddingLeft
+              };
+            }""")
+            check("R1 窄视口顶栏：「关注 / 热榜」导航与 Logo 保持至少 8px 空隙不重合",
+                  narrow["nav"]["x"] >= narrow["logo"]["right"] + 8
+                  and narrow["nav"]["x"] <= narrow["logo"]["right"] + 10, narrow)
+            pg.set_viewport_size({"width": 1400, "height": 900})
+            pg.wait_for_timeout(400)
+            wide = pg.evaluate("""() => {
+              const r = document.querySelector('#hnav').getBoundingClientRect();
+              return {
+                navX: Math.round(r.left),
+                pad: getComputedStyle(document.querySelector('#hinner')).paddingLeft
+              };
+            }""")
+            check("R2 宽屏顶栏：补偿为 0，导航仍与正文列（x=275）对齐",
+                  wide["pad"] == "0px" and abs(wide["navX"] - 275) <= 2, wide)
+            ctx.close()
+        except Exception as e:  # noqa: BLE001
+            check("R 顶栏导航不压 Logo", False, repr(e))
     finally:
         browser.close()
 
