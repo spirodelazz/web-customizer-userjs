@@ -6,9 +6,19 @@
 /* 新版问题页顶栏内的 .PageHeader（滚动吸顶副本）：绝对定位容器原生从 Logo
  * 右侧（x=83）开始、父级顶栏内容行比可视版心多出滚动条宽（负外边距补偿）；
  * 宽度设为 --wb-zh-w，左边界优先用实测 --wb-zh-qhead-left 对齐回答主列，
- * 尚未测量时按「(父宽 - 滚动条补偿 - 配置宽) / 2」兜底 */
-header.LeanAppHeaderBar > div > div:has(.PageHeader){left:var(--wb-zh-qhead-left,calc((100% - var(--wb-zh-sbw,0px) - var(--wb-zh-w)) / 2))!important;right:auto!important;width:var(--wb-zh-w)!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;transform:none!important;}
-header.LeanAppHeaderBar .PageHeader{left:0!important;right:0!important;width:auto!important;max-width:none!important;min-width:0!important;box-sizing:border-box!important;}
+ * 尚未测量时按「(父宽 - 滚动条补偿 - 配置宽) / 2」兜底。
+ * 注意 .PageHeader 也是用户主页等页面吸顶头部的通用容器类名：这里的宽度 /
+ * 居中规则仅适用于问题页，否则会把个人主页顶栏插槽压窄成内容宽导致操作按钮换行 */
+html[data-wb-zh-q="1"] header.LeanAppHeaderBar > div > div:has(.PageHeader){left:var(--wb-zh-qhead-left,calc((100% - var(--wb-zh-sbw,0px) - var(--wb-zh-w)) / 2))!important;right:auto!important;width:var(--wb-zh-w)!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;transform:none!important;}
+html[data-wb-zh-q="1"] header.LeanAppHeaderBar .PageHeader{left:0!important;right:0!important;width:auto!important;max-width:none!important;min-width:0!important;box-sizing:border-box!important;}
+/* 个人主页吸顶头部展开时（隐藏左导航后内容列会贴近左侧 Logo），与站点旧顶栏
+ * 一致：隐藏站点 Logo，避免头像 / 头部背景与 Logo 重叠裁切 */
+header.LeanAppHeaderBar > div:has(.PageHeader.is-shown .ProfileMain-header) > a[aria-label="知乎"]{display:none!important;}
+/* 吸顶头部操作按钮不参与收缩，窄视口时让标签栏内部横向滚动，避免两个按钮被压成两行 */
+header.LeanAppHeaderBar .PageHeader .ProfileMain-header .ProfileMain-contents{min-width:0!important;}
+header.LeanAppHeaderBar .PageHeader .ProfileMain-header .ProfileMain-tabsWrapper{flex:0 1 656px!important;min-width:0!important;}
+header.LeanAppHeaderBar .PageHeader .ProfileMain-header .ProfileMain-tabs{width:100%!important;max-width:656px!important;}
+header.LeanAppHeaderBar .PageHeader .ProfileMain-header .ProfileMain-buttons{flex:0 0 auto!important;}
 
 /* 精确类名隐藏右侧栏；几何兜底标记 [data-wb-zh-side] 同步隐藏 */
 __ZH_SIDE_SEL__{display:none!important;}

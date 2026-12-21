@@ -4,7 +4,7 @@
 
 | 目录 | 用途 | 是否纳入 `npm run test:browser` / CI |
 | --- | --- | --- |
-| [`smoke/`](smoke/) | 基于本地夹具的无头浏览器冒烟回归，改代码后必须跑 | 是（CI 的 `Browser smoke tests` job 执行全部 5 个脚本） |
+| [`smoke/`](smoke/) | 基于本地夹具的无头浏览器冒烟回归，改代码后必须跑 | 是（CI 的 `Browser smoke tests` job 执行全部 6 个脚本） |
 | [`live/`](live/) | 需要真实站点 / 登录态 / webpool 容器 / 人工操作的手动诊断 | 否 |
 | [`archive/`](archive/) | 已结束问题的一次性排查脚本，仅作留档 | 否 |
 
@@ -17,11 +17,12 @@
 
 | 文件 | 覆盖内容 | 断言数 |
 | --- | --- | --- |
-| `test-layout-geometry.py` | 共享几何识别（知乎 / 雪球随机类名兜底）、弹窗不误伤、skipPair 豁免、布局翻转复检、模块关闭还原、新版知乎问题页回答区铺满与卡片样式 | 16 |
+| `test-layout-geometry.py` | 共享几何识别（知乎 / 雪球随机类名兜底）、弹窗不误伤、skipPair 豁免、布局翻转复检、模块关闭还原、新版知乎问题页回答区铺满与卡片样式、用户主页吸顶头部按钮不换行 / 窄视口自适应、同页 Tab 切换回到顶部 | 49 |
 | `test-module-lifecycle.py` | 模块 activate / deactivate / disposer：开关切换时定时器、body 观察器、history 路由、播放器接管与样式真正撤销或恢复 | 24 |
 | `test-mutation-filter.py` | `mutationRelevant` 相关性与忽略区域过滤：无关区域变更不触发调度，布局 / 导航 / 创作按钮变更仍派发 | 13 |
-| `test-ui-preferences.py` | 主题 auto / light / dark、`:focus-visible` 焦点轮廓、调试日志开关、面板保存越界数值修正与提示 | 15 |
+| `test-ui-preferences.py` | 主题 auto / light / dark、`:focus-visible` 焦点轮廓、调试日志开关、面板保存越界数值修正与提示 | 26 |
 | `test-platform-scripts.py` | 四个平台专版独立初始化、只注册设置菜单、面板只含对应模块、平台效果生效、聚合版与专版同页互斥、无异常 | 11 |
+| `test-xueqiu-offset.py` | 雪球登录版内容容器负边距导致整体右偏的修复验证 | 5 |
 
 运行方式（需要 Python 3 + `pip install playwright`，本机有 Chrome / Edge 时优先复用，否则用 Playwright 自带 Chromium）：
 

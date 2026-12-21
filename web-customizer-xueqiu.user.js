@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页助手 · 雪球
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs#xueqiu
-// @version      2.34.1
+// @version      2.35.0
 // @description  网页助手雪球专版：隐藏右侧栏并拉宽正文（首页 / 帖子 / 用户主页 / 个股与指数页，可调中间栏与正文最大宽度）、精简左侧导航（隐藏行情 / 基金 / 私募 / 我的资产 / 创作者中心）、防页面自动跳顶。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
@@ -1011,6 +1011,32 @@
       if (main) main.removeAttribute(mainAttr);
     }
 
+    // 候选主栏本身是不是「多列布局容器」：直接子元素里存在两列竖向并排的大块。
+    // 真正的正文主栏内部是纵向堆叠的卡片 / 段落；若候选元素自己就并排装着
+    // 左导航 + 正文（整页容器，如雪球的 article__page），把它当主栏去套
+    // max-width + margin:auto 会把整个页面收窄居中，整页向右偏移。
+    function looksLikeLayoutRow(el) {
+      var cols = [];
+      for (var i = 0; i < el.children.length; i++) {
+        var c = el.children[i];
+        if (c.nodeType !== 1) continue;
+        var r = c.getBoundingClientRect();
+        if (r.width >= 100 && r.height >= 150) cols.push(r);
+      }
+      if (cols.length < 2) return false;
+      for (var a = 0; a < cols.length; a++) {
+        for (var b = a + 1; b < cols.length; b++) {
+          var ra = cols[a], rb = cols[b];
+          var vOverlap = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
+          if (vOverlap < Math.min(ra.height, rb.height) * 0.5) continue;
+          // 同一列的纵向堆叠子元素 left 基本一致；水平错开 ≥60px 才算并排
+          if (Math.abs(ra.left - rb.left) >= 60 ||
+              Math.max(ra.left, rb.left) - Math.min(ra.right, rb.right) >= 0) return true;
+        }
+      }
+      return false;
+    }
+
     // 在容器内识别「主栏 + 右侧栏」组合（纯几何特征，不限布局类型）
     function detectPair(container, cr) {
       var kids = [];
@@ -1043,6 +1069,8 @@
         if (!main || kid.r.width > main.r.width) main = kid;
       }
       if (!main || main.r.width < cr.width * 0.45) return null;
+      // 候选主栏自身就是整页多列容器时不做配对（否则整页会被版心规则收窄居中）
+      if (looksLikeLayoutRow(main.el)) return null;
       return { main: main.el, side: side.el };
     }
 
@@ -1096,7 +1124,8 @@
           sr.width >= 200 && sr.width <= 520 && sr.width < cr.width * 0.4 &&
           mr.width >= cr.width * 0.45 && mr.width > sr.width &&
           mr.left < sr.left &&
-          !(sr.bottom < mr.top + 50 || sr.top > mr.bottom - 50);
+          !(sr.bottom < mr.top + 50 || sr.top > mr.bottom - 50) &&
+          !looksLikeLayoutRow(main);
         if (!ok) {
           clearMarks(c, side, main);
           wbDebug(logTag, "复检撤销布局标记（几何不再并排）");

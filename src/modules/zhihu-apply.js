@@ -174,10 +174,16 @@
     }, 500);
   }
 
-  function zhOnRouteChange() {
+  function zhOnRouteChange(source) {
     var path = wbRouteKey();
     if (path === zhLastRoute) return;
+    var prevRoute = zhLastRoute;
     zhLastRoute = path;
+    // 同页 Tab 切换（关注 ↔ 推荐 ↔ 热榜、用户主页 / 搜索分类 Tab 等）站点不会
+    // 重置滚动位置，切过去后主动回到顶部；前进 / 后退（popstate）保留原行为
+    if (source !== "popstate" && zhIsTabSwitchRoute(prevRoute, path)) {
+      try { zhScrollToTop(); } catch (e) { /* ignore */ }
+    }
     zhDisplayDirty = true;
     zhCheckAt = 0;
     zhScanAt = 0;

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页助手 · 知乎
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs#zhihu
-// @version      2.34.1
+// @version      2.35.0
 // @description  网页助手知乎专版：隐藏左右侧栏、自定义中间内容宽度（默认 900px 居中）、左侧导航永久隐藏并保留右下角创作按钮、简约卡片式分隔回答。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
@@ -1012,6 +1012,32 @@
       if (main) main.removeAttribute(mainAttr);
     }
 
+    // 候选主栏本身是不是「多列布局容器」：直接子元素里存在两列竖向并排的大块。
+    // 真正的正文主栏内部是纵向堆叠的卡片 / 段落；若候选元素自己就并排装着
+    // 左导航 + 正文（整页容器，如雪球的 article__page），把它当主栏去套
+    // max-width + margin:auto 会把整个页面收窄居中，整页向右偏移。
+    function looksLikeLayoutRow(el) {
+      var cols = [];
+      for (var i = 0; i < el.children.length; i++) {
+        var c = el.children[i];
+        if (c.nodeType !== 1) continue;
+        var r = c.getBoundingClientRect();
+        if (r.width >= 100 && r.height >= 150) cols.push(r);
+      }
+      if (cols.length < 2) return false;
+      for (var a = 0; a < cols.length; a++) {
+        for (var b = a + 1; b < cols.length; b++) {
+          var ra = cols[a], rb = cols[b];
+          var vOverlap = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
+          if (vOverlap < Math.min(ra.height, rb.height) * 0.5) continue;
+          // 同一列的纵向堆叠子元素 left 基本一致；水平错开 ≥60px 才算并排
+          if (Math.abs(ra.left - rb.left) >= 60 ||
+              Math.max(ra.left, rb.left) - Math.min(ra.right, rb.right) >= 0) return true;
+        }
+      }
+      return false;
+    }
+
     // 在容器内识别「主栏 + 右侧栏」组合（纯几何特征，不限布局类型）
     function detectPair(container, cr) {
       var kids = [];
@@ -1044,6 +1070,8 @@
         if (!main || kid.r.width > main.r.width) main = kid;
       }
       if (!main || main.r.width < cr.width * 0.45) return null;
+      // 候选主栏自身就是整页多列容器时不做配对（否则整页会被版心规则收窄居中）
+      if (looksLikeLayoutRow(main.el)) return null;
       return { main: main.el, side: side.el };
     }
 
@@ -1097,7 +1125,8 @@
           sr.width >= 200 && sr.width <= 520 && sr.width < cr.width * 0.4 &&
           mr.width >= cr.width * 0.45 && mr.width > sr.width &&
           mr.left < sr.left &&
-          !(sr.bottom < mr.top + 50 || sr.top > mr.bottom - 50);
+          !(sr.bottom < mr.top + 50 || sr.top > mr.bottom - 50) &&
+          !looksLikeLayoutRow(main);
         if (!ok) {
           clearMarks(c, side, main);
           wbDebug(logTag, "复检撤销布局标记（几何不再并排）");
@@ -1814,8 +1843,8 @@
   var zhRouteGraceUntil = 0; // 路由切换后的宽限期：期间 DOM 变更立即应用，不等防抖
   var zhDiagEvents = [];    // 诊断事件环形缓冲（路由 / 应用状态变化各记一条）
   var zhDiagLastKey = "";   // 上一条诊断事件的去重 key
-  var WB_CSS_ZHIHU_BASE = "/* ==========================================================\n * 知乎模块基础样式（构建时编译为 WB_CSS_ZHIHU_BASE）\n * 占位符 __ZH_xxx__ 由 zhihu-style.js 的 zhBaseCssText() 按结构契约表替换\n * ========================================================== */\n\n/* 新版问题页顶栏内的 .PageHeader（滚动吸顶副本）：绝对定位容器原生从 Logo\n * 右侧（x=83）开始、父级顶栏内容行比可视版心多出滚动条宽（负外边距补偿）；\n * 宽度设为 --wb-zh-w，左边界优先用实测 --wb-zh-qhead-left 对齐回答主列，\n * 尚未测量时按「(父宽 - 滚动条补偿 - 配置宽) / 2」兜底 */\nheader.LeanAppHeaderBar > div > div:has(.PageHeader){left:var(--wb-zh-qhead-left,calc((100% - var(--wb-zh-sbw,0px) - var(--wb-zh-w)) / 2))!important;right:auto!important;width:var(--wb-zh-w)!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;transform:none!important;}\nheader.LeanAppHeaderBar .PageHeader{left:0!important;right:0!important;width:auto!important;max-width:none!important;min-width:0!important;box-sizing:border-box!important;}\n\n/* 精确类名隐藏右侧栏；几何兜底标记 [data-wb-zh-side] 同步隐藏 */\n__ZH_SIDE_SEL__{display:none!important;}\n[data-wb-zh-side]{display:none!important;}\n/* 兜底标记为原 display:block 的主栏改为 flow-root 重建 BFC */\n[data-wb-zh-main=\"block\"]{display:flow-root!important;}\n\n/* 左侧导航永久隐藏：旧版用 visibility 保留原生占位（--sidenav-width 参与版心计算），\n * 放开裁剪/层叠上下文便于内部创作按钮 fixed 到右下角 */\nhtml[data-wb-zh-nav=\"hide\"] aside:has(nav){visibility:hidden!important;pointer-events:none!important;overflow:visible!important;transform:none!important;filter:none!important;perspective:none!important;contain:none!important;will-change:auto!important;z-index:2147482000!important;}\nhtml[data-wb-zh-nav=\"hide\"] aside:has(nav) > div,\nhtml[data-wb-zh-nav=\"hide\"] aside:has(nav) nav{overflow:visible!important;transform:none!important;filter:none!important;perspective:none!important;contain:none!important;will-change:auto!important;}\n/* 新版 UI 左栏宽度由 --sidenav-width 参与布局，归零并收掉自身宽度（不依赖 data-wb-zh-new，预注入阶段即生效） */\nhtml[data-wb-zh-nav=\"hide\"]{--sidenav-width:0px!important;}\nhtml[data-wb-zh-nav=\"hide\"] aside:has(nav){width:0!important;min-width:0!important;max-width:0!important;flex:0 0 0!important;padding-left:0!important;padding-right:0!important;margin-left:0!important;margin-right:0!important;border-left:0!important;border-right:0!important;box-sizing:border-box!important;}\n\n/* 新版 UI 外壳（左侧导航 + 间隔 + 内容容器 + 右栏）：主内容区占满整行，左栏槽位零宽，其余占位项隐藏 */\nhtml[data-wb-zh-new=\"1\"] [data-wb-zh-shell=\"1\"]{display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;gap:0!important;column-gap:0!important;width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box!important;overflow-x:clip!important;}\nhtml[data-wb-zh-new=\"1\"] [data-wb-zh-shell=\"1\"] > [data-wb-zh-main-shell=\"1\"]{flex:1 1 100%!important;width:100%!important;min-width:0!important;max-width:100%!important;margin-left:0!important;margin-right:0!important;}\nhtml[data-wb-zh-new=\"1\"] [data-wb-zh-rail-slot=\"1\"]{flex:0 0 0!important;width:0!important;min-width:0!important;max-width:0!important;height:0!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;overflow:hidden!important;pointer-events:none!important;}\nhtml[data-wb-zh-new=\"1\"] [data-wb-zh-shell-extra=\"1\"]{display:none!important;}\n\n/* 左导航里的原生创作按钮：在 hidden 父级里重新可见，固定到右下角（原看山按钮位置） */\nhtml[data-wb-zh-nav=\"hide\"] aside:has(nav) [data-wb-zh-create=\"1\"]{visibility:visible!important;pointer-events:auto!important;position:fixed!important;right:24px!important;bottom:24px!important;left:auto!important;top:auto!important;margin:0!important;width:auto!important;min-width:0!important;max-width:none!important;height:auto!important;min-height:0!important;padding:10px 20px!important;border-radius:999px!important;box-sizing:border-box!important;z-index:2147483000!important;transform:none!important;opacity:1!important;box-shadow:0 6px 18px rgba(5,109,232,.32)!important;}\n/* 看山悬浮按钮隐藏，位置让给创作按钮（仅当已找到并标记原生创作按钮时才隐藏） */\nhtml[data-wb-zh-nav=\"hide\"]:has([data-wb-zh-create=\"1\"]) :is(__ZH_KANSHAN_SEL__){display:none!important;}\n\n/* 问题页内部仍按旧版心（约 694px）约束的子区块铺满所在容器 */\n__ZH_QUESTION_FILL_SEL__{width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;float:none!important;margin-left:0!important;margin-right:0!important;}\n/* 热榜列表 / 条目铺满内容宽度（原 .HotList-list / .HotItem 为定宽） */\n.HotList-list,.HotList .HotItem{width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;margin-left:0!important;margin-right:0!important;}\n\n/* 卡片式分隔：简约样式，每个回答 / 动态 / 热榜条目 / 搜索结果仅用圆角细边框与间距区分 */\nhtml[data-wb-zh-card=\"1\"] :is(.Topstory-mainColumn .TopstoryItem,.Question-mainColumn .List-item,.Question-mainColumn .AnswerCard,.QuestionPage .Card:has(.AnswerItem),[data-wb-zh-main] .List-item,[data-wb-zh-main] .AnswerCard,[data-wb-zh-main] .Card:has(.AnswerItem),.Profile-mainColumn .List-item,.ProfileMain .List-item,.SearchMain .SearchResult-Card,.HotList .HotItem,.HotList-list > section){border:1px solid rgba(128,128,128,.16)!important;border-radius:12px!important;margin-bottom:12px!important;padding:16px 18px!important;box-sizing:border-box!important;box-shadow:none!important;background-clip:padding-box!important;}\nhtml[data-wb-zh-card=\"1\"] .Topstory-mainColumn > .WriteArea{margin-bottom:12px!important;}\n";
-  var WB_CSS_ZHIHU_WIDTH = "/* ==========================================================\n * 知乎模块动态宽度样式（构建时编译为 WB_CSS_ZHIHU_WIDTH）\n * 占位符：__ZH_W__ 宽度表达式、__ZH_MAIN_SEL__ 主栏选择器、\n * __ZH_CONTAINER_SEL__ 外层容器选择器，由 zhihu-style.js 替换\n * 宽度规则不区分新旧版 UI、也不依赖 data-wb-zh-new 标记：旧版 UI 不使用这些\n * CSS 变量，覆写无副作用；document-start 预注入与后续动态样式完全一致，\n * 避免热榜 → 问题页跳转时闪现原生布局\n * ========================================================== */\n\n/* 页面组件栏宽由 html 上的 CSS 变量驱动，直接覆写变量；\n * --container-main-column-padding-x 不在 :root 清零：顶栏内的问题头部用它\n * 作为原生左右内边距，清零会让头部内容贴到页面最左侧；回答区所在\n * main.App-main 后代在下方按路由标记单独清零，避免宽度多出 80px */\n:root{--wb-zh-w:__ZH_W__!important;--container-width:var(--wb-zh-w)!important;--container-main-column-width:var(--wb-zh-w)!important;--right-sidebar-width:0px!important;--container-gap:0px!important;}\n\n/* 外层容器 / 页面网格统一成单列，避免右侧栏隐藏后网格轨道仍占一半宽度 */\n:is(__ZH_CONTAINER_SEL__,.QuestionPage,.QuestionPage > div:has(.Question-mainColumn),.Profile-main,.Search-container,.CollectionsDetailPage,.CollectionsDetailPage > div:has(.CollectionsDetailPage-mainColumn),div:has(> .HotList)){width:100%!important;max-width:none!important;min-width:0!important;box-sizing:border-box!important;grid-template-columns:minmax(0,1fr)!important;column-gap:0!important;justify-content:center!important;padding-left:0!important;padding-right:0!important;margin-left:auto!important;margin-right:auto!important;}\n\n/* 主栏按配置宽度居中；容器不够宽时允许收缩 */\n:is(__ZH_MAIN_SEL__,[data-wb-zh-main]){width:var(--wb-zh-w)!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;flex:0 1 var(--wb-zh-w)!important;float:none!important;padding-left:0!important;padding-right:0!important;margin-left:auto!important;margin-right:auto!important;}\n\n/* 列表 / 卡片容器原先写死的 694px 等定宽铺满主列 */\n:is(.Profile-mainColumn,.ProfileMain,.Topstory-mainColumn,.SearchMain) :is(.List,.List-item,.Card,.TopstoryItem,.SearchResult-Card){width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;margin-left:0!important;margin-right:0!important;}\n\n/* 问题页正文顶部可见的问题头部：位于 .QuestionPage 下、直接包含 h1 标题的整块\n * （顶栏内的 .PageHeader 是滚动吸顶副本，首屏被顶栏裁剪不可见）；约束到与\n * 回答主列相同的版心宽度并居中，使其左边界与回答列对齐 */\n.QuestionPage > div:has(> h1){width:var(--wb-zh-w)!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;margin-left:auto!important;margin-right:auto!important;}\n\n/* 用户主页头部与主体同宽居中 */\n.Profile-main,#ProfileHeader{width:var(--wb-zh-w)!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;padding-left:0!important;padding-right:0!important;margin-left:auto!important;margin-right:auto!important;}\n\n/* 问题页首屏（SSR）：语义类名尚未出现，但布局仍由布局变量驱动，且局部元素会\n * 重定义这些变量（如 --container-main-column-width:694px）遮蔽 :root 覆写；\n * 对 App-main 全部后代强制生效，首帧即按配置宽度渲染 */\nhtml[data-wb-zh-q=\"1\"] :is(main.App-main,main.App-main *,.QuestionPage,.QuestionPage *){--container-width:var(--wb-zh-w)!important;--container-main-column-width:var(--wb-zh-w)!important;--container-main-column-padding-x:0px!important;--right-sidebar-width:0px!important;--container-gap:0px!important;}\n";
+  var WB_CSS_ZHIHU_BASE = "/* ==========================================================\n * 知乎模块基础样式（构建时编译为 WB_CSS_ZHIHU_BASE）\n * 占位符 __ZH_xxx__ 由 zhihu-style.js 的 zhBaseCssText() 按结构契约表替换\n * ========================================================== */\n\n/* 新版问题页顶栏内的 .PageHeader（滚动吸顶副本）：绝对定位容器原生从 Logo\n * 右侧（x=83）开始、父级顶栏内容行比可视版心多出滚动条宽（负外边距补偿）；\n * 宽度设为 --wb-zh-w，左边界优先用实测 --wb-zh-qhead-left 对齐回答主列，\n * 尚未测量时按「(父宽 - 滚动条补偿 - 配置宽) / 2」兜底。\n * 注意 .PageHeader 也是用户主页等页面吸顶头部的通用容器类名：这里的宽度 /\n * 居中规则仅适用于问题页，否则会把个人主页顶栏插槽压窄成内容宽导致操作按钮换行 */\nhtml[data-wb-zh-q=\"1\"] header.LeanAppHeaderBar > div > div:has(.PageHeader){left:var(--wb-zh-qhead-left,calc((100% - var(--wb-zh-sbw,0px) - var(--wb-zh-w)) / 2))!important;right:auto!important;width:var(--wb-zh-w)!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;transform:none!important;}\nhtml[data-wb-zh-q=\"1\"] header.LeanAppHeaderBar .PageHeader{left:0!important;right:0!important;width:auto!important;max-width:none!important;min-width:0!important;box-sizing:border-box!important;}\n/* 个人主页吸顶头部展开时（隐藏左导航后内容列会贴近左侧 Logo），与站点旧顶栏\n * 一致：隐藏站点 Logo，避免头像 / 头部背景与 Logo 重叠裁切 */\nheader.LeanAppHeaderBar > div:has(.PageHeader.is-shown .ProfileMain-header) > a[aria-label=\"知乎\"]{display:none!important;}\n/* 吸顶头部操作按钮不参与收缩，窄视口时让标签栏内部横向滚动，避免两个按钮被压成两行 */\nheader.LeanAppHeaderBar .PageHeader .ProfileMain-header .ProfileMain-contents{min-width:0!important;}\nheader.LeanAppHeaderBar .PageHeader .ProfileMain-header .ProfileMain-tabsWrapper{flex:0 1 656px!important;min-width:0!important;}\nheader.LeanAppHeaderBar .PageHeader .ProfileMain-header .ProfileMain-tabs{width:100%!important;max-width:656px!important;}\nheader.LeanAppHeaderBar .PageHeader .ProfileMain-header .ProfileMain-buttons{flex:0 0 auto!important;}\n\n/* 精确类名隐藏右侧栏；几何兜底标记 [data-wb-zh-side] 同步隐藏 */\n__ZH_SIDE_SEL__{display:none!important;}\n[data-wb-zh-side]{display:none!important;}\n/* 兜底标记为原 display:block 的主栏改为 flow-root 重建 BFC */\n[data-wb-zh-main=\"block\"]{display:flow-root!important;}\n\n/* 左侧导航永久隐藏：旧版用 visibility 保留原生占位（--sidenav-width 参与版心计算），\n * 放开裁剪/层叠上下文便于内部创作按钮 fixed 到右下角 */\nhtml[data-wb-zh-nav=\"hide\"] aside:has(nav){visibility:hidden!important;pointer-events:none!important;overflow:visible!important;transform:none!important;filter:none!important;perspective:none!important;contain:none!important;will-change:auto!important;z-index:2147482000!important;}\nhtml[data-wb-zh-nav=\"hide\"] aside:has(nav) > div,\nhtml[data-wb-zh-nav=\"hide\"] aside:has(nav) nav{overflow:visible!important;transform:none!important;filter:none!important;perspective:none!important;contain:none!important;will-change:auto!important;}\n/* 新版 UI 左栏宽度由 --sidenav-width 参与布局，归零并收掉自身宽度（不依赖 data-wb-zh-new，预注入阶段即生效） */\nhtml[data-wb-zh-nav=\"hide\"]{--sidenav-width:0px!important;}\nhtml[data-wb-zh-nav=\"hide\"] aside:has(nav){width:0!important;min-width:0!important;max-width:0!important;flex:0 0 0!important;padding-left:0!important;padding-right:0!important;margin-left:0!important;margin-right:0!important;border-left:0!important;border-right:0!important;box-sizing:border-box!important;}\n\n/* 新版 UI 外壳（左侧导航 + 间隔 + 内容容器 + 右栏）：主内容区占满整行，左栏槽位零宽，其余占位项隐藏 */\nhtml[data-wb-zh-new=\"1\"] [data-wb-zh-shell=\"1\"]{display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;gap:0!important;column-gap:0!important;width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box!important;overflow-x:clip!important;}\nhtml[data-wb-zh-new=\"1\"] [data-wb-zh-shell=\"1\"] > [data-wb-zh-main-shell=\"1\"]{flex:1 1 100%!important;width:100%!important;min-width:0!important;max-width:100%!important;margin-left:0!important;margin-right:0!important;}\nhtml[data-wb-zh-new=\"1\"] [data-wb-zh-rail-slot=\"1\"]{flex:0 0 0!important;width:0!important;min-width:0!important;max-width:0!important;height:0!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;overflow:hidden!important;pointer-events:none!important;}\nhtml[data-wb-zh-new=\"1\"] [data-wb-zh-shell-extra=\"1\"]{display:none!important;}\n\n/* 左导航里的原生创作按钮：在 hidden 父级里重新可见，固定到右下角（原看山按钮位置） */\nhtml[data-wb-zh-nav=\"hide\"] aside:has(nav) [data-wb-zh-create=\"1\"]{visibility:visible!important;pointer-events:auto!important;position:fixed!important;right:24px!important;bottom:24px!important;left:auto!important;top:auto!important;margin:0!important;width:auto!important;min-width:0!important;max-width:none!important;height:auto!important;min-height:0!important;padding:10px 20px!important;border-radius:999px!important;box-sizing:border-box!important;z-index:2147483000!important;transform:none!important;opacity:1!important;box-shadow:0 6px 18px rgba(5,109,232,.32)!important;}\n/* 看山悬浮按钮隐藏，位置让给创作按钮（仅当已找到并标记原生创作按钮时才隐藏） */\nhtml[data-wb-zh-nav=\"hide\"]:has([data-wb-zh-create=\"1\"]) :is(__ZH_KANSHAN_SEL__){display:none!important;}\n\n/* 问题页内部仍按旧版心（约 694px）约束的子区块铺满所在容器 */\n__ZH_QUESTION_FILL_SEL__{width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;float:none!important;margin-left:0!important;margin-right:0!important;}\n/* 热榜列表 / 条目铺满内容宽度（原 .HotList-list / .HotItem 为定宽） */\n.HotList-list,.HotList .HotItem{width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;margin-left:0!important;margin-right:0!important;}\n\n/* 卡片式分隔：简约样式，每个回答 / 动态 / 热榜条目 / 搜索结果仅用圆角细边框与间距区分 */\nhtml[data-wb-zh-card=\"1\"] :is(.Topstory-mainColumn .TopstoryItem,.Question-mainColumn .List-item,.Question-mainColumn .AnswerCard,.QuestionPage .Card:has(.AnswerItem),[data-wb-zh-main] .List-item,[data-wb-zh-main] .AnswerCard,[data-wb-zh-main] .Card:has(.AnswerItem),.Profile-mainColumn .List-item,.ProfileMain .List-item,.SearchMain .SearchResult-Card,.HotList .HotItem,.HotList-list > section){border:1px solid rgba(128,128,128,.16)!important;border-radius:12px!important;margin-bottom:12px!important;padding:16px 18px!important;box-sizing:border-box!important;box-shadow:none!important;background-clip:padding-box!important;}\nhtml[data-wb-zh-card=\"1\"] .Topstory-mainColumn > .WriteArea{margin-bottom:12px!important;}\n";
+  var WB_CSS_ZHIHU_WIDTH = "/* ==========================================================\n * 知乎模块动态宽度样式（构建时编译为 WB_CSS_ZHIHU_WIDTH）\n * 占位符：__ZH_W__ 宽度表达式、__ZH_MAIN_SEL__ 主栏选择器、\n * __ZH_CONTAINER_SEL__ 外层容器选择器，由 zhihu-style.js 替换\n * 宽度规则不区分新旧版 UI、也不依赖 data-wb-zh-new 标记：旧版 UI 不使用这些\n * CSS 变量，覆写无副作用；document-start 预注入与后续动态样式完全一致，\n * 避免热榜 → 问题页跳转时闪现原生布局\n * ========================================================== */\n\n/* 页面组件栏宽由 html 上的 CSS 变量驱动，直接覆写变量；\n * --container-main-column-padding-x 不在 :root 清零：顶栏内的问题头部用它\n * 作为原生左右内边距，清零会让头部内容贴到页面最左侧；回答区所在\n * main.App-main 后代在下方按路由标记单独清零，避免宽度多出 80px。\n * --container-width 是页面的整宽（主列 + 两侧内边距 + 右栏），新版 UI 的\n * 外壳与顶栏插槽 spacer 都按它计算；若只写成主列宽，会少掉两侧 padding，\n * 顶栏内容区（如个人主页吸顶头部）被挤窄导致操作按钮换行偏移 */\n:root{--wb-zh-w:__ZH_W__!important;--container-width:calc(var(--wb-zh-w) + 2 * var(--container-main-column-padding-x, 0px))!important;--container-main-column-width:var(--wb-zh-w)!important;--right-sidebar-width:0px!important;--container-gap:0px!important;}\n/* 新版 UI 外壳左右各留 SafePadding(40px)，主区外层再含两侧 padding-x；\n * 窄视口 / 自适应模式要把这部分从主列可用宽度里扣除，避免外壳横向溢出 */\nhtml[data-wb-zh-new=\"1\"]{--wb-zh-w:max(320px,min(__ZH_W__,calc(100vw - 80px - 2 * var(--container-main-column-padding-x, 0px))))!important;}\n\n/* 外层容器 / 页面网格统一成单列，避免右侧栏隐藏后网格轨道仍占一半宽度 */\n:is(__ZH_CONTAINER_SEL__,.QuestionPage,.QuestionPage > div:has(.Question-mainColumn),.Profile-main,.Search-container,.CollectionsDetailPage,.CollectionsDetailPage > div:has(.CollectionsDetailPage-mainColumn),div:has(> .HotList)){width:100%!important;max-width:none!important;min-width:0!important;box-sizing:border-box!important;grid-template-columns:minmax(0,1fr)!important;column-gap:0!important;justify-content:center!important;padding-left:0!important;padding-right:0!important;margin-left:auto!important;margin-right:auto!important;}\n\n/* 主栏按配置宽度居中；容器不够宽时允许收缩 */\n:is(__ZH_MAIN_SEL__,[data-wb-zh-main]){width:var(--wb-zh-w)!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;flex:0 1 var(--wb-zh-w)!important;float:none!important;padding-left:0!important;padding-right:0!important;margin-left:auto!important;margin-right:auto!important;}\n\n/* 列表 / 卡片容器原先写死的 694px 等定宽铺满主列 */\n:is(.Profile-mainColumn,.ProfileMain,.Topstory-mainColumn,.SearchMain) :is(.List,.List-item,.Card,.TopstoryItem,.SearchResult-Card){width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;margin-left:0!important;margin-right:0!important;}\n\n/* 问题页正文顶部可见的问题头部：位于 .QuestionPage 下、直接包含 h1 标题的整块\n * （顶栏内的 .PageHeader 是滚动吸顶副本，首屏被顶栏裁剪不可见）；约束到与\n * 回答主列相同的版心宽度并居中，使其左边界与回答列对齐 */\n.QuestionPage > div:has(> h1){width:var(--wb-zh-w)!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;margin-left:auto!important;margin-right:auto!important;}\n\n/* 用户主页头部与主体同宽居中；头部外框原生包含左右 padding，\n * 宽度按「主列宽 + 2 × padding」计算，内部由站点自身的 margin 对齐主列 */\n.Profile-main,#ProfileHeader{width:calc(var(--wb-zh-w) + 2 * var(--container-main-column-padding-x, 0px))!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;padding-left:0!important;padding-right:0!important;margin-left:auto!important;margin-right:auto!important;}\n\n/* 问题页首屏（SSR）：语义类名尚未出现，但布局仍由布局变量驱动，且局部元素会\n * 重定义这些变量（如 --container-main-column-width:694px）遮蔽 :root 覆写；\n * 对 App-main 全部后代强制生效，首帧即按配置宽度渲染 */\nhtml[data-wb-zh-q=\"1\"] :is(main.App-main,main.App-main *,.QuestionPage,.QuestionPage *){--container-width:var(--wb-zh-w)!important;--container-main-column-width:var(--wb-zh-w)!important;--container-main-column-padding-x:0px!important;--right-sidebar-width:0px!important;--container-gap:0px!important;}\n";
   /* ---------------- 样式表注入（CSS 源文件在 zhihu-base.css / zhihu-width.css） ---------------- */
   // CSS 分片中的 __ZH_xxx__ 占位符按结构契约表替换为 JS 选择器 / 宽度表达式，
   // 避免在 CSS 与 JS 各维护一份选择器
@@ -2194,6 +2223,129 @@
     }, 400);
   }
 
+  /* ---------------- 同页 Tab 切换自动回到顶部 ---------------- */
+  // 首页顶栏 关注 / 推荐 / 热榜 等同一页面下的 Tab 切换走 SPA 更新，站点不会
+  // 重置窗口滚动位置：新 Tab 会停在上一个 Tab 的滚动高度。这里同时覆盖点击
+  // （含不改 URL 的页内 Tab 切换）与路由变化（history / replaceState），把页面
+  // 带回顶部；浏览器前进 / 后退（popstate）不干预，保留原有滚动还原行为。
+  var ZH_HOME_TAB_PATHS = { "/": 1, "/follow": 1, "/hot": 1 };
+  var ZH_TAB_ROOTS = { people: 1, org: 1, topic: 1, collection: 1 };
+  var ZH_HEADER_TAB_TEXT = { "关注": 1, "推荐": 1, "热榜": 1 };
+
+  function zhMapHas(map, key) {
+    return !!map && Object.prototype.hasOwnProperty.call(map, key);
+  }
+
+  function zhNormalizePath(path) {
+    var p = String(path || "/");
+    if (p.charAt(0) !== "/") p = "/" + p;
+    p = p.replace(/\/+$/, "");
+    return p || "/";
+  }
+
+  function zhPathSegments(path) {
+    var p = zhNormalizePath(path);
+    return p === "/" ? [] : p.slice(1).split("/");
+  }
+
+  function zhSplitRoute(key) {
+    var s = String(key || "");
+    var qi = s.indexOf("?");
+    return qi < 0
+      ? { path: zhNormalizePath(s), search: "" }
+      : { path: zhNormalizePath(s.slice(0, qi)), search: s.slice(qi + 1) };
+  }
+
+  // 是否属于同页 Tab 切换：同一路径仅查询参数变化（搜索分类 / 排序筛选），
+  // 或首页 关注 / 推荐 / 热榜 之间、同一资源根路径下的单个 Tab 段之间切换
+  // （用户主页 / 机构主页 / 话题 / 收藏等：/people/<id> ↔ /people/<id>/answers）
+  function zhIsTabSwitchRoute(prevKey, nextKey) {
+    if (!prevKey || !nextKey || prevKey === nextKey) return false;
+    var a = zhSplitRoute(prevKey);
+    var b = zhSplitRoute(nextKey);
+    if (a.path === b.path) return a.search !== b.search;
+    if (zhMapHas(ZH_HOME_TAB_PATHS, a.path) && zhMapHas(ZH_HOME_TAB_PATHS, b.path)) return true;
+    var sa = zhPathSegments(a.path);
+    var sb = zhPathSegments(b.path);
+    if (sa.length < 2 || sb.length < 2) return false;
+    if (!zhMapHas(ZH_TAB_ROOTS, sa[0]) || sa[0] !== sb[0] || sa[1] !== sb[1]) return false;
+    return Math.max(sa.length, sb.length) <= 3;
+  }
+
+  function zhIsTabPath(path) {
+    var p = zhNormalizePath(path);
+    if (zhMapHas(ZH_HOME_TAB_PATHS, p)) return true;
+    var seg = zhPathSegments(p);
+    return seg.length >= 2 && seg.length <= 3 && zhMapHas(ZH_TAB_ROOTS, seg[0]);
+  }
+
+  function zhScrollToTop() {
+    var y = window.pageYOffset || document.documentElement.scrollTop ||
+      (document.body && document.body.scrollTop) || 0;
+    if (y < 2) return;
+    try {
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    } catch (e) {
+      try { window.scrollTo(0, 0); } catch (e2) {
+        document.documentElement.scrollTop = 0;
+        if (document.body) document.body.scrollTop = 0;
+      }
+    }
+  }
+
+  // 顶栏 关注 / 推荐 / 热榜 即使不是 <a>（纯点击切换状态、不改 URL）也按
+  // 点击目标回溯到顶栏内文本精确命中的元素判断
+  function zhIsHeaderTabText(target) {
+    if (!target || !target.closest) return false;
+    var hdr = target.closest("header.LeanAppHeaderBar, header.AppHeader");
+    if (!hdr) return false;
+    var cur = target;
+    while (cur && cur !== hdr.parentElement) {
+      var txt = String(cur.textContent || "").replace(/\s+/g, "");
+      if (zhMapHas(ZH_HEADER_TAB_TEXT, txt)) return true;
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+
+  // 捕获阶段监听 Tab 点击：在站点切换内容 / 更新 history 之前就回到顶部，
+  // 覆盖不修改 URL 的页内 Tab 切换；返回注销函数
+  function zhWatchTabClicks() {
+    var handler = function (e) {
+      if (!e || e.defaultPrevented || e.button !== 0 ||
+          e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      var t = e.target;
+      if (!t || !t.closest) return;
+      if (zhIsHeaderTabText(t)) {
+        zhScrollToTop();
+        return;
+      }
+      var el = t.closest('a[href],[role="tab"]');
+      if (!el) return;
+      if (el.target === "_blank" || el.hasAttribute("download")) return;
+      if (el.closest(ZH_DENY_SEL)) return;
+      var url = null;
+      if (el.tagName === "A") {
+        try { url = new URL(el.href, location.href); } catch (err) { return; }
+        if (url.origin !== location.origin) return;
+      }
+      var inHeader = !!el.closest("header.LeanAppHeaderBar, header.AppHeader");
+      var isRoleTab = el.getAttribute("role") === "tab";
+      var tabRoute = false;
+      if (url) {
+        var from = wbRouteKey();
+        var to = url.pathname + url.search;
+        tabRoute = to === from ? zhIsTabPath(url.pathname) : zhIsTabSwitchRoute(from, to);
+      }
+      if (!inHeader && !isRoleTab && !tabRoute) return;
+      zhScrollToTop();
+    };
+    document.addEventListener("click", handler, true);
+    return function () {
+      document.removeEventListener("click", handler, true);
+    };
+  }
+
   /* ---------------- document-start 早期预注入 ---------------- */
   // 早期配置解析与 defineModule 的 defaults / settings 共用同一份元数据（ZH_WIDE_*），
   // 由核心 readEarlyModuleConfig 完成读取与校验，不再另写一份字段解析 / 范围夹取
@@ -2413,10 +2565,16 @@
     }, 500);
   }
 
-  function zhOnRouteChange() {
+  function zhOnRouteChange(source) {
     var path = wbRouteKey();
     if (path === zhLastRoute) return;
+    var prevRoute = zhLastRoute;
     zhLastRoute = path;
+    // 同页 Tab 切换（关注 ↔ 推荐 ↔ 热榜、用户主页 / 搜索分类 Tab 等）站点不会
+    // 重置滚动位置，切过去后主动回到顶部；前进 / 后退（popstate）保留原行为
+    if (source !== "popstate" && zhIsTabSwitchRoute(prevRoute, path)) {
+      try { zhScrollToTop(); } catch (e) { /* ignore */ }
+    }
     zhDisplayDirty = true;
     zhCheckAt = 0;
     zhScanAt = 0;
@@ -2587,8 +2745,9 @@
     zhScanHit = false;
     zhDisplayDirty = true;
     zhLastRoute = location.pathname + location.search;
-    var zhOffRoutes = wbWatchRoutes(function () { zhOnRouteChange(); });
+    var zhOffRoutes = wbWatchRoutes(function (source) { zhOnRouteChange(source); });
     var zhOffLinks = wbWatchLinks(zhIsQuestionUrl, zhOnQuestionLinkClick);
+    var zhOffTabs = zhWatchTabClicks();
     zhPublishDiag(true);
     var offTask = everyTask(function () {
       try { zhWatchdog(); } catch (e) { /* ignore */ }
@@ -2603,6 +2762,7 @@
         clearTimeout(zhAnticipateTimer);
         zhAnticipateTimer = null;
       }
+      zhOffTabs();
       zhOffLinks();
       zhOffRoutes();
       zhPublishDiag(false);

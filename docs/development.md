@@ -15,7 +15,7 @@ npm run test:browser   # 浏览器冒烟回归，见下文
 | --- | --- |
 | `node build.js` / `npm run build` | 按 `TARGETS` 拼接 `src/`，生成聚合版与四个平台专版并执行全部构建断言 |
 | `npm test` | `node --test` 运行 `test/**/*.test.js` 单元测试（纯函数、迁移矩阵、产物声明、版本一致性、调度器） |
-| `npm run test:browser` | 运行 `diagnostic/smoke/` 下 5 个本地夹具浏览器冒烟脚本（详见 [diagnostic/README.md](../diagnostic/README.md)） |
+| `npm run test:browser` | 运行 `diagnostic/smoke/` 下 6 个本地夹具浏览器冒烟脚本（详见 [diagnostic/README.md](../diagnostic/README.md)） |
 | `npm run lint` | ESLint（源码分片按 ES5、Node 文件按 ES2022 约束） |
 | `npm run format` / `format:check` | Prettier 格式化 / 校验（只覆盖 `build.js`、`scripts/`、`test/`、`diagnostic/run-browser-test.js`、`package.json`） |
 | `npm run version:set -- X.Y.Z` | 同步 `package.json`、`package-lock.json` 与 README 徽章（先校验 CHANGELOG 已有条目） |
@@ -97,7 +97,7 @@ defineModule({
   - `modules.test.js`：构建产物中的模块声明、配置迁移矩阵（v1 扁平 / v2 无 schema / 当前 schema / 幂等）、迁移钩子归属、旧字段回收、平台专版清单与独立配置读写；
   - `scheduler.test.js`：`everyTask` 去重与停表、`onBodyMutation` 单观察器 / 过滤 / 异常兜底 / 注销断开；
   - `version.test.js`：`set-version.js` 纯函数与版本单一来源一致性。
-- **浏览器冒烟**（`diagnostic/smoke/`）：共享几何识别（含知乎新版 UI 问题页 / 用户主页与旧版问题页）、模块生命周期、DOM 变更过滤、界面偏好（主题 / 焦点 / 调试 / 面板保存越界修正）、平台专版与同页互斥；需要 Python 3 + `pip install playwright`，本地有 Chrome / Edge 时复用，否则回退 Playwright 自带 Chromium。断言收集 / 汇总 / `wait_for` 等公共逻辑统一在 `diagnostic/_harness.py`（`make_checker` / `summary` / `wait_for`）。脚本清单与说明见 [diagnostic/README.md](../diagnostic/README.md)。
+- **浏览器冒烟**（`diagnostic/smoke/`）：共享几何识别（含知乎新版 UI 问题页 / 用户主页与旧版问题页）、模块生命周期、DOM 变更过滤、界面偏好（主题 / 焦点 / 调试 / 面板保存越界修正）、平台专版与同页互斥、雪球内容偏移修复；需要 Python 3 + `pip install playwright`，本地有 Chrome / Edge 时复用，否则回退 Playwright 自带 Chromium。断言收集 / 汇总 / `wait_for` 等公共逻辑统一在 `diagnostic/_harness.py`（`make_checker` / `summary` / `wait_for`）。脚本清单与说明见 [diagnostic/README.md](../diagnostic/README.md)。
 - **质量门禁**：`npm run lint`（ESLint，按分片自动收集跨分片声明与 CSS 常量）、`npm run lint:py`（ruff，配置见 `pyproject.toml`，历史 `diagnostic/archive/` 不纳入）、`npm run test:coverage`（Node 内置覆盖率，行覆盖率阈值 80%）；CI 在浏览器冒烟 job 额外执行 `python -m compileall -q diagnostic`。
 - 修改页面选择器或模块行为时，优先在对应冒烟脚本补一条本地夹具断言，避免依赖线上页面（真实站点脚本放在 `diagnostic/live/`，一次性排查脚本放在 `diagnostic/archive/`）。
 
@@ -158,7 +158,7 @@ web-customizer-userjs/
 │   ├── README.md                    诊断脚本目录索引与运行前提
 │   ├── _harness.py                  诊断公共底座（GM 打桩 / 浏览器启动 / 产物注入 / DEFAULT_CONFIG）
 │   ├── run-browser-test.js          挑选装有 playwright 的 Python 并依次运行 smoke/ 回归
-│   ├── smoke/                       5 个本地夹具浏览器冒烟脚本（npm run test:browser / CI）
+│   ├── smoke/                       6 个本地夹具浏览器冒烟脚本（npm run test:browser / CI）
 │   ├── live/                        真实站点 / 登录态 / webpool / 人工操作的手动诊断脚本
 │   └── archive/                     历史一次性排查脚本留档
 ├── eslint.config.js                 ESLint 扁平配置（源码分片 ES5、构建 / 脚本 / 测试 ES2022）

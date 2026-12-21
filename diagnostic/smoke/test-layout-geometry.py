@@ -168,7 +168,8 @@ aside{width:176px;height:500px}
 .shell-fill{flex:1 1 0}
 .shell-container{flex:0 0 auto;width:var(--container-width);min-height:700px}
 .shell-container > div,.App-main,.Profile{width:100%}
-#ProfileHeader{width:calc(var(--container-main-column-width) + var(--container-main-column-padding-x)*2);height:160px;margin:0 auto;background:#fff}
+#ProfileHeader{width:calc(var(--container-main-column-width) + var(--container-main-column-padding-x)*2);margin:0 auto;background:#fff}
+.ProfileHeader-main{height:160px;margin:0 var(--container-main-column-padding-x) 24px;background:#fff}
 .Profile-main{display:grid;grid-template-columns:var(--container-main-column-width) var(--right-sidebar-width);column-gap:var(--container-gap);width:100%;box-sizing:border-box}
 .Profile-mainColumn{width:694px;min-height:500px;background:#fff}
 .Profile-sideColumn{width:300px;height:400px;background:#eee}
@@ -181,10 +182,78 @@ aside{width:176px;height:500px}
   <div class="shell-fill"></div>
   <div class="shell-container" id="main-shell">
     <div><main class="App-main"><div class="Profile">
-      <div id="ProfileHeader">个人主页头部</div>
+      <div id="ProfileHeader"><div class="ProfileHeader-main" id="profile-header-main">个人主页头部</div></div>
       <div class="Profile-main" id="profile-main">
         <div class="Profile-mainColumn" id="profile-maincol">
           <div class="List-item" id="profile-card"><div class="ContentItem"><div class="RichContent"><div class="RichContent-inner"><p>动态内容</p></div></div></div></div>
+        </div>
+        <div class="Profile-sideColumn" id="profile-side">右栏</div>
+      </div>
+    </div></main></div>
+  </div>
+  <div class="shell-fill"></div>
+  <aside id="shell-right">外壳右栏</aside>
+</div>
+<div class="CornerButtons--kanshan" id="kanshan">看山</div>
+</body></html>"""
+
+# 新版 UI 个人主页吸顶头部夹具：顶栏插槽按原生公式计算（spacer 使用 --container-width），
+# 插槽内是头像 + 656px 标签栏 + 两个 96px 按钮（第二个 margin-left:16px）。
+# --container-width 若被错误覆写成主列宽（缺两侧 padding），插槽会被挤窄
+# 约 40px，按钮组收缩后两个 inline-block 按钮换行 -> 第二个按钮下移并右偏 16px。
+ZH_NEWUI_PROFILE_STICKY_HTML = """<!doctype html><html style="--container-width:1000px;--container-main-column-width:694px;--container-main-column-padding-x:40px;--right-sidebar-width:320px;--container-gap:24px;--sidenav-width:176px"><head><meta charset="utf-8"><style>
+html,body{margin:0;font:14px/1.5 sans-serif}
+header.LeanAppHeaderBar{height:58px;background:#fff;border-bottom:1px solid #eee}
+.hrow{display:flex;padding:0 40px;margin-right:-13.8px;box-sizing:border-box;position:relative;height:58px}
+.hlogo{position:absolute;left:40px;top:0;height:100%;width:64px;background:#1772f6}
+.houtlet{position:absolute;top:0;left:calc(40px + var(--sidenav-width) + max(0px, calc((100vw - 80px - var(--sidenav-width) - var(--container-width)) / 2)) + var(--container-main-column-padding-x));right:40px;height:100%}
+.houtlet .PageHeader{width:100%;height:100%}
+.houtlet .ProfileMain-header{display:flex;align-items:center;height:100%;width:100%;margin:0;padding:0}
+.houtlet .ProfileMain-contents{flex:1 1 auto;min-width:0;display:flex;align-items:center}
+.houtlet .ProfileMain-avatar{flex:0 0 38px;width:38px;height:38px;border-radius:50%;background:#333}
+.houtlet .ProfileMain-tabs{display:flex;flex-wrap:nowrap;width:656px;overflow-x:scroll;white-space:nowrap}
+.houtlet .ProfileMain-tabs span{padding:0 12px;font-size:16px}
+.houtlet .MemberButtonGroup{flex:0 1 auto}
+.houtlet .MemberButtonGroup .Button{display:inline-block;width:96px;height:32px;line-height:32px;text-align:center;border:1px solid #8491a5;box-sizing:border-box}
+.houtlet .MemberButtonGroup .Button+.Button{margin-left:16px}
+.shell{display:flex;align-items:flex-start;min-width:1242px;overflow-x:clip;width:100%}
+.shell-spacer{flex:0 0 40px;width:40px}
+.shell-rail{flex:0 0 var(--sidenav-width);width:var(--sidenav-width);height:600px}
+aside{width:176px;height:500px}
+.shell-fill{flex:1 1 0}
+.shell-container{flex:0 0 auto;width:var(--container-width);min-height:700px}
+.shell-container > div,.App-main,.Profile{width:100%}
+.Profile-mainColumn{width:694px;min-height:500px;background:#fff}
+.Profile-sideColumn{width:300px;height:200px;background:#eee}
+</style></head><body>
+<header class="LeanAppHeaderBar" id="hbar">
+  <div class="hrow">
+    <a class="hlogo" aria-label="知乎"></a>
+    <div class="houtlet" id="houtlet">
+      <div class="PageHeader is-shown">
+        <div class="ProfileMain-header" id="sticky-head">
+          <div class="ProfileMain-contents" id="sticky-contents">
+            <div class="ProfileMain-avatar" id="sticky-avatar"></div>
+            <div class="ProfileMain-tabs" id="sticky-tabs"><span>动态</span><span>回答 893</span><span>视频 1</span><span>提问 39</span><span>文章 8</span><span>专栏 0</span><span>想法 1</span><span>收藏 5</span></div>
+          </div>
+          <div class="MemberButtonGroup ProfileMain-buttons" id="sticky-buttons">
+            <button class="Button" id="btn-follow">已关注</button>
+            <button class="Button" id="btn-message">发私信</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</header>
+<div class="shell" id="shell">
+  <div class="shell-spacer"></div>
+  <div class="shell-rail" id="rail-slot"><aside><div><nav><a href="/creator" id="create">创作</a></nav></div></aside></div>
+  <div class="shell-fill"></div>
+  <div class="shell-container" id="main-shell">
+    <div><main class="App-main"><div class="Profile">
+      <div class="Profile-main" id="profile-main">
+        <div class="Profile-mainColumn" id="profile-maincol">
+          <div class="List-item" id="profile-card">动态内容</div>
         </div>
         <div class="Profile-sideColumn" id="profile-side">右栏</div>
       </div>
@@ -443,6 +512,61 @@ document.getElementById('hotlink').addEventListener('click', function (e) {
 <div class="CornerButtons--kanshan" id="kanshan">看山</div>
 </body></html>"""
 
+# 首页 Tab 切换夹具：顶栏 关注 / 推荐 / 热榜 走 SPA 切换（history.pushState 换内容，
+# 不重置滚动位置）；另含一个纯点击、不修改 URL 的页内 Tab，覆盖点击与路由两条路径。
+ZH_NEWUI_TABS_HTML = """<!doctype html><html style="--container-width:1000px;--container-main-column-width:694px;--container-main-column-padding-x:40px;--right-sidebar-width:320px;--container-gap:24px;--sidenav-width:176px"><head><meta charset="utf-8"><style>
+html,body{margin:0;font:14px/1.5 sans-serif}
+header.LeanAppHeaderBar{height:58px;background:#fff;border-bottom:1px solid #eee;position:sticky;top:0;z-index:2}
+.css-1dj87r3{display:flex;align-items:center;gap:18px;padding:0 var(--container-main-column-padding-x,40px);margin-right:-13.8px;box-sizing:border-box;position:relative;height:58px}
+.css-1dj87r3 a{color:inherit;text-decoration:none;cursor:pointer}
+.css-1dj87r3 span{cursor:pointer}
+.shell{display:flex;align-items:flex-start;min-width:1242px;overflow-x:clip;width:100%}
+.shell-rail{flex:0 0 var(--sidenav-width);width:var(--sidenav-width);height:600px}
+aside{width:176px;height:500px}
+.shell-container{flex:1 1 auto;min-width:0}
+.shell-container > div,.App-main,.Topstory-mainColumn{width:100%}
+#feed{min-height:3000px;background:#fff;padding:12px 18px;box-sizing:border-box}
+</style></head><body>
+<header class="LeanAppHeaderBar" id="hbar">
+  <div class="css-1dj87r3">
+    <a href="/follow" id="tab-follow">关注</a>
+    <a href="/" id="tab-recommend">推荐</a>
+    <a href="/hot" id="tab-hot">热榜</a>
+    <span id="tab-plain">关注</span>
+  </div>
+</header>
+<div class="shell" id="shell">
+  <div class="shell-rail" id="rail-slot"><aside><div><nav><a href="/creator" id="create">创作</a></nav></div></aside></div>
+  <div class="shell-container" id="main-shell">
+    <div><main class="App-main"><div class="Topstory-mainColumn" id="feed">
+      <div class="TopstoryItem" id="follow-item">关注动态内容</div>
+    </div></main></div>
+  </div>
+</div>
+<script>
+function swap(id, text) { document.getElementById('feed').innerHTML = '<div class="TopstoryItem" id="' + id + '">' + text + '</div>'; }
+document.getElementById('tab-recommend').addEventListener('click', function (e) {
+  e.preventDefault();
+  history.pushState({}, '', '/');
+  swap('rec-item', '推荐内容');
+});
+document.getElementById('tab-hot').addEventListener('click', function (e) {
+  e.preventDefault();
+  history.pushState({}, '', '/hot');
+  swap('hot-item', '热榜内容');
+});
+document.getElementById('tab-follow').addEventListener('click', function (e) {
+  e.preventDefault();
+  history.pushState({}, '', '/follow');
+  swap('follow-item', '关注动态内容');
+});
+document.getElementById('tab-plain').addEventListener('click', function () {
+  swap('plain-item', '页内 Tab 切换内容');
+});
+</script>
+<div class="CornerButtons--kanshan" id="kanshan">看山</div>
+</body></html>"""
+
 XQ_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
 html,body{margin:0;font:14px/1.5 sans-serif}
 #xq-fallback{display:flex;align-items:flex-start}
@@ -454,6 +578,25 @@ html,body{margin:0;font:14px/1.5 sans-serif}
 </style></head><body>
 <div id="xq-fallback"><div class="xq-main">主栏</div><div class="xq-side">侧栏</div></div>
 <div id="xq-skip" class="stock__wrap"><div class="xq-skip-main">主栏</div><div class="xq-skip-side">侧栏</div></div>
+</body></html>"""
+
+# 雪球文章 / 状态详情页的线上结构：整页容器 .article__page（1150 居中）里是
+# 固定定位的左导航 + 内容行（正文列 + 右侧栏），页面根节点还挂着一个非 fixed 的
+# 浮层。几何兜底若把整页容器当「主栏」配对，版心规则会把整页收窄到 1000 并居中，
+# 内容整体向右偏移（真实线上问题）。
+XQ_PAGE_WRAP_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;font:14px/1.5 sans-serif}
+.xq-page{width:1150px;margin:0 auto}
+.xq-leftnav{float:left;position:fixed;width:180px;height:572px;background:#f2f6ff}
+.xq-out{display:flex;margin-left:180px}
+.xq-content{width:680px;min-height:1200px;background:#fff}
+.xq-rt{width:280px;min-height:1200px;background:#eee}
+.xq-widget{position:absolute;right:10px;top:300px;width:300px;height:400px;background:#dfd}
+</style></head><body>
+<div id="app">
+<div class="xq-page"><div class="xq-leftnav">导航</div><div class="xq-out"><div class="xq-content">正文</div><div class="xq-rt">侧栏</div></div></div>
+<div class="xq-widget">浮层</div>
+</div>
 </body></html>"""
 
 results, check = make_checker()
@@ -633,6 +776,42 @@ with sync_playwright() as p:
         except Exception as e:  # noqa: BLE001
             check("D/E 雪球共享几何与复检", False, repr(e))
 
+        # ---- E2: 整页容器不得被几何兜底当作主栏配对（否则版心居中导致整页右移） ----
+        try:
+            ctx, pg = open_page(browser, "xueqiu.com", "/4406887246/421560385",
+                                XQ_PAGE_WRAP_HTML, copy.deepcopy(DEFAULT_CONFIG), width=1200)
+            pg.wait_for_timeout(4500)
+            st = pg.evaluate("""() => {
+              const rect = (sel) => {
+                const el = document.querySelector(sel);
+                const r = el.getBoundingClientRect();
+                return { x: Math.round(r.left), w: Math.round(r.width) };
+              };
+              const page = document.querySelector('.xq-page');
+              const vw = document.documentElement.clientWidth;
+              return {
+                page: rect('.xq-page'),
+                center: Math.round((vw - 1150) / 2),
+                pageMain: page.getAttribute('data-wb-xq-main'),
+                pageSide: page.getAttribute('data-wb-xq-side'),
+                leftnav: rect('.xq-leftnav'),
+                content: rect('.xq-content'),
+                sideDisplay: getComputedStyle(document.querySelector('.xq-rt')).display,
+                widgetDisplay: getComputedStyle(document.querySelector('.xq-widget')).display
+              };
+            }""")
+            check("E2 整页容器不被当作主栏：保持 1150 居中、内容不右移",
+                  st["pageMain"] is None and st["pageSide"] is None
+                  and abs(st["page"]["w"] - 1150) <= 2
+                  and abs(st["page"]["x"] - st["center"]) <= 2
+                  and abs(st["leftnav"]["x"] - st["center"]) <= 2
+                  and abs(st["content"]["x"] - (st["center"] + 180)) <= 2, st)
+            check("E3 外层浮层不被误隐藏，内部侧栏仍由几何兜底隐藏",
+                  st["widgetDisplay"] != "none" and st["sideDisplay"] == "none", st)
+            ctx.close()
+        except Exception as e:  # noqa: BLE001
+            check("E2/E3 整页容器保护", False, repr(e))
+
         check("F1 无未捕获页面异常", len(errors) == 0, errors[:3])
 
         # ---- G: 新版知乎问题页（QuestionPage 布局）：回答区铺满主栏 + 卡片样式 ----
@@ -781,6 +960,7 @@ with sync_playwright() as p:
               return {
                 side: getComputedStyle(document.querySelector('#profile-side')).display,
                 header: rect('#ProfileHeader'),
+                headerMain: rect('#profile-header-main'),
                 main: rect('#profile-maincol'),
                 card: rect('#profile-card'),
                 shellW: Math.round(document.querySelector('#shell').getBoundingClientRect().width),
@@ -794,11 +974,13 @@ with sync_playwright() as p:
                   st["side"] == "none" and st["railSlotW"] == 0
                   and abs(st["shellW"] - st["vw"]) <= 2
                   and st["sw"] <= st["vw"] + 1, st)
-            check("I2 新版用户主页：头部、主列与动态卡片同宽 850 且居中（不再缩成半宽）",
-                  abs(st["header"]["w"] - 850) <= 2
+            check("I2 新版用户主页：头部外框保留两侧 padding（850+80）、内容区与主列 / 卡片同宽 850 且居中",
+                  abs(st["header"]["w"] - 930) <= 2
+                  and abs(st["headerMain"]["w"] - 850) <= 2
                   and abs(st["main"]["w"] - 850) <= 2
                   and abs(st["card"]["w"] - 850) <= 2
-                  and abs(st["header"]["x"] - st["main"]["x"]) <= 2
+                  and abs(st["headerMain"]["x"] - st["main"]["x"]) <= 2
+                  and abs(st["headerMain"]["x"] - st["card"]["x"]) <= 2
                   and abs(st["main"]["x"] - st["card"]["x"]) <= 2
                   and abs(st["main"]["x"] - round((st["vw"] - 850) / 2)) <= 2
                   and st["radius"] == "12px", st)
@@ -826,12 +1008,12 @@ with sync_playwright() as p:
                 sw: document.documentElement.scrollWidth
               };
             }""")
-            expect_w = st["vw"] - 48
-            check("J1 新版 UI 自适应宽度：主列 / 头部 / 卡片铺满视口减两侧留白且居中",
+            expect_w = st["vw"] - 160
+            check("J1 新版 UI 自适应宽度：主列 / 头部 / 卡片铺满视口减安全留白与两侧内边距且居中",
                   abs(st["main"]["w"] - expect_w) <= 3
                   and abs(st["header"]["w"] - expect_w) <= 3
                   and abs(st["card"]["w"] - expect_w) <= 3
-                  and abs(st["main"]["x"] - 24) <= 2
+                  and abs(st["main"]["x"] - 80) <= 2
                   and st["sw"] <= st["vw"] + 1, st)
             ctx.close()
 
@@ -1001,7 +1183,9 @@ with sync_playwright() as p:
                   and abs(st["head"]["x"] - st["answers"]["x"]) <= 2
                   and abs(st["head"]["x"] - round((st["vw"] - 850) / 2)) <= 2, st)
             check("M2 问题页首屏：局部重定义的布局变量被强制覆写，回答容器首帧即 850 居中",
-                  st["ssrVar"] == "max(320px,min(850px,calc(100vw - 48px)))"
+                  st["ssrVar"].startswith("max(320px,min(")
+                  and "850px" in st["ssrVar"]
+                  and "100vw - 80px" in st["ssrVar"]
                   and abs(st["answers"]["w"] - 850) <= 2
                   and abs(st["answers"]["x"] - round((st["vw"] - 850) / 2)) <= 2, st)
             ctx.close()
@@ -1129,6 +1313,123 @@ with sync_playwright() as p:
             ctx.close()
         except Exception as e:  # noqa: BLE001
             check("O 热榜点击预置问题路由标记（URL 后更新）", False, repr(e))
+
+        # ---- P: 首页 Tab 切换（关注 → 推荐 / 路由切热榜 / 无 URL 页内切换）回到顶部 ----
+        try:
+            ctx, pg = open_page(browser, "www.zhihu.com", "/follow",
+                                ZH_NEWUI_TABS_HTML, copy.deepcopy(DEFAULT_CONFIG), width=1400)
+            wait_for(pg, "() => !!document.querySelector('#wb-zh-wide-dyn')")
+            pg.wait_for_timeout(300)
+            pg.evaluate("() => window.scrollTo(0, 900)")
+            pg.wait_for_timeout(120)
+            before = pg.evaluate("() => ({ path: location.pathname, y: Math.round(window.pageYOffset) })")
+            pg.click("#tab-recommend")
+            wait_for(pg, "() => location.pathname === '/'", timeout=2000)
+            pg.wait_for_timeout(150)
+            after = pg.evaluate("""() => ({
+              path: location.pathname,
+              y: Math.round(window.pageYOffset || document.documentElement.scrollTop || 0),
+              item: !!document.querySelector('#rec-item')
+            })""")
+            check("P1 关注 → 推荐 Tab 切换：新 Tab 自动回到顶部",
+                  before["path"] == "/follow" and before["y"] >= 800
+                  and after["path"] == "/" and after["y"] <= 2 and after["item"],
+                  {"before": before, "after": after})
+            pg.evaluate("() => window.scrollTo(0, 800)")
+            pg.wait_for_timeout(120)
+            pg.evaluate("() => history.pushState({}, '', '/hot')")
+            wait_for(pg, "() => location.pathname === '/hot'", timeout=2000)
+            pg.wait_for_timeout(150)
+            hot = pg.evaluate("""() => ({
+              path: location.pathname,
+              y: Math.round(window.pageYOffset || document.documentElement.scrollTop || 0)
+            })""")
+            check("P2 路由 pushState 切到热榜 Tab：滚动位置回到顶部",
+                  hot["path"] == "/hot" and hot["y"] <= 2, hot)
+            pg.evaluate("() => window.scrollTo(0, 700)")
+            pg.wait_for_timeout(120)
+            pg.click("#tab-plain")
+            pg.wait_for_timeout(150)
+            plain = pg.evaluate("""() => ({
+              path: location.pathname,
+              y: Math.round(window.pageYOffset || document.documentElement.scrollTop || 0),
+              item: !!document.querySelector('#plain-item')
+            })""")
+            check("P3 不改 URL 的页内 Tab 点击：同样回到顶部",
+                  plain["path"] == "/hot" and plain["y"] <= 2 and plain["item"], plain)
+            ctx.close()
+        except Exception as e:  # noqa: BLE001
+            check("P 首页 Tab 切换回到顶部", False, repr(e))
+
+        # ---- Q: 用户主页吸顶头部：--container-width 含两侧 padding，插槽不被挤窄、按钮不换行 ----
+        try:
+            ctx, pg = open_page(browser, "www.zhihu.com", "/people/huang-wei-yan-30",
+                                ZH_NEWUI_PROFILE_STICKY_HTML, copy.deepcopy(DEFAULT_CONFIG), width=1110)
+            wait_for(pg, "() => document.documentElement.getAttribute('data-wb-zh-new') === '1'"
+                         " && !!document.querySelector('#shell[data-wb-zh-shell]')")
+            pg.wait_for_timeout(300)
+            st = pg.evaluate("""() => {
+              const rect = (sel) => {
+                const r = document.querySelector(sel).getBoundingClientRect();
+                return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
+              };
+              const rootW = (() => {
+                const d = document.createElement('div');
+                d.style.cssText = 'position:absolute;visibility:hidden;width:var(--container-width)';
+                document.body.appendChild(d);
+                const w = Math.round(d.getBoundingClientRect().width);
+                d.remove();
+                return w;
+              })();
+              const a = rect('#btn-follow');
+              const b = rect('#btn-message');
+              return {
+                rootW, outlet: rect('#houtlet'), head: rect('#sticky-head'),
+                tabs: rect('#sticky-tabs'), a, b,
+                logoDisplay: getComputedStyle(document.querySelector('.hlogo')).display,
+                mainCol: rect('#profile-maincol'),
+                vw: document.documentElement.clientWidth,
+                sw: document.documentElement.scrollWidth
+              };
+            }""")
+            check("Q1 新版 UI：--container-width = 主列 850 + 两侧 padding 80 = 930",
+                  st["rootW"] == 930, st)
+            check("Q2 吸顶头部插槽与主列同左边界、宽度不被挤窄",
+                  abs(st["outlet"]["x"] - st["mainCol"]["x"]) <= 2
+                  and abs(st["outlet"]["x"] - round((st["vw"] - 850) / 2)) <= 2
+                  and st["outlet"]["w"] >= 900, st)
+            check("Q3 操作按钮保持同行水平排列（第二个按钮不下移、不额外右偏）",
+                  abs(st["a"]["y"] - st["b"]["y"]) <= 1
+                  and st["b"]["x"] >= st["a"]["x"] + st["a"]["w"]
+                  and st["head"]["h"] <= 58, st)
+            check("Q4 个人主页吸顶头部展开时隐藏站点 Logo，避免与头像 / 内容列重叠",
+                  st["logoDisplay"] == "none", st)
+            pg.set_viewport_size({"width": 920, "height": 900})
+            pg.wait_for_timeout(400)
+            narrow = pg.evaluate("""() => {
+              const rect = (sel) => {
+                const r = document.querySelector(sel).getBoundingClientRect();
+                return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width) };
+              };
+              const a = rect('#btn-follow');
+              const b = rect('#btn-message');
+              return {
+                vw: document.documentElement.clientWidth,
+                sw: document.documentElement.scrollWidth,
+                outlet: rect('#houtlet'), tabs: rect('#sticky-tabs'),
+                mainCol: rect('#profile-maincol'), a, b
+              };
+            }""")
+            check("Q5 窄视口：主列按视口收缩不横向溢出，标签栏收缩滚动、按钮仍保持同行",
+                  narrow["sw"] <= narrow["vw"] + 16
+                  and abs(narrow["mainCol"]["w"] - 760) <= 3
+                  and abs(narrow["outlet"]["x"] - narrow["mainCol"]["x"]) <= 2
+                  and narrow["tabs"]["w"] < 656
+                  and abs(narrow["a"]["y"] - narrow["b"]["y"]) <= 1
+                  and narrow["b"]["x"] >= narrow["a"]["x"] + narrow["a"]["w"], narrow)
+            ctx.close()
+        except Exception as e:  # noqa: BLE001
+            check("Q 用户主页吸顶头部按钮不换行", False, repr(e))
     finally:
         browser.close()
 

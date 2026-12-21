@@ -11,8 +11,9 @@
     zhScanHit = false;
     zhDisplayDirty = true;
     zhLastRoute = location.pathname + location.search;
-    var zhOffRoutes = wbWatchRoutes(function () { zhOnRouteChange(); });
+    var zhOffRoutes = wbWatchRoutes(function (source) { zhOnRouteChange(source); });
     var zhOffLinks = wbWatchLinks(zhIsQuestionUrl, zhOnQuestionLinkClick);
+    var zhOffTabs = zhWatchTabClicks();
     zhPublishDiag(true);
     var offTask = everyTask(function () {
       try { zhWatchdog(); } catch (e) { /* ignore */ }
@@ -27,6 +28,7 @@
         clearTimeout(zhAnticipateTimer);
         zhAnticipateTimer = null;
       }
+      zhOffTabs();
       zhOffLinks();
       zhOffRoutes();
       zhPublishDiag(false);

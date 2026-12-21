@@ -10,8 +10,14 @@
 /* 页面组件栏宽由 html 上的 CSS 变量驱动，直接覆写变量；
  * --container-main-column-padding-x 不在 :root 清零：顶栏内的问题头部用它
  * 作为原生左右内边距，清零会让头部内容贴到页面最左侧；回答区所在
- * main.App-main 后代在下方按路由标记单独清零，避免宽度多出 80px */
-:root{--wb-zh-w:__ZH_W__!important;--container-width:var(--wb-zh-w)!important;--container-main-column-width:var(--wb-zh-w)!important;--right-sidebar-width:0px!important;--container-gap:0px!important;}
+ * main.App-main 后代在下方按路由标记单独清零，避免宽度多出 80px。
+ * --container-width 是页面的整宽（主列 + 两侧内边距 + 右栏），新版 UI 的
+ * 外壳与顶栏插槽 spacer 都按它计算；若只写成主列宽，会少掉两侧 padding，
+ * 顶栏内容区（如个人主页吸顶头部）被挤窄导致操作按钮换行偏移 */
+:root{--wb-zh-w:__ZH_W__!important;--container-width:calc(var(--wb-zh-w) + 2 * var(--container-main-column-padding-x, 0px))!important;--container-main-column-width:var(--wb-zh-w)!important;--right-sidebar-width:0px!important;--container-gap:0px!important;}
+/* 新版 UI 外壳左右各留 SafePadding(40px)，主区外层再含两侧 padding-x；
+ * 窄视口 / 自适应模式要把这部分从主列可用宽度里扣除，避免外壳横向溢出 */
+html[data-wb-zh-new="1"]{--wb-zh-w:max(320px,min(__ZH_W__,calc(100vw - 80px - 2 * var(--container-main-column-padding-x, 0px))))!important;}
 
 /* 外层容器 / 页面网格统一成单列，避免右侧栏隐藏后网格轨道仍占一半宽度 */
 :is(__ZH_CONTAINER_SEL__,.QuestionPage,.QuestionPage > div:has(.Question-mainColumn),.Profile-main,.Search-container,.CollectionsDetailPage,.CollectionsDetailPage > div:has(.CollectionsDetailPage-mainColumn),div:has(> .HotList)){width:100%!important;max-width:none!important;min-width:0!important;box-sizing:border-box!important;grid-template-columns:minmax(0,1fr)!important;column-gap:0!important;justify-content:center!important;padding-left:0!important;padding-right:0!important;margin-left:auto!important;margin-right:auto!important;}
@@ -27,8 +33,9 @@
  * 回答主列相同的版心宽度并居中，使其左边界与回答列对齐 */
 .QuestionPage > div:has(> h1){width:var(--wb-zh-w)!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;margin-left:auto!important;margin-right:auto!important;}
 
-/* 用户主页头部与主体同宽居中 */
-.Profile-main,#ProfileHeader{width:var(--wb-zh-w)!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;padding-left:0!important;padding-right:0!important;margin-left:auto!important;margin-right:auto!important;}
+/* 用户主页头部与主体同宽居中；头部外框原生包含左右 padding，
+ * 宽度按「主列宽 + 2 × padding」计算，内部由站点自身的 margin 对齐主列 */
+.Profile-main,#ProfileHeader{width:calc(var(--wb-zh-w) + 2 * var(--container-main-column-padding-x, 0px))!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;padding-left:0!important;padding-right:0!important;margin-left:auto!important;margin-right:auto!important;}
 
 /* 问题页首屏（SSR）：语义类名尚未出现，但布局仍由布局变量驱动，且局部元素会
  * 重定义这些变量（如 --container-main-column-width:694px）遮蔽 :root 覆写；
