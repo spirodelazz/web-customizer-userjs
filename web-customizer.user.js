@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页助手
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs
-// @version      2.38.3
+// @version      2.38.4
 // @description  网页助手（聚合版）：模块化开关与专属设置，内置回到顶部悬浮球、防页面自动跳顶、B站合集/列表随机播放、雪球优化与精简导航、X 隐藏右侧栏、知乎隐藏左右侧栏 / 自定义宽度 / 卡片式排版。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
@@ -425,7 +425,7 @@
 
   var STORAGE_KEY = "wb_web_customizer_config_v2";                   // 当前使用的存储键（v2 模块化结构）
   var LEGACY_KEYS = ["wb_web_customizer_config_v1", "wb_backtop_config_v1"]; // 历史存储键，首次读取时自动迁移
-  var CONFIG_SCHEMA = 2; // 配置结构修订号：低于它的旧配置做一次性迁移（如知乎默认宽度 800→850）
+  var CONFIG_SCHEMA = 3; // 配置结构修订号：低于它的旧配置做一次性迁移（如知乎 800→850、X 主栏 0→720）
   var BALL_SIZE = 44;
   var RING_RADIUS = 20;
   var RING_LEN = 2 * Math.PI * RING_RADIUS;
@@ -3729,8 +3729,11 @@
    * Tailwind 重写后的页面移除了 data-testid，主栏改为 <main>，右侧栏
    * 是主栏后面的同级 <aside>。两条规则同时覆盖新旧结构，纯 CSS 一次
    * 注入驱动，无需定时扫描与几何识别（零运行时开销）。
-   * 面板可把主栏宽度改为固定像素（0 = 保持 X 默认）：隐藏侧栏后宽屏下
-   * 正文仍被限制在 600px，右侧会留下大片空白，按需拉宽即可。
+   * 左侧导航默认隐藏 Chat / Calls / Grok 三个入口（按链接路径匹配，
+   * 不依赖界面语言与哈希类名）。
+   * 面板可把主栏宽度改为固定像素（默认 720，0 = 保持 X 默认）：新版
+   * 布局同时覆写 --x-main-column-width，把外框 max-width 收成「导航宽 +
+   * 主栏宽」使整体居中，两侧不再留下大片空白。
    * 模块关闭或黑名单生效时移除样式表，立即还原原状。
    * ========================================================== */
   var X_STYLE_ID = "wb-x-sidebar-style";
@@ -3750,7 +3753,8 @@
     if (!document.head) return;
     var existing = document.getElementById(X_STYLE_ID);
     var rules = [
-      '[data-testid="sidebarColumn"],main + aside{display:none!important;}'
+      '[data-testid="sidebarColumn"],main + aside{display:none!important;}',
+      'a[href^="/i/chat"],a[href^="/i/calls"],a[href^="/i/grok"]{display:none!important;}'
     ];
     var m = (config && config.modules.xSidebarHide) || {};
     var w = parseFloat(m.mainWidth);
@@ -3759,12 +3763,11 @@
       // 故同时给出 flex 简写：可伸可缩 + 基准 = w，配 max-width 兜住上限。
       rules.push('[data-testid="primaryColumn"]{width:' + w + 'px!important;' +
         "max-width:" + w + "px!important;flex:1 1 " + w + 'px!important;}');
-      // 新版 X 的 <main> 与其所在网格轨道都由 --x-main-column-width 驱动，
-      // 需同时覆写变量与主栏宽度；外框放开 max-width 给自定义宽度留出空间
-      rules.push('main:has(+ aside){width:' + w + 'px!important;max-width:' + w +
-        'px!important;flex:none!important;}');
+      // 新版 X 的 <main> 宽度与网格轨道都由外框上的 --x-main-column-width 驱动；
+      // 外框 max-width 收成「左侧导航 256px + 主栏宽」并保持 mx-auto 居中，
+      // 隐藏右侧栏后导航与时间线整体居中，不再在右侧留下大片空白
       rules.push('body > div:has(main + aside){--x-main-column-width:' + w +
-        'px!important;max-width:none!important;}');
+        'px!important;max-width:calc(256px + ' + w + 'px)!important;}');
     }
     var css = rules.join("\n");
     if (existing) {
@@ -3782,7 +3785,15 @@
     label: "X（推特）隐藏右侧栏",
     icon: "🐦",
     hosts: ["x.com", "twitter.com"],
-    defaults: { mainWidth: 0 }, // 主栏宽度 px；0 = 保持 X 默认
+    defaults: { mainWidth: 720 }, // 主栏宽度 px；0 = 保持 X 默认
+    // 旧版默认 0（X 原生 600px）一次性迁移到 720，升级后再手动设 0 保持不变
+    migrate: function (m, ctx) {
+      if (ctx && ctx.upgrading) {
+        var w = parseFloat(m.mainWidth);
+        if (!isFinite(w) || w === 0) m.mainWidth = 720;
+      }
+      return m;
+    },
     settings: [
       { key: "mainWidth", label: "主栏宽度 (px，0=X 默认)：", min: 0, max: 1600, step: 10 }
     ],

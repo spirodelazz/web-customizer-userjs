@@ -61,7 +61,15 @@ main{width:100%;max-width:var(--x-main-column-width);min-height:600px;background
 </style></head><body>
 <div class="x-frame" id="xframe">
   <div class="x-grid">
-    <header style="width:256px">nav</header>
+    <header style="width:256px">
+      <nav>
+        <a href="/home" id="xnav-home">Home</a>
+        <a href="/i/chat" id="xnav-chat">Chat</a>
+        <a href="/i/calls" id="xnav-calls">Calls</a>
+        <a href="/i/grok" id="xnav-grok">Grok</a>
+        <a href="/notifications" id="xnav-notif">Notifications</a>
+      </nav>
+    </header>
     <div class="x-wrap" id="xwrap">
       <main id="xmain">timeline</main>
       <aside class="x-right" id="xnewside">search / trends</aside>
@@ -196,10 +204,13 @@ with sync_playwright() as p:
                 const b = document.getElementById(id).getBoundingClientRect();
                 return { w: Math.round(b.width), x: Math.round(b.left) };
               };
+              const disp = (id) => getComputedStyle(document.getElementById(id)).display;
               return {
-                sideDisplay: getComputedStyle(document.getElementById('xnewside')).display,
-                overlayDisplay: getComputedStyle(document.getElementById('xoverlay')).display,
-                main: r('xmain'),
+                sideDisplay: disp('xnewside'),
+                overlayDisplay: disp('xoverlay'),
+                navHidden: ['xnav-chat', 'xnav-calls', 'xnav-grok'].map(disp),
+                navKept: ['xnav-home', 'xnav-notif'].map(disp),
+                main: r('xmain'), frame: r('xframe'),
                 sw: document.documentElement.scrollWidth,
                 vw: document.documentElement.clientWidth
               };
@@ -207,8 +218,14 @@ with sync_playwright() as p:
             check("D3 新版 X：移除 data-testid 后仍按 main + aside 隐藏右侧栏，浮层 aside 不误伤",
                   new_state["sideDisplay"] == "none"
                   and new_state["overlayDisplay"] != "none"
-                  and abs(new_state["main"]["w"] - 600) <= 2
+                  and all(d == "none" for d in new_state["navHidden"])
+                  and all(d != "none" for d in new_state["navKept"])
                   and new_state["sw"] <= new_state["vw"] + 1, new_state)
+            check("D4 新版 X：默认主栏加宽到 720 且导航 + 主栏外框整体居中",
+                  abs(new_state["main"]["w"] - 720) <= 2
+                  and abs(new_state["frame"]["w"] - 976) <= 2
+                  and abs(new_state["frame"]["x"] - (new_state["vw"] - 976) // 2) <= 2,
+                  new_state)
             ctx.close()
 
             cfg = copy.deepcopy(DEFAULT_CONFIG)
@@ -223,7 +240,7 @@ with sync_playwright() as p:
                 vw: document.documentElement.clientWidth
               };
             }""")
-            check("D4 新版 X：自定义主栏宽度通过 --x-main-column-width 生效且不横向溢出",
+            check("D5 新版 X：自定义主栏宽度通过 --x-main-column-width 生效且不横向溢出",
                   wide_state["sideDisplay"] == "none"
                   and abs(wide_state["mainW"] - 850) <= 2
                   and wide_state["sw"] <= wide_state["vw"] + 1, wide_state)

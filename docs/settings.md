@@ -4,7 +4,7 @@
 
 ```javascript
 {
-  schema: 2,             // 配置结构修订号（一次性迁移依据）
+  schema: 3,             // 配置结构修订号（一次性迁移依据）
   debug: false,          // 调试日志：true 时向 Console 输出关键事件
   theme: "auto",         // 界面主题：auto（跟随页面 / 系统）/ light / dark
   modules: {
@@ -12,7 +12,7 @@
     biliRandom:   { enabled: true },
     xueqiuWide:   { enabled: true, middleWidth: 0, maxWidth: 1000,
                     jumpGuard: true, minJump: 1200, quietMs: 800, hideSideNav: true },
-    xSidebarHide: { enabled: true, mainWidth: 0 },
+    xSidebarHide: { enabled: true, mainWidth: 720 },
     zhihuWide:    { enabled: true, contentWidth: 850, hideSideNav: true, cardStyle: true }
   }
 }
@@ -47,7 +47,7 @@
 | xueqiuWide | `minJump` | 跳顶判定下坠阈值 (px)： | number | `1200` | min 400 ~ max 8000，步进 100 |
 | xueqiuWide | `quietMs` | 点击 / 按键后静默 (ms)： | number | `800` | min 0 ~ max 3000，步进 100 |
 | xueqiuWide | `hideSideNav` | 精简左侧导航（隐藏行情 / 基金 / 私募 / 我的资产 / 创作者中心） | boolean | `true` | true / false |
-| xSidebarHide | `mainWidth` | 主栏宽度 (px，0=X 默认)： | number | `0` | min 0 ~ max 1600，步进 10 |
+| xSidebarHide | `mainWidth` | 主栏宽度 (px，0=X 默认)： | number | `720` | min 0 ~ max 1600，步进 10 |
 | zhihuWide | `contentWidth` | 中间内容宽度 (px，0=自适应铺满)： | number | `850` | min 0 ~ max 2000，步进 10 |
 | zhihuWide | `hideSideNav` | 隐藏左侧导航（创作按钮移到右下角） | boolean | `true` | true / false |
 | zhihuWide | `cardStyle` | 卡片式分隔回答 / 动态 | boolean | `true` | true / false |
@@ -76,7 +76,7 @@
 
 - **v1 扁平配置**：`wb_web_customizer_config_v1` / `wb_backtop_config_v1` 的 `features` 开关、`showThreshold`、`btnPos`、`blacklist`、`theme`、`debug` 迁移为模块化配置；两个旧键并存时合并（主配置覆盖较早的独立键，独立键独有的字段保留）。
 - **旧字段回收**：旧全局黑名单并入全站模块黑名单；与站点专属模块作用域有交集的旧模块 / 全局黑名单条目转为关闭该模块（无按子域名单独禁用的表达位）；已移除模块（如独立 `scrollGuard`）的命名空间在写回时清理。
-- **模块专属迁移**：由各模块的 `migrate(m, ctx)` 钩子负责，例如旧独立 `scrollGuard` 的开关 / 阈值并入 `xueqiuWide` 防跳顶设置（已有新键优先）；无 `schema` 的旧配置中 `zhihuWide.contentWidth === 800` 一次性升级为 `850`（升级后再手动设 800 保持不变）。
+- **模块专属迁移**：由各模块的 `migrate(m, ctx)` 钩子负责，例如旧独立 `scrollGuard` 的开关 / 阈值并入 `xueqiuWide` 防跳顶设置（已有新键优先）；旧 schema 配置中 `zhihuWide.contentWidth === 800` 一次性升级为 `850`、`xSidebarHide.mainWidth === 0` 一次性升级为 `720`（升级后再手动设回 800 / 0 保持不变）。
 - **宽松解析**：模块开关与布尔设置兼容 `0 / 1` 与 `"true" / "false"`；字符串数字按数字解析；配置整体是 JSON 字符串时先解析；`btnPos` 非数字或残缺时回退默认位置。
 
 ## 备份与恢复

@@ -52,6 +52,7 @@ flowchart TD
 - **模块迁移钩子**：模块专属的旧配置兼容写在 `defineModule({ migrate(m, ctx) })` 中，在默认值归一之前调用；`ctx` 提供 `{ schema, upgrading, legacy, legacyModules, legacyGlobalBlacklist, hostsHit(patterns) }`。框架只负责调用钩子与通用归一，不在 `registry.js` 硬编码模块 id：
   - `xueqiuWide.migrate`：旧独立 `scrollGuard` 的开关、黑名单、阈值并入 `jumpGuard / minJump / quietMs`（已有新键优先）；原独立 `xueqiuNav`（雪球精简左侧导航）已并入同一 `xueqiuWide` 模块，旧配置里的 `xueqiuNav.enabled` / 站点黑名单迁移到 `xueqiuWide.hideSideNav`（已有新键优先）；
   - `zhihuWide.migrate`：无 `schema` 的旧配置中 `contentWidth === 800` 一次性升级为 `850`；
+  - `xSidebarHide.migrate`：旧 `schema` 配置中默认值 `mainWidth === 0` 一次性升级为 `720`；
   - `backToTop.migrate`：校验 `btnPos` 坐标，损坏 / 缺失回退默认位置。
 - **写回触发**：读取旧键（`wb_web_customizer_config_v1` / `wb_backtop_config_v1`）、无 `modules` 的旧结构、`schema` 低于当前修订，或检测到旧字段（全局黑名单 / 已移除模块命名空间 / 站点专属模块旧黑名单）时，归一结果写回 `wb_web_customizer_config_v2`（旧键保留）。
 - **结构修订**：`CONFIG_SCHEMA` 为当前配置修订号；需要一次性迁移时提升该值并在对应模块的 `migrate` 里依据 `ctx.upgrading` 处理。
