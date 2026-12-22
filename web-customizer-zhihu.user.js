@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页助手 · 知乎
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs#zhihu
-// @version      2.38.5
+// @version      2.38.6
 // @description  网页助手知乎专版：隐藏左右侧栏、自定义中间内容宽度（默认 900px 居中）、左侧导航永久隐藏并保留右下角创作按钮、简约卡片式分隔回答。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
@@ -424,7 +424,7 @@
 
   var STORAGE_KEY = "wb_web_customizer_config_v2";                   // 当前使用的存储键（v2 模块化结构）
   var LEGACY_KEYS = ["wb_web_customizer_config_v1", "wb_backtop_config_v1"]; // 历史存储键，首次读取时自动迁移
-  var CONFIG_SCHEMA = 3; // 配置结构修订号：低于它的旧配置做一次性迁移（如知乎 800→850、X 主栏 0→720）
+  var CONFIG_SCHEMA = 3; // 配置结构修订号：低于它的旧配置做一次性迁移（如知乎默认宽度 800→850、X 主栏 0→720）
   var BALL_SIZE = 44;
   var RING_RADIUS = 20;
   var RING_LEN = 2 * Math.PI * RING_RADIUS;
@@ -445,6 +445,77 @@
       if (data === undefined) console.debug("[网页助手][" + tag + "] " + msg);
       else console.debug("[网页助手][" + tag + "] " + msg, data);
     } catch (e) { /* 无 console 时忽略 */ }
+  }
+
+  // 异常缓冲：关键路径的 catch 不再静默吞掉，记录最近 30 条供通用诊断导出；
+  // 仍只在 debug=true 时输出 Console，不影响普通用户。
+  var wbErrorLog = [];
+  function wbReportError(tag, e) {
+    var msg = (e && e.message) ? e.message : String(e);
+    var t = 0;
+    try { t = Math.round((typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now()); } catch (e2) { t = Date.now(); }
+    wbErrorLog.push({ t: t, tag: String(tag || ""), message: msg });
+    if (wbErrorLog.length > 30) wbErrorLog.shift();
+    wbDebug(tag, "执行异常：" + msg);
+  }
+
+  function wbVersion() {
+    try {
+      return (typeof GM_info === "object" && GM_info && GM_info.script && GM_info.script.version) || "?";
+    } catch (e) { return "?"; }
+  }
+
+  // 通用诊断快照：站点、版本、模块启用 / 激活状态、样式表 id、最近异常。
+  // 面板「导出诊断信息」与页面世界 __wbDiag() 共用；各站点模块可按需扩展专属诊断。
+  function wbCollectDiagnostic() {
+    var root = document.documentElement;
+    var styleIds = [];
+    var styleNodes = document.querySelectorAll('style[id^="wb-"]');
+    for (var i = 0; i < styleNodes.length; i++) styleIds.push(styleNodes[i].id);
+    var modules = MODULE_DEFS.map(function (def) {
+      var m = (config && config.modules && config.modules[def.id]) || {};
+      var st = moduleStates[def.id];
+      var settings = {};
+      for (var k in m) {
+        if (Object.prototype.hasOwnProperty.call(m, k)) settings[k] = m[k];
+      }
+      return {
+        id: def.id,
+        enabled: !!m.enabled,
+        active: !!(st && st.active),
+        enabledHere: isModuleEnabledHere(def.id),
+        status: moduleStatusHere(def.id),
+        settings: settings
+      };
+    });
+    return {
+      time: new Date().toISOString(),
+      url: location.href,
+      version: wbVersion(),
+      viewport: {
+        innerWidth: window.innerWidth || 0,
+        clientWidth: root ? root.clientWidth : 0,
+        devicePixelRatio: window.devicePixelRatio || 1
+      },
+      debug: !!(config && config.debug),
+      theme: (config && config.theme) || "auto",
+      modules: modules,
+      styles: styleIds,
+      errors: wbErrorLog.slice(-15)
+    };
+  }
+
+  function wbLogDiagnostic() {
+    var snap = wbCollectDiagnostic();
+    var txt = JSON.stringify(snap, null, 1);
+    try { console.log("[网页助手][诊断]\n" + txt); } catch (e) { /* ignore */ }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        var p = navigator.clipboard.writeText(txt);
+        if (p && p.catch) p.catch(function () { /* ignore */ });
+      }
+    } catch (e) { /* ignore */ }
+    return snap;
   }
 
   // 旧版兼容：站点专属模块没有模块黑名单，旧配置里对作用域站点的拉黑按「关闭该模块」回收
@@ -762,10 +833,10 @@
     var list = st.cleanup;
     st.cleanup = [];
     for (var i = list.length - 1; i >= 0; i--) {
-      try { list[i](); } catch (e) { /* 单个清理异常不影响其它清理 */ }
+      try { list[i](); } catch (e) { wbReportError("lifecycle", e); }
     }
     if (typeof def.deactivate === "function") {
-      try { def.deactivate(); } catch (e) { /* ignore */ }
+      try { def.deactivate(); } catch (e) { wbReportError("lifecycle", e); }
     }
   }
 
@@ -778,6 +849,7 @@
       if (typeof cleanup === "function") st.cleanup.push(cleanup);
       wbDebug("lifecycle", "激活模块 " + def.id);
     } catch (e) {
+      wbReportError("lifecycle", e);
       wbDebug("lifecycle", "激活失败 " + def.id, e && e.message);
       st.active = false; // 启动失败不留下半套监听
       disposeModule(def, st);
@@ -1657,7 +1729,7 @@
   // 重建/首次挂载：先只构建各模块的 UI，再按当前站点与配置激活模块
   function mountAll() {
     MODULE_DEFS.forEach(function (def) {
-      try { if (def.mount) def.mount(shadow); } catch (e) { /* 单模块异常不拖垮整体 */ }
+      try { if (def.mount) def.mount(shadow); } catch (e) { wbReportError("ui", e); }
     });
     syncModuleLifecycle();
   }
@@ -3407,7 +3479,7 @@
     prefs.appendChild(prefsRow);
     body.appendChild(prefs);
 
-    /* 配置管理：导出 / 导入 / 恢复默认 */
+    /* 配置管理：导出 / 导入 / 恢复默认 / 导出诊断 */
     var manage = el("div", "wb-manage");
     var manageTitle = el("div", "wb-section-title");
     manageTitle.textContent = "配置管理";
@@ -3416,6 +3488,7 @@
     backupRow.appendChild(panelActionButton("config-export", "导出配置"));
     backupRow.appendChild(panelActionButton("config-import", "导入配置"));
     backupRow.appendChild(panelActionButton("config-reset", "恢复默认"));
+    backupRow.appendChild(panelActionButton("config-diag", "导出诊断信息"));
     manage.appendChild(backupRow);
     var importInput = document.createElement("input");
     importInput.type = "file";
@@ -3517,7 +3590,10 @@
         var inp = panel.querySelector('[data-role="config-import"]');
         if (inp) { inp.value = ""; inp.click(); }
       } else if (act === "config-reset") resetConfigDefaults();
-      else if (act.indexOf("rmtag:") === 0) {
+      else if (act === "config-diag") {
+        wbLogDiagnostic();
+        toast("诊断信息已输出到 Console 并尝试复制到剪贴板");
+      } else if (act.indexOf("rmtag:") === 0) {
         var parts = act.split(":");
         removeBlacklistTag(parts[1], parseInt(parts[2], 10));
       } else if (act.indexOf("add:") === 0) addHostToTextarea(moduleTa(act.slice(4)));
@@ -3694,7 +3770,10 @@
     if (!def || !def.actions) return;
     for (var i = 0; i < def.actions.length; i++) {
       if (def.actions[i].id !== actionId) continue;
-      try { def.actions[i].run(); } catch (e) { toast("操作失败，请刷新页面后重试"); }
+      try { def.actions[i].run(); } catch (e) {
+        wbReportError("panel", e);
+        toast("操作失败，请刷新页面后重试");
+      }
       return;
     }
   }
@@ -3740,99 +3819,6 @@
     if (!h) return;
     h.textContent = dirty ? "● 有未保存的更改（Ctrl/Cmd+S 保存）" : "更改后点击「保存」生效";
     h.classList.toggle("dirty", dirty);
-  }
-
-  // 应用一份新的完整配置（导入 / 恢复默认共用）：归一化 → 写回存储 → 主题 / 模块生命周期刷新
-  function applyReplacedConfig(next, okMsg) {
-    config = normalizeConfig(next);
-    saveConfig();
-    wbApplyUiTheme();
-    syncModuleLifecycle();
-    MODULE_DEFS.forEach(function (def) {
-      if (!isModuleActive(def.id)) return;
-      try { if (def.refresh) def.refresh(); } catch (e) { /* ignore */ }
-    });
-    panelExpand = Object.create(null);
-    openPanel();
-    toast(okMsg);
-  }
-
-  function exportConfigFile() {
-    if (!config) return;
-    try {
-      var text = JSON.stringify(config, null, 2);
-      var blob = new Blob([text], { type: "application/json" });
-      var url = URL.createObjectURL(blob);
-      var a = document.createElement("a");
-      a.href = url;
-      a.download = "web-customizer-config.json";
-      a.style.display = "none";
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(function () {
-        if (a.parentNode) a.parentNode.removeChild(a);
-        URL.revokeObjectURL(url);
-      }, 0);
-      toast("配置已导出");
-    } catch (e) {
-      toast("导出失败，请检查浏览器下载权限");
-    }
-  }
-
-  var WB_IMPORT_MAX_BYTES = 1024 * 1024; // 配置文件上限 1 MB，避免误选大文件卡死面板
-
-  function validateImportedConfig(parsed) {
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return "不是有效的配置 JSON";
-    }
-    if (parsed.modules !== undefined && (
-      !parsed.modules || typeof parsed.modules !== "object" || Array.isArray(parsed.modules))) {
-      return "modules 字段应为对象";
-    }
-    if (parsed.schema !== undefined && (
-      typeof parsed.schema !== "number" || !isFinite(parsed.schema) || parsed.schema < 0)) {
-      return "schema 字段应为非负数字";
-    }
-    return "";
-  }
-
-  function importConfigFile(input) {
-    var file = input && input.files && input.files[0];
-    if (!file) return;
-    if (file.size > WB_IMPORT_MAX_BYTES) {
-      input.value = "";
-      toast("导入失败：配置文件超过 1 MB 上限");
-      return;
-    }
-    var doImport = true;
-    try {
-      doImport = window.confirm("导入配置会覆盖当前全部设置，确定继续？");
-    } catch (e) { doImport = true; }
-    if (!doImport) { input.value = ""; return; }
-    var reader = new FileReader();
-    reader.onload = function () {
-      var parsed = null;
-      try { parsed = JSON.parse(String(reader.result || "")); } catch (e) { parsed = null; }
-      var err = validateImportedConfig(parsed);
-      if (err) {
-        input.value = "";
-        toast("导入失败：" + err);
-        return;
-      }
-      input.value = "";
-      applyReplacedConfig(parsed, "配置已导入并生效");
-    };
-    reader.onerror = function () { input.value = ""; toast("导入失败：文件读取错误"); };
-    reader.readAsText(file);
-  }
-
-  function resetConfigDefaults() {
-    var ok = true;
-    try {
-      ok = window.confirm("确定恢复默认设置？将清空所有模块黑名单与自定义设置。");
-    } catch (e) { ok = true; }
-    if (!ok) return;
-    applyReplacedConfig({}, "已恢复默认设置");
   }
 
   function openPanel() {
@@ -3978,6 +3964,103 @@
     toast(fixed ? "已按允许范围修正 " + fixed + " 项设置" : "设置已保存");
   }
   /* ==========================================================
+   * 十六（续）、设置面板 · 配置管理
+   * 导出 / 导入 / 恢复默认与完整配置替换逻辑，和面板渲染拆分维护
+   * ========================================================== */
+  // 应用一份新的完整配置（导入 / 恢复默认共用）：归一化 → 写回存储 → 主题 / 模块生命周期刷新
+  function applyReplacedConfig(next, okMsg) {
+    config = normalizeConfig(next);
+    saveConfig();
+    wbApplyUiTheme();
+    syncModuleLifecycle();
+    MODULE_DEFS.forEach(function (def) {
+      if (!isModuleActive(def.id)) return;
+      try { if (def.refresh) def.refresh(); } catch (e) { wbReportError("panel", e); }
+    });
+    panelExpand = Object.create(null);
+    openPanel();
+    toast(okMsg);
+  }
+
+  function exportConfigFile() {
+    if (!config) return;
+    try {
+      var text = JSON.stringify(config, null, 2);
+      var blob = new Blob([text], { type: "application/json" });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = "web-customizer-config.json";
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () {
+        if (a.parentNode) a.parentNode.removeChild(a);
+        URL.revokeObjectURL(url);
+      }, 0);
+      toast("配置已导出");
+    } catch (e) {
+      wbReportError("panel", e);
+      toast("导出失败，请检查浏览器下载权限");
+    }
+  }
+
+  var WB_IMPORT_MAX_BYTES = 1024 * 1024; // 配置文件上限 1 MB，避免误选大文件卡死面板
+
+  function validateImportedConfig(parsed) {
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return "不是有效的配置 JSON";
+    }
+    if (parsed.modules !== undefined && (
+      !parsed.modules || typeof parsed.modules !== "object" || Array.isArray(parsed.modules))) {
+      return "modules 字段应为对象";
+    }
+    if (parsed.schema !== undefined && (
+      typeof parsed.schema !== "number" || !isFinite(parsed.schema) || parsed.schema < 0)) {
+      return "schema 字段应为非负数字";
+    }
+    return "";
+  }
+
+  function importConfigFile(input) {
+    var file = input && input.files && input.files[0];
+    if (!file) return;
+    if (file.size > WB_IMPORT_MAX_BYTES) {
+      input.value = "";
+      toast("导入失败：配置文件超过 1 MB 上限");
+      return;
+    }
+    var doImport = true;
+    try {
+      doImport = window.confirm("导入配置会覆盖当前全部设置，确定继续？");
+    } catch (e) { doImport = true; }
+    if (!doImport) { input.value = ""; return; }
+    var reader = new FileReader();
+    reader.onload = function () {
+      var parsed = null;
+      try { parsed = JSON.parse(String(reader.result || "")); } catch (e) { parsed = null; }
+      var err = validateImportedConfig(parsed);
+      if (err) {
+        input.value = "";
+        toast("导入失败：" + err);
+        return;
+      }
+      input.value = "";
+      applyReplacedConfig(parsed, "配置已导入并生效");
+    };
+    reader.onerror = function () { input.value = ""; toast("导入失败：文件读取错误"); };
+    reader.readAsText(file);
+  }
+
+  function resetConfigDefaults() {
+    var ok = true;
+    try {
+      ok = window.confirm("确定恢复默认设置？将清空所有模块黑名单与自定义设置。");
+    } catch (e) { ok = true; }
+    if (!ok) return;
+    applyReplacedConfig({}, "已恢复默认设置");
+  }
+  /* ==========================================================
    * 十七、初始化
    * ========================================================== */
   // 同一页面已有其它「网页助手」变体（聚合版 / 平台专版）在运行时整体让位：
@@ -3992,6 +4075,11 @@
       console.log("[网页助手] v" + ver + " 已加载");
     } catch (e) { /* 无 GM_info 时忽略 */ }
     config = loadConfig();
+    try {
+      if (typeof unsafeWindow !== "undefined" && unsafeWindow) {
+        unsafeWindow.__wbDiag = function () { return wbCollectDiagnostic(); };
+      }
+    } catch (e) { /* ignore */ }
     ensureShadowRoot();
     mountAll();
 

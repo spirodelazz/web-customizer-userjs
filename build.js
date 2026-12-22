@@ -45,7 +45,12 @@ var CORE_PARTS = [
   "src/core/styles.js",
   "src/core/ui.js"
 ];
-var TAIL_PARTS = ["src/core/panel.js", "src/core/init.js", "src/footer.user.js"];
+var TAIL_PARTS = [
+  "src/core/panel.js",
+  "src/core/panel-config.js",
+  "src/core/init.js",
+  "src/footer.user.js"
+];
 
 // 构建目标清单：每个目标声明产物、头部元数据分片、专属模块分片与应注册的模块 id。
 // 平台专版只包含对应平台模块（不含全站回到顶部），@match 由头部文件限定平台域名。

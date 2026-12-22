@@ -70,7 +70,7 @@
   // 重建/首次挂载：先只构建各模块的 UI，再按当前站点与配置激活模块
   function mountAll() {
     MODULE_DEFS.forEach(function (def) {
-      try { if (def.mount) def.mount(shadow); } catch (e) { /* 单模块异常不拖垮整体 */ }
+      try { if (def.mount) def.mount(shadow); } catch (e) { wbReportError("ui", e); }
     });
     syncModuleLifecycle();
   }

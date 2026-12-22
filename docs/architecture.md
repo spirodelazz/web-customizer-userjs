@@ -10,7 +10,7 @@ flowchart LR
   H["src/header*.user.js"] --> B
   C["src/core/*.js<br/>util / registry / scheduler<br/>layout-geometry / styles / ui / panel / init"] --> B
   M["目标模块分片<br/>src/modules/*.js"] --> B
-  B --> A1["web-customizer.user.js<br/>聚合版 · 6 模块"]
+  B --> A1["web-customizer.user.js<br/>聚合版 · 5 模块"]
   B --> A2["platform 专版 ×4<br/>zhihu / xueqiu / bilibili / x"]
   B -. 构建断言 .-> V["元数据 / 模块清单 / hosts / 顶层重名<br/>样式 id / 模块声明 / 版本一致<br/>诊断默认配置 / 文档模块表 / 语法"]
 ```
@@ -38,11 +38,12 @@ flowchart TD
 
 每个模块通过 `defineModule({ id, label, icon, hosts?, defaults, settings?, migrate?, mount, activate, deactivate?, refresh?, onScroll?, onResize?, actions?, renderSettings? })` 注册：
 
-- **作用域与判定**：`isModuleEnabledHere(id)` = 模块开关开启 && 非本机地址 &&（未声明 `hosts` 或当前域名命中 `hosts`）&& 不在本模块黑名单。判定结果按 hostname 缓存，`saveConfig()` 时失效。
+- **作用域与判定**：`isModuleEnabledHere(id)` = 模块开关开启 && 非本机地址 &&（未声明 `hosts` 或当前域名命中 `hosts`）&& 不在本模块黑名单 && 当前路径未被站点模块 `excludePaths` 排除。判定结果按 host + pathname 缓存，`saveConfig()` 或路径切换时失效。
 - **生命周期**：`mount` 只建 UI；`activate` 在模块于当前站点生效时启动任务 / 监听 / 样式并返回清理函数（或声明 `deactivate`）；关闭开关、拉黑、不在作用域或 UI 重建时框架调用 `deactivateAllModules()` 并逆序执行清理，页面还原原状；UI 重建后重新 `activate`，不泄漏资源。
 - **共享调度器**：`everyTask(fn, ms)` 注册周期任务，同函数只注册一次（重复调用更新周期）；`onBodyMutation(fn, filter?)` 订阅 body 子树变化，同函数只保留一条订阅；`observeLayoutResize(fn)` 通过共享 `ResizeObserver` 观察版面宽度变化（仅宽度变化派发、隐藏页跳过），供知乎 / 雪球在视口缩放与断点切换时即时重排并降低轮询频率。三者都返回注销函数，无任务时停掉共享定时器、无订阅时断开对应观察器；标签页切后台时直接清除共享定时器停表、回到前台重置所有任务周期并重启补跑。
 - **DOM 变更过滤**：`mutationRelevant(records, opts)` 支持 `ignoreTargetSel`（变更发生在其内部时忽略）、`ignoreNodeSel`（增删命中节点时忽略）、`onlyInside`（只看某元素内部）与 `force`（优先强制判定相关）；模块把它作为 `onBodyMutation` 的 `filter`，跳过正文 / 评论 / 卡片内容 / 弹窗等无关更新，减少防抖调度。
 - **共享路由能力**：`route-watch.js` 提供 `wbRouteKey()`、`wbWatchRoutes(onChange)` 与 `wbWatchLinks(matcher, onMatch)`——同时挂钩页面世界与本世界 `history.pushState` / `replaceState` 并监听 `popstate`，以及在捕获阶段预判站内链接点击（隔离沙箱拦不到主世界 history 时仍可提前预置目标路由状态），供知乎等单页路由模块复用。
+- **异常与诊断**：关键路径 catch 通过 `wbReportError(tag, e)` 记录最近 30 条异常（debug 开启时同时输出 Console）；`wbCollectDiagnostic()`（页面世界 `__wbDiag()`）汇总版本、站点、模块启用 / 激活状态、样式表 id 与异常缓冲，面板「配置管理 → 导出诊断信息」调用 `wbLogDiagnostic()` 输出到 Console 并尝试写入剪贴板；知乎另有结构契约专属诊断 `__wbZhDiag()`。
 
 - **首帧预注入与路由即时应用**：脚本以 `@run-at document-start` 运行；知乎优化在该阶段通过 `readEarlyModuleConfig(moduleId, defaults, settings)` 按模块的 `defaults` / `settings` 元数据直接读取原始存储（不触发配置归一写回，避免丢失未注册模块命名空间；类型与范围校验复用 `normalizeSettingValue`，与 `defineModule` 共用同一份声明），预先写入宽度 CSS 变量、左导航隐藏、问题页 / 热榜铺满与卡片规则，并预置 `data-wb-zh-nav` / `data-wb-zh-card` 标记。激活后用共享 `wbWatchRoutes` 监听页面世界与本世界 `history` 及 `popstate`、用 `wbWatchLinks` 在捕获阶段识别指向 `/question/` 的站内链接并预置 `data-wb-zh-q`（未实际跳转时按真实路径纠正），覆盖站点先提交 DOM 再更新 URL 的时序；变更过滤在地址已切换时强制派发，路由变化与宽限期内的 DOM 变更跳过 500ms 防抖立即应用，消除热榜 → 问题页跳转时的原生布局闪烁。
 

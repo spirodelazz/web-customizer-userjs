@@ -2,6 +2,17 @@
 
 本项目所有版本变更记录。版本号遵循语义化版本，最新条目在最前。
 
+## [2.38.6] - 2026-12-22
+
+按优先级落地体验优化、可观测性与工程质量改进：
+
+- **X 首屏预注入**：`xSidebarHide` 新增 `document-start` 早期样式注入（与 `defineModule` 共用同一份默认值 / 设置元数据，并尊重 `excludePaths`），首帧直接按最终布局渲染，消除右侧栏闪现、侧栏 256px → 72px 收起动画；折叠规则添加 `transition:none` 避免晚生效时的动画抖动。
+- **X 行为可配置**：新增 `collapseSideNav`（折叠左侧导航为图标窄栏）与 `hideNavExtras`（隐藏左侧导航 Chat / Calls / Grok）两个布尔设置，默认开启；主栏默认宽度仍为 720px，折叠关闭时保留 256px 完整导航与兜底居中。
+- **新版 X 真实快照回归**：新增 `diagnostic/snapshots/snapshot-x-timeline.json`（真实新版 X 页面脱敏快照），`test-dom-snapshots.py` 校验侧栏隐藏与默认 720px 主栏，`test-visual-baselines.py` 纳入其几何基线（快照 7 份）。
+- **异常可观测性与通用诊断**：关键路径 catch 改为 `wbReportError` 记录最近 30 条异常（debug 开启时输出 Console）；新增 `wbCollectDiagnostic()` / `wbLogDiagnostic()`，页面世界暴露 `__wbDiag()`，面板「配置管理」新增「导出诊断信息」按钮（输出到 Console 并尝试复制到剪贴板）。
+- **结构拆分**：设置面板配置管理（导出 / 导入 / 恢复默认 / 配置替换）拆到 `src/core/panel-config.js`；面板本身已在首次打开时懒加载。
+- **测试与文档**：单元测试改为从产物读取当前 `CONFIG_SCHEMA` 常量（新增迁移用例不再硬编码 schema 数字）；修正架构文档的模块数（6 → 5）与启用缓存口径（host + pathname）等过时描述。平台专版冒烟增至 16 项，真实快照回归 21 项，视觉基线 7 项；单元测试 54 项。
+
 ## [2.38.5] - 2026-12-22
 
 优化新版 X（推特）左侧导航展示：

@@ -46,7 +46,8 @@ DEFAULT_CONFIG = {
         "xueqiuWide": {"enabled": True, "middleWidth": 0, "maxWidth": 1000,
                        "jumpGuard": True, "minJump": 1200, "quietMs": 800,
                        "hideSideNav": True},
-        "xSidebarHide": {"enabled": True, "mainWidth": 720},
+        "xSidebarHide": {"enabled": True, "mainWidth": 720,
+                         "collapseSideNav": True, "hideNavExtras": True},
         "zhihuWide": {"enabled": True, "contentWidth": 850, "hideSideNav": True, "cardStyle": True}
     }
 }

@@ -120,7 +120,8 @@ web-customizer-userjs/
 │   │   ├── layout-geometry.js       共享几何识别：主栏 + 侧栏扫描 / 配对 / 复检 / 清理
 │   │   ├── styles.js                Shadow DOM 全部样式、CSS 变量主题与焦点样式
 │   │   ├── ui.js                    Shadow DOM 宿主、通用拖拽、Toast
-│   │   ├── panel.js                 设置面板（首次打开时懒构建）
+│   │   ├── panel.js                 设置面板渲染 / 表单校验 / 交互（首次打开时懒构建）
+│   │   ├── panel-config.js          设置面板配置管理（导出 / 导入 / 恢复默认 / 配置替换）
 │   │   └── init.js                  初始化与油猴菜单
 │   └── modules/
 │       ├── back-to-top.js           回到顶部悬浮球（含 migrate 钩子校验 btnPos）
@@ -131,7 +132,7 @@ web-customizer-userjs/
 │       ├── xueqiu-common.js         雪球模块共享选择器（忽略区域 / 变更过滤）
 │       ├── xueqiu-wide.js           雪球优化：隐藏右侧栏并拉宽正文 + 防页面自动跳顶（含 scrollGuard 并入钩子）
 │       ├── xueqiu-nav.js            雪球优化内部子能力：精简左侧导航（随 xueqiuWide 开关生效）
-│       ├── x-sidebar.js             X（推特）隐藏右侧栏
+│       ├── x-sidebar.js             X（推特）隐藏右侧栏（document-start 预注入 + 面板开关）
 │       ├── zhihu-contract.js        知乎结构契约表 / 选择器 / 共享状态 / 几何兜底实例
 │       ├── zhihu-base.css           知乎基础样式（构建时编译为 WB_CSS_ZHIHU_BASE）
 │       ├── zhihu-width.css          知乎动态宽度样式模板（编译为 WB_CSS_ZHIHU_WIDTH）

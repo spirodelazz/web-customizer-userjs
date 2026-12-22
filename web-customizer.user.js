@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页助手
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs
-// @version      2.38.5
+// @version      2.38.6
 // @description  网页助手（聚合版）：模块化开关与专属设置，内置回到顶部悬浮球、防页面自动跳顶、B站合集/列表随机播放、雪球优化与精简导航、X 隐藏右侧栏、知乎隐藏左右侧栏 / 自定义宽度 / 卡片式排版。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
@@ -425,7 +425,7 @@
 
   var STORAGE_KEY = "wb_web_customizer_config_v2";                   // 当前使用的存储键（v2 模块化结构）
   var LEGACY_KEYS = ["wb_web_customizer_config_v1", "wb_backtop_config_v1"]; // 历史存储键，首次读取时自动迁移
-  var CONFIG_SCHEMA = 3; // 配置结构修订号：低于它的旧配置做一次性迁移（如知乎 800→850、X 主栏 0→720）
+  var CONFIG_SCHEMA = 3; // 配置结构修订号：低于它的旧配置做一次性迁移（如知乎默认宽度 800→850、X 主栏 0→720）
   var BALL_SIZE = 44;
   var RING_RADIUS = 20;
   var RING_LEN = 2 * Math.PI * RING_RADIUS;
@@ -446,6 +446,77 @@
       if (data === undefined) console.debug("[网页助手][" + tag + "] " + msg);
       else console.debug("[网页助手][" + tag + "] " + msg, data);
     } catch (e) { /* 无 console 时忽略 */ }
+  }
+
+  // 异常缓冲：关键路径的 catch 不再静默吞掉，记录最近 30 条供通用诊断导出；
+  // 仍只在 debug=true 时输出 Console，不影响普通用户。
+  var wbErrorLog = [];
+  function wbReportError(tag, e) {
+    var msg = (e && e.message) ? e.message : String(e);
+    var t = 0;
+    try { t = Math.round((typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now()); } catch (e2) { t = Date.now(); }
+    wbErrorLog.push({ t: t, tag: String(tag || ""), message: msg });
+    if (wbErrorLog.length > 30) wbErrorLog.shift();
+    wbDebug(tag, "执行异常：" + msg);
+  }
+
+  function wbVersion() {
+    try {
+      return (typeof GM_info === "object" && GM_info && GM_info.script && GM_info.script.version) || "?";
+    } catch (e) { return "?"; }
+  }
+
+  // 通用诊断快照：站点、版本、模块启用 / 激活状态、样式表 id、最近异常。
+  // 面板「导出诊断信息」与页面世界 __wbDiag() 共用；各站点模块可按需扩展专属诊断。
+  function wbCollectDiagnostic() {
+    var root = document.documentElement;
+    var styleIds = [];
+    var styleNodes = document.querySelectorAll('style[id^="wb-"]');
+    for (var i = 0; i < styleNodes.length; i++) styleIds.push(styleNodes[i].id);
+    var modules = MODULE_DEFS.map(function (def) {
+      var m = (config && config.modules && config.modules[def.id]) || {};
+      var st = moduleStates[def.id];
+      var settings = {};
+      for (var k in m) {
+        if (Object.prototype.hasOwnProperty.call(m, k)) settings[k] = m[k];
+      }
+      return {
+        id: def.id,
+        enabled: !!m.enabled,
+        active: !!(st && st.active),
+        enabledHere: isModuleEnabledHere(def.id),
+        status: moduleStatusHere(def.id),
+        settings: settings
+      };
+    });
+    return {
+      time: new Date().toISOString(),
+      url: location.href,
+      version: wbVersion(),
+      viewport: {
+        innerWidth: window.innerWidth || 0,
+        clientWidth: root ? root.clientWidth : 0,
+        devicePixelRatio: window.devicePixelRatio || 1
+      },
+      debug: !!(config && config.debug),
+      theme: (config && config.theme) || "auto",
+      modules: modules,
+      styles: styleIds,
+      errors: wbErrorLog.slice(-15)
+    };
+  }
+
+  function wbLogDiagnostic() {
+    var snap = wbCollectDiagnostic();
+    var txt = JSON.stringify(snap, null, 1);
+    try { console.log("[网页助手][诊断]\n" + txt); } catch (e) { /* ignore */ }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        var p = navigator.clipboard.writeText(txt);
+        if (p && p.catch) p.catch(function () { /* ignore */ });
+      }
+    } catch (e) { /* ignore */ }
+    return snap;
   }
 
   // 旧版兼容：站点专属模块没有模块黑名单，旧配置里对作用域站点的拉黑按「关闭该模块」回收
@@ -763,10 +834,10 @@
     var list = st.cleanup;
     st.cleanup = [];
     for (var i = list.length - 1; i >= 0; i--) {
-      try { list[i](); } catch (e) { /* 单个清理异常不影响其它清理 */ }
+      try { list[i](); } catch (e) { wbReportError("lifecycle", e); }
     }
     if (typeof def.deactivate === "function") {
-      try { def.deactivate(); } catch (e) { /* ignore */ }
+      try { def.deactivate(); } catch (e) { wbReportError("lifecycle", e); }
     }
   }
 
@@ -779,6 +850,7 @@
       if (typeof cleanup === "function") st.cleanup.push(cleanup);
       wbDebug("lifecycle", "激活模块 " + def.id);
     } catch (e) {
+      wbReportError("lifecycle", e);
       wbDebug("lifecycle", "激活失败 " + def.id, e && e.message);
       st.active = false; // 启动失败不留下半套监听
       disposeModule(def, st);
@@ -1658,7 +1730,7 @@
   // 重建/首次挂载：先只构建各模块的 UI，再按当前站点与配置激活模块
   function mountAll() {
     MODULE_DEFS.forEach(function (def) {
-      try { if (def.mount) def.mount(shadow); } catch (e) { /* 单模块异常不拖垮整体 */ }
+      try { if (def.mount) def.mount(shadow); } catch (e) { wbReportError("ui", e); }
     });
     syncModuleLifecycle();
   }
@@ -3729,15 +3801,22 @@
    * Tailwind 重写后的页面移除了 data-testid，主栏改为 <main>，右侧栏
    * 是主栏后面的同级 <aside>。两条规则同时覆盖新旧结构，纯 CSS 一次
    * 注入驱动，无需定时扫描与几何识别（零运行时开销）。
-   * 左侧导航默认隐藏 Chat / Calls / Grok 三个入口（按链接路径匹配，
-   * 不依赖界面语言与哈希类名）。
+   * 左侧导航可隐藏 Chat / Calls / Grok 三个入口（按链接路径匹配，不依赖
+   * 界面语言与哈希类名），并可复用 X 原生折叠态（--x-sidebar-open:0）把
+   * 导航收成 72px 图标窄栏（保留原生悬停提示与无障碍标签）。
    * 面板可把主栏宽度改为固定像素（默认 720，0 = 保持 X 默认）：新版
-   * 布局复用 X 原生折叠态（--x-sidebar-open:0），把左侧导航收成 72px 图标窄栏
-   * （保留原生悬停提示与无障碍标签），外框 max-width 收成「72px + 主栏宽」使
-   * 窄栏与时间线整体居中，两侧不再留下大片空白。
-   * 模块关闭或黑名单生效时移除样式表，立即还原原状。
+   * 布局同时覆写 --x-main-column-width，把外框 max-width 收成「导航宽 +
+   * 主栏宽」使窄栏与时间线整体居中，两侧不再留下大片空白。
+   * 样式在 document-start 阶段即按早期配置预注入，首屏直接按最终布局渲染，
+   * 不出现右侧栏闪现与侧栏收起动画；模块关闭或黑名单生效时移除样式表还原。
    * ========================================================== */
   var X_STYLE_ID = "wb-x-sidebar-style";
+  var X_DEFAULTS = { mainWidth: 720, collapseSideNav: true, hideNavExtras: true };
+  var X_SETTINGS = [
+    { key: "mainWidth", label: "主栏宽度 (px，0=X 默认)：", min: 0, max: 1600, step: 10 },
+    { key: "collapseSideNav", label: "折叠左侧导航为图标窄栏", type: "boolean" },
+    { key: "hideNavExtras", label: "隐藏左侧导航 Chat / Calls / Grok", type: "boolean" }
+  ];
 
   // x.com 与旧域名 twitter.com（含子域）
   function isXHost() {
@@ -3749,15 +3828,11 @@
     if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
   }
 
-  function applyXSidebarHide() {
-    if (!isXHost()) return; // 其他站点零开销
-    if (!document.head) return;
-    var existing = document.getElementById(X_STYLE_ID);
-    var rules = [
-      '[data-testid="sidebarColumn"],main + aside{display:none!important;}',
-      'a[href^="/i/chat"],a[href^="/i/calls"],a[href^="/i/grok"]{display:none!important;}'
-    ];
-    var m = (config && config.modules.xSidebarHide) || {};
+  function xSidebarCss(m) {
+    var rules = ['[data-testid="sidebarColumn"],main + aside{display:none!important;}'];
+    if (m.hideNavExtras !== false) {
+      rules.push('a[href^="/i/chat"],a[href^="/i/calls"],a[href^="/i/grok"]{display:none!important;}');
+    }
     var w = parseFloat(m.mainWidth);
     if (w > 0) {
       // 旧版 X 的列布局由 flex 定宽（flex-basis），只写 width 会被 flex 基准覆盖，
@@ -3765,19 +3840,30 @@
       rules.push('[data-testid="primaryColumn"]{width:' + w + 'px!important;' +
         "max-width:" + w + "px!important;flex:1 1 " + w + 'px!important;}');
       // 新版 X 的 <main> 宽度与网格轨道都由外框上的 --x-main-column-width 驱动；
-      // 复用 X 原生侧栏折叠变量把导航收成 72px 图标窄栏（找不到折叠变量时保留
-      // 256px 完整导航兜底），外框 max-width 收成「导航宽 + 主栏宽」并保持
-      // mx-auto 居中，窄栏与时间线整体居中且图标保留悬停提示 / 无障碍标签
+      // 先给出完整导航兜底，找不到折叠变量时也能按配置宽度居中
       rules.push('body > div:has(main + aside){--x-main-column-width:' + w +
         'px!important;max-width:calc(256px + ' + w + 'px)!important;}');
-      rules.push('body > div:has(main + aside):has([class*="--x-sidebar-open:1"]){' +
-        'max-width:calc(72px + ' + w + 'px)!important;}');
-      rules.push('body > div:has(main + aside):has([class*="--x-sidebar-open:1"]) ' +
-        '[class*="--x-sidebar-open:1"]{--x-sidebar-open:0!important;}');
     }
-    var css = rules.join("\n");
+    if (m.collapseSideNav !== false) {
+      // 复用 X 原生侧栏折叠变量把导航收成 72px 图标窄栏；transition:none 避免
+      // 样式晚于首帧生效时出现收起动画。外框 max-width 直接引用变量，0=默认宽度
+      // （600px）时也能与窄栏一起居中
+      rules.push('body > div:has(main + aside):has([class*="--x-sidebar-open:1"]){' +
+        'max-width:calc(72px + var(--x-main-column-width, 600px))!important;}');
+      rules.push('body > div:has(main + aside):has([class*="--x-sidebar-open:1"]) ' +
+        '[class*="--x-sidebar-open:1"]{--x-sidebar-open:0!important;transition:none!important;}');
+    }
+    return rules.join("\n");
+  }
+
+  function applyXSidebarHide() {
+    if (!isXHost()) return; // 其他站点零开销
+    if (!document.head) return;
+    var existing = document.getElementById(X_STYLE_ID);
+    var m = (config && config.modules.xSidebarHide) || X_DEFAULTS;
+    var css = xSidebarCss(m);
     if (existing) {
-      if (existing.textContent !== css) existing.textContent = css; // 宽度改过才写，避免无意义回流
+      if (existing.textContent !== css) existing.textContent = css; // 配置改过才写，避免无意义回流
       return;
     }
     var style = document.createElement("style");
@@ -3791,7 +3877,7 @@
     label: "X（推特）隐藏右侧栏",
     icon: "🐦",
     hosts: ["x.com", "twitter.com"],
-    defaults: { mainWidth: 720 }, // 主栏宽度 px；0 = 保持 X 默认
+    defaults: X_DEFAULTS,
     // 旧版默认 0（X 原生 600px）一次性迁移到 720，升级后再手动设 0 保持不变
     migrate: function (m, ctx) {
       if (ctx && ctx.upgrading) {
@@ -3800,9 +3886,7 @@
       }
       return m;
     },
-    settings: [
-      { key: "mainWidth", label: "主栏宽度 (px，0=X 默认)：", min: 0, max: 1600, step: 10 }
-    ],
+    settings: X_SETTINGS,
     // 纯 CSS 应用：激活时注入，停用时由返回的清理函数撤下样式表
     activate: function () {
       if (!isXHost()) return null;
@@ -3812,6 +3896,53 @@
     refresh: function () { applyXSidebarHide(); }
   });
 
+  /* ---------------- document-start 早期预注入 ---------------- */
+  // 在首帧渲染前写入静态样式（隐藏侧栏 / 导航入口 / 折叠窄栏 / 主栏宽度），
+  // 避免新版 X 出现「右侧栏闪现 → 消失、侧栏 256px → 72px 收起」的首屏抖动。
+  // 早期配置读取与 defineModule 共用 X_DEFAULTS / X_SETTINGS 同一份元数据。
+  function xEarlyExcluded() {
+    try {
+      var saved = readStoredConfig(STORAGE_KEY);
+      var raw = saved && saved.modules && saved.modules.xSidebarHide;
+      if (!raw || !Array.isArray(raw.excludePaths)) return false;
+      for (var i = 0; i < raw.excludePaths.length; i++) {
+        if (pathMatchesPattern(location.pathname, raw.excludePaths[i])) return true;
+      }
+    } catch (e) { /* ignore */ }
+    return false;
+  }
+
+  function xSetCss(css) {
+    if (!document.head) return false;
+    var el = document.getElementById(X_STYLE_ID);
+    if (!el) {
+      el = document.createElement("style");
+      el.id = X_STYLE_ID;
+      document.head.appendChild(el);
+    }
+    if (el.textContent !== css) el.textContent = css;
+    return true;
+  }
+
+  function xEarlyBoot() {
+    if (!isXHost()) return;
+    var m = null;
+    try { m = readEarlyModuleConfig("xSidebarHide", X_DEFAULTS, X_SETTINGS); } catch (e) { m = null; }
+    if (!m || xEarlyExcluded()) return;
+    var css = xSidebarCss(m);
+    if (xSetCss(css)) return;
+    var tries = 0;
+    var timer = setInterval(function () {
+      tries++;
+      if (xSetCss(css) || tries > 300) clearInterval(timer);
+    }, 10);
+    document.addEventListener("DOMContentLoaded", function () {
+      clearInterval(timer);
+      xSetCss(css);
+    }, { once: true });
+  }
+
+  xEarlyBoot();
   /* ==========================================================
    * 十五、模块：知乎优化（配置命名空间 modules.zhihuWide）
    * 隐藏右侧栏 + 自定义中间内容宽度（内嵌能力，无独立开关）
@@ -5439,7 +5570,7 @@
     prefs.appendChild(prefsRow);
     body.appendChild(prefs);
 
-    /* 配置管理：导出 / 导入 / 恢复默认 */
+    /* 配置管理：导出 / 导入 / 恢复默认 / 导出诊断 */
     var manage = el("div", "wb-manage");
     var manageTitle = el("div", "wb-section-title");
     manageTitle.textContent = "配置管理";
@@ -5448,6 +5579,7 @@
     backupRow.appendChild(panelActionButton("config-export", "导出配置"));
     backupRow.appendChild(panelActionButton("config-import", "导入配置"));
     backupRow.appendChild(panelActionButton("config-reset", "恢复默认"));
+    backupRow.appendChild(panelActionButton("config-diag", "导出诊断信息"));
     manage.appendChild(backupRow);
     var importInput = document.createElement("input");
     importInput.type = "file";
@@ -5549,7 +5681,10 @@
         var inp = panel.querySelector('[data-role="config-import"]');
         if (inp) { inp.value = ""; inp.click(); }
       } else if (act === "config-reset") resetConfigDefaults();
-      else if (act.indexOf("rmtag:") === 0) {
+      else if (act === "config-diag") {
+        wbLogDiagnostic();
+        toast("诊断信息已输出到 Console 并尝试复制到剪贴板");
+      } else if (act.indexOf("rmtag:") === 0) {
         var parts = act.split(":");
         removeBlacklistTag(parts[1], parseInt(parts[2], 10));
       } else if (act.indexOf("add:") === 0) addHostToTextarea(moduleTa(act.slice(4)));
@@ -5726,7 +5861,10 @@
     if (!def || !def.actions) return;
     for (var i = 0; i < def.actions.length; i++) {
       if (def.actions[i].id !== actionId) continue;
-      try { def.actions[i].run(); } catch (e) { toast("操作失败，请刷新页面后重试"); }
+      try { def.actions[i].run(); } catch (e) {
+        wbReportError("panel", e);
+        toast("操作失败，请刷新页面后重试");
+      }
       return;
     }
   }
@@ -5772,99 +5910,6 @@
     if (!h) return;
     h.textContent = dirty ? "● 有未保存的更改（Ctrl/Cmd+S 保存）" : "更改后点击「保存」生效";
     h.classList.toggle("dirty", dirty);
-  }
-
-  // 应用一份新的完整配置（导入 / 恢复默认共用）：归一化 → 写回存储 → 主题 / 模块生命周期刷新
-  function applyReplacedConfig(next, okMsg) {
-    config = normalizeConfig(next);
-    saveConfig();
-    wbApplyUiTheme();
-    syncModuleLifecycle();
-    MODULE_DEFS.forEach(function (def) {
-      if (!isModuleActive(def.id)) return;
-      try { if (def.refresh) def.refresh(); } catch (e) { /* ignore */ }
-    });
-    panelExpand = Object.create(null);
-    openPanel();
-    toast(okMsg);
-  }
-
-  function exportConfigFile() {
-    if (!config) return;
-    try {
-      var text = JSON.stringify(config, null, 2);
-      var blob = new Blob([text], { type: "application/json" });
-      var url = URL.createObjectURL(blob);
-      var a = document.createElement("a");
-      a.href = url;
-      a.download = "web-customizer-config.json";
-      a.style.display = "none";
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(function () {
-        if (a.parentNode) a.parentNode.removeChild(a);
-        URL.revokeObjectURL(url);
-      }, 0);
-      toast("配置已导出");
-    } catch (e) {
-      toast("导出失败，请检查浏览器下载权限");
-    }
-  }
-
-  var WB_IMPORT_MAX_BYTES = 1024 * 1024; // 配置文件上限 1 MB，避免误选大文件卡死面板
-
-  function validateImportedConfig(parsed) {
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return "不是有效的配置 JSON";
-    }
-    if (parsed.modules !== undefined && (
-      !parsed.modules || typeof parsed.modules !== "object" || Array.isArray(parsed.modules))) {
-      return "modules 字段应为对象";
-    }
-    if (parsed.schema !== undefined && (
-      typeof parsed.schema !== "number" || !isFinite(parsed.schema) || parsed.schema < 0)) {
-      return "schema 字段应为非负数字";
-    }
-    return "";
-  }
-
-  function importConfigFile(input) {
-    var file = input && input.files && input.files[0];
-    if (!file) return;
-    if (file.size > WB_IMPORT_MAX_BYTES) {
-      input.value = "";
-      toast("导入失败：配置文件超过 1 MB 上限");
-      return;
-    }
-    var doImport = true;
-    try {
-      doImport = window.confirm("导入配置会覆盖当前全部设置，确定继续？");
-    } catch (e) { doImport = true; }
-    if (!doImport) { input.value = ""; return; }
-    var reader = new FileReader();
-    reader.onload = function () {
-      var parsed = null;
-      try { parsed = JSON.parse(String(reader.result || "")); } catch (e) { parsed = null; }
-      var err = validateImportedConfig(parsed);
-      if (err) {
-        input.value = "";
-        toast("导入失败：" + err);
-        return;
-      }
-      input.value = "";
-      applyReplacedConfig(parsed, "配置已导入并生效");
-    };
-    reader.onerror = function () { input.value = ""; toast("导入失败：文件读取错误"); };
-    reader.readAsText(file);
-  }
-
-  function resetConfigDefaults() {
-    var ok = true;
-    try {
-      ok = window.confirm("确定恢复默认设置？将清空所有模块黑名单与自定义设置。");
-    } catch (e) { ok = true; }
-    if (!ok) return;
-    applyReplacedConfig({}, "已恢复默认设置");
   }
 
   function openPanel() {
@@ -6010,6 +6055,103 @@
     toast(fixed ? "已按允许范围修正 " + fixed + " 项设置" : "设置已保存");
   }
   /* ==========================================================
+   * 十六（续）、设置面板 · 配置管理
+   * 导出 / 导入 / 恢复默认与完整配置替换逻辑，和面板渲染拆分维护
+   * ========================================================== */
+  // 应用一份新的完整配置（导入 / 恢复默认共用）：归一化 → 写回存储 → 主题 / 模块生命周期刷新
+  function applyReplacedConfig(next, okMsg) {
+    config = normalizeConfig(next);
+    saveConfig();
+    wbApplyUiTheme();
+    syncModuleLifecycle();
+    MODULE_DEFS.forEach(function (def) {
+      if (!isModuleActive(def.id)) return;
+      try { if (def.refresh) def.refresh(); } catch (e) { wbReportError("panel", e); }
+    });
+    panelExpand = Object.create(null);
+    openPanel();
+    toast(okMsg);
+  }
+
+  function exportConfigFile() {
+    if (!config) return;
+    try {
+      var text = JSON.stringify(config, null, 2);
+      var blob = new Blob([text], { type: "application/json" });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = "web-customizer-config.json";
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () {
+        if (a.parentNode) a.parentNode.removeChild(a);
+        URL.revokeObjectURL(url);
+      }, 0);
+      toast("配置已导出");
+    } catch (e) {
+      wbReportError("panel", e);
+      toast("导出失败，请检查浏览器下载权限");
+    }
+  }
+
+  var WB_IMPORT_MAX_BYTES = 1024 * 1024; // 配置文件上限 1 MB，避免误选大文件卡死面板
+
+  function validateImportedConfig(parsed) {
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return "不是有效的配置 JSON";
+    }
+    if (parsed.modules !== undefined && (
+      !parsed.modules || typeof parsed.modules !== "object" || Array.isArray(parsed.modules))) {
+      return "modules 字段应为对象";
+    }
+    if (parsed.schema !== undefined && (
+      typeof parsed.schema !== "number" || !isFinite(parsed.schema) || parsed.schema < 0)) {
+      return "schema 字段应为非负数字";
+    }
+    return "";
+  }
+
+  function importConfigFile(input) {
+    var file = input && input.files && input.files[0];
+    if (!file) return;
+    if (file.size > WB_IMPORT_MAX_BYTES) {
+      input.value = "";
+      toast("导入失败：配置文件超过 1 MB 上限");
+      return;
+    }
+    var doImport = true;
+    try {
+      doImport = window.confirm("导入配置会覆盖当前全部设置，确定继续？");
+    } catch (e) { doImport = true; }
+    if (!doImport) { input.value = ""; return; }
+    var reader = new FileReader();
+    reader.onload = function () {
+      var parsed = null;
+      try { parsed = JSON.parse(String(reader.result || "")); } catch (e) { parsed = null; }
+      var err = validateImportedConfig(parsed);
+      if (err) {
+        input.value = "";
+        toast("导入失败：" + err);
+        return;
+      }
+      input.value = "";
+      applyReplacedConfig(parsed, "配置已导入并生效");
+    };
+    reader.onerror = function () { input.value = ""; toast("导入失败：文件读取错误"); };
+    reader.readAsText(file);
+  }
+
+  function resetConfigDefaults() {
+    var ok = true;
+    try {
+      ok = window.confirm("确定恢复默认设置？将清空所有模块黑名单与自定义设置。");
+    } catch (e) { ok = true; }
+    if (!ok) return;
+    applyReplacedConfig({}, "已恢复默认设置");
+  }
+  /* ==========================================================
    * 十七、初始化
    * ========================================================== */
   // 同一页面已有其它「网页助手」变体（聚合版 / 平台专版）在运行时整体让位：
@@ -6024,6 +6166,11 @@
       console.log("[网页助手] v" + ver + " 已加载");
     } catch (e) { /* 无 GM_info 时忽略 */ }
     config = loadConfig();
+    try {
+      if (typeof unsafeWindow !== "undefined" && unsafeWindow) {
+        unsafeWindow.__wbDiag = function () { return wbCollectDiagnostic(); };
+      }
+    } catch (e) { /* ignore */ }
     ensureShadowRoot();
     mountAll();
 

@@ -248,6 +248,32 @@ with sync_playwright() as p:
                   and abs(wide_state["mainW"] - 850) <= 2
                   and wide_state["sw"] <= wide_state["vw"] + 1, wide_state)
             ctx.close()
+
+            cfg = copy.deepcopy(DEFAULT_CONFIG)
+            cfg["modules"]["xSidebarHide"]["collapseSideNav"] = False
+            cfg["modules"]["xSidebarHide"]["hideNavExtras"] = False
+            ctx, pg = open_page(browser, "x.com", X_NEW_HTML, X, cfg)
+            opt_state = pg.evaluate("""() => {
+              const r = (id) => {
+                const b = document.getElementById(id).getBoundingClientRect();
+                return { w: Math.round(b.width), x: Math.round(b.left) };
+              };
+              const disp = (id) => getComputedStyle(document.getElementById(id)).display;
+              return {
+                navHidden: ['xnav-chat', 'xnav-calls', 'xnav-grok'].map(disp),
+                main: r('xmain'), frame: r('xframe'), left: r('xleft'),
+                sw: document.documentElement.scrollWidth,
+                vw: document.documentElement.clientWidth
+              };
+            }""")
+            check("D6 新版 X：关闭折叠 / 隐藏入口开关后保留完整导航与全部入口，主栏仍居中",
+                  all(d != "none" for d in opt_state["navHidden"])
+                  and abs(opt_state["left"]["w"] - 256) <= 2
+                  and abs(opt_state["main"]["w"] - 720) <= 2
+                  and abs(opt_state["frame"]["w"] - 976) <= 2
+                  and abs(opt_state["frame"]["x"] - (opt_state["vw"] - 976) // 2) <= 2
+                  and opt_state["sw"] <= opt_state["vw"] + 1, opt_state)
+            ctx.close()
         except Exception as e:
             check("D X 专版流程", False, str(e))
 
@@ -283,7 +309,26 @@ with sync_playwright() as p:
         except Exception as e:
             check("F1 互斥流程", False, str(e))
 
-        check("G1 无未捕获页面异常", len(errors) == 0, errors[:3])
+        ctx, pg = open_page(browser, "x.com", X_NEW_HTML, X)
+        diag = pg.evaluate("""() => {
+          const snap = typeof window.__wbDiag === 'function' ? window.__wbDiag() : null;
+          return {
+            fn: typeof window.__wbDiag,
+            snap: snap ? {
+              hasModule: Array.isArray(snap.modules) && snap.modules.some(m => m.id === 'xSidebarHide'),
+              active: snap.modules.some(m => m.id === 'xSidebarHide' && m.active),
+              styles: snap.styles,
+              errors: snap.errors
+            } : null
+          };
+        }""")
+        check("G1 通用诊断：__wbDiag 暴露模块状态、样式表与异常缓冲",
+              diag["fn"] == "function" and diag["snap"] is not None
+              and diag["snap"]["hasModule"] and diag["snap"]["active"]
+              and "wb-x-sidebar-style" in diag["snap"]["styles"]
+              and isinstance(diag["snap"]["errors"], list), diag)
+        ctx.close()
+        check("G2 无未捕获页面异常", len(errors) == 0, errors[:3])
     finally:
         browser.close()
 

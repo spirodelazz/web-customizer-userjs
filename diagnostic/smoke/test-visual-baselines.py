@@ -117,8 +117,9 @@ def measure(browser, snap, script_text):
       } else if (kind && kind.indexOf("bilibili") === 0) {
         out.shuffleBtn = !!q('#wb-shuffle-btn');
       } else if (kind === "x-timeline") {
-        const el = q('[data-testid="sidebarColumn"]');
+        const el = q('[data-testid="sidebarColumn"]') || q('main + aside');
         out.sidebarHidden = !el || getComputedStyle(el).display === 'none';
+        out.xMain = box(q('main'));
       }
       return out;
     }""", snap.get("kind") or "other")

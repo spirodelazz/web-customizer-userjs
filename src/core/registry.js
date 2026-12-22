@@ -34,7 +34,7 @@
 
   var STORAGE_KEY = "wb_web_customizer_config_v2";                   // 当前使用的存储键（v2 模块化结构）
   var LEGACY_KEYS = ["wb_web_customizer_config_v1", "wb_backtop_config_v1"]; // 历史存储键，首次读取时自动迁移
-  var CONFIG_SCHEMA = 3; // 配置结构修订号：低于它的旧配置做一次性迁移（如知乎 800→850、X 主栏 0→720）
+  var CONFIG_SCHEMA = 3; // 配置结构修订号：低于它的旧配置做一次性迁移（如知乎默认宽度 800→850、X 主栏 0→720）
   var BALL_SIZE = 44;
   var RING_RADIUS = 20;
   var RING_LEN = 2 * Math.PI * RING_RADIUS;
@@ -55,6 +55,77 @@
       if (data === undefined) console.debug("[网页助手][" + tag + "] " + msg);
       else console.debug("[网页助手][" + tag + "] " + msg, data);
     } catch (e) { /* 无 console 时忽略 */ }
+  }
+
+  // 异常缓冲：关键路径的 catch 不再静默吞掉，记录最近 30 条供通用诊断导出；
+  // 仍只在 debug=true 时输出 Console，不影响普通用户。
+  var wbErrorLog = [];
+  function wbReportError(tag, e) {
+    var msg = (e && e.message) ? e.message : String(e);
+    var t = 0;
+    try { t = Math.round((typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now()); } catch (e2) { t = Date.now(); }
+    wbErrorLog.push({ t: t, tag: String(tag || ""), message: msg });
+    if (wbErrorLog.length > 30) wbErrorLog.shift();
+    wbDebug(tag, "执行异常：" + msg);
+  }
+
+  function wbVersion() {
+    try {
+      return (typeof GM_info === "object" && GM_info && GM_info.script && GM_info.script.version) || "?";
+    } catch (e) { return "?"; }
+  }
+
+  // 通用诊断快照：站点、版本、模块启用 / 激活状态、样式表 id、最近异常。
+  // 面板「导出诊断信息」与页面世界 __wbDiag() 共用；各站点模块可按需扩展专属诊断。
+  function wbCollectDiagnostic() {
+    var root = document.documentElement;
+    var styleIds = [];
+    var styleNodes = document.querySelectorAll('style[id^="wb-"]');
+    for (var i = 0; i < styleNodes.length; i++) styleIds.push(styleNodes[i].id);
+    var modules = MODULE_DEFS.map(function (def) {
+      var m = (config && config.modules && config.modules[def.id]) || {};
+      var st = moduleStates[def.id];
+      var settings = {};
+      for (var k in m) {
+        if (Object.prototype.hasOwnProperty.call(m, k)) settings[k] = m[k];
+      }
+      return {
+        id: def.id,
+        enabled: !!m.enabled,
+        active: !!(st && st.active),
+        enabledHere: isModuleEnabledHere(def.id),
+        status: moduleStatusHere(def.id),
+        settings: settings
+      };
+    });
+    return {
+      time: new Date().toISOString(),
+      url: location.href,
+      version: wbVersion(),
+      viewport: {
+        innerWidth: window.innerWidth || 0,
+        clientWidth: root ? root.clientWidth : 0,
+        devicePixelRatio: window.devicePixelRatio || 1
+      },
+      debug: !!(config && config.debug),
+      theme: (config && config.theme) || "auto",
+      modules: modules,
+      styles: styleIds,
+      errors: wbErrorLog.slice(-15)
+    };
+  }
+
+  function wbLogDiagnostic() {
+    var snap = wbCollectDiagnostic();
+    var txt = JSON.stringify(snap, null, 1);
+    try { console.log("[网页助手][诊断]\n" + txt); } catch (e) { /* ignore */ }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        var p = navigator.clipboard.writeText(txt);
+        if (p && p.catch) p.catch(function () { /* ignore */ });
+      }
+    } catch (e) { /* ignore */ }
+    return snap;
   }
 
   // 旧版兼容：站点专属模块没有模块黑名单，旧配置里对作用域站点的拉黑按「关闭该模块」回收
@@ -372,10 +443,10 @@
     var list = st.cleanup;
     st.cleanup = [];
     for (var i = list.length - 1; i >= 0; i--) {
-      try { list[i](); } catch (e) { /* 单个清理异常不影响其它清理 */ }
+      try { list[i](); } catch (e) { wbReportError("lifecycle", e); }
     }
     if (typeof def.deactivate === "function") {
-      try { def.deactivate(); } catch (e) { /* ignore */ }
+      try { def.deactivate(); } catch (e) { wbReportError("lifecycle", e); }
     }
   }
 
@@ -388,6 +459,7 @@
       if (typeof cleanup === "function") st.cleanup.push(cleanup);
       wbDebug("lifecycle", "激活模块 " + def.id);
     } catch (e) {
+      wbReportError("lifecycle", e);
       wbDebug("lifecycle", "激活失败 " + def.id, e && e.message);
       st.active = false; // 启动失败不留下半套监听
       disposeModule(def, st);

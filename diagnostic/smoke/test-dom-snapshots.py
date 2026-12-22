@@ -131,8 +131,10 @@ PROBE_JS = r"""() => {
       }).length,
     xqNavMarks: document.querySelectorAll('[data-wb-xqnav]').length,
     biliBtn: !!document.querySelector('#wb-shuffle-btn'),
+    xMain: rect(document.querySelector('main')),
     xSide: (() => {
-      const el = document.querySelector('[data-testid="sidebarColumn"]');
+      const el = document.querySelector('[data-testid="sidebarColumn"]')
+        || document.querySelector('main + aside');
       return el ? getComputedStyle(el).display : null;
     })()
   };
@@ -224,6 +226,10 @@ def main():
                     elif kind == "x-timeline":
                         check("%s：X 右侧栏隐藏" % name, st["xSide"] in ("none", None),
                               {"sidebarDisplay": st["xSide"]})
+                        if st["xMain"]:
+                            check("%s：新版 X 主栏按默认 720px 加宽" % name,
+                                  abs(st["xMain"]["w"] - 720) <= 4,
+                                  {"xMain": st["xMain"]})
                     ctx.close()
                 except Exception as e:  # noqa: BLE001
                     check("%s：真实快照回归" % name, False, repr(e))

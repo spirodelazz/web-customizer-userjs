@@ -441,7 +441,7 @@
     prefs.appendChild(prefsRow);
     body.appendChild(prefs);
 
-    /* 配置管理：导出 / 导入 / 恢复默认 */
+    /* 配置管理：导出 / 导入 / 恢复默认 / 导出诊断 */
     var manage = el("div", "wb-manage");
     var manageTitle = el("div", "wb-section-title");
     manageTitle.textContent = "配置管理";
@@ -450,6 +450,7 @@
     backupRow.appendChild(panelActionButton("config-export", "导出配置"));
     backupRow.appendChild(panelActionButton("config-import", "导入配置"));
     backupRow.appendChild(panelActionButton("config-reset", "恢复默认"));
+    backupRow.appendChild(panelActionButton("config-diag", "导出诊断信息"));
     manage.appendChild(backupRow);
     var importInput = document.createElement("input");
     importInput.type = "file";
@@ -551,7 +552,10 @@
         var inp = panel.querySelector('[data-role="config-import"]');
         if (inp) { inp.value = ""; inp.click(); }
       } else if (act === "config-reset") resetConfigDefaults();
-      else if (act.indexOf("rmtag:") === 0) {
+      else if (act === "config-diag") {
+        wbLogDiagnostic();
+        toast("诊断信息已输出到 Console 并尝试复制到剪贴板");
+      } else if (act.indexOf("rmtag:") === 0) {
         var parts = act.split(":");
         removeBlacklistTag(parts[1], parseInt(parts[2], 10));
       } else if (act.indexOf("add:") === 0) addHostToTextarea(moduleTa(act.slice(4)));
@@ -728,7 +732,10 @@
     if (!def || !def.actions) return;
     for (var i = 0; i < def.actions.length; i++) {
       if (def.actions[i].id !== actionId) continue;
-      try { def.actions[i].run(); } catch (e) { toast("操作失败，请刷新页面后重试"); }
+      try { def.actions[i].run(); } catch (e) {
+        wbReportError("panel", e);
+        toast("操作失败，请刷新页面后重试");
+      }
       return;
     }
   }
@@ -774,99 +781,6 @@
     if (!h) return;
     h.textContent = dirty ? "● 有未保存的更改（Ctrl/Cmd+S 保存）" : "更改后点击「保存」生效";
     h.classList.toggle("dirty", dirty);
-  }
-
-  // 应用一份新的完整配置（导入 / 恢复默认共用）：归一化 → 写回存储 → 主题 / 模块生命周期刷新
-  function applyReplacedConfig(next, okMsg) {
-    config = normalizeConfig(next);
-    saveConfig();
-    wbApplyUiTheme();
-    syncModuleLifecycle();
-    MODULE_DEFS.forEach(function (def) {
-      if (!isModuleActive(def.id)) return;
-      try { if (def.refresh) def.refresh(); } catch (e) { /* ignore */ }
-    });
-    panelExpand = Object.create(null);
-    openPanel();
-    toast(okMsg);
-  }
-
-  function exportConfigFile() {
-    if (!config) return;
-    try {
-      var text = JSON.stringify(config, null, 2);
-      var blob = new Blob([text], { type: "application/json" });
-      var url = URL.createObjectURL(blob);
-      var a = document.createElement("a");
-      a.href = url;
-      a.download = "web-customizer-config.json";
-      a.style.display = "none";
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(function () {
-        if (a.parentNode) a.parentNode.removeChild(a);
-        URL.revokeObjectURL(url);
-      }, 0);
-      toast("配置已导出");
-    } catch (e) {
-      toast("导出失败，请检查浏览器下载权限");
-    }
-  }
-
-  var WB_IMPORT_MAX_BYTES = 1024 * 1024; // 配置文件上限 1 MB，避免误选大文件卡死面板
-
-  function validateImportedConfig(parsed) {
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return "不是有效的配置 JSON";
-    }
-    if (parsed.modules !== undefined && (
-      !parsed.modules || typeof parsed.modules !== "object" || Array.isArray(parsed.modules))) {
-      return "modules 字段应为对象";
-    }
-    if (parsed.schema !== undefined && (
-      typeof parsed.schema !== "number" || !isFinite(parsed.schema) || parsed.schema < 0)) {
-      return "schema 字段应为非负数字";
-    }
-    return "";
-  }
-
-  function importConfigFile(input) {
-    var file = input && input.files && input.files[0];
-    if (!file) return;
-    if (file.size > WB_IMPORT_MAX_BYTES) {
-      input.value = "";
-      toast("导入失败：配置文件超过 1 MB 上限");
-      return;
-    }
-    var doImport = true;
-    try {
-      doImport = window.confirm("导入配置会覆盖当前全部设置，确定继续？");
-    } catch (e) { doImport = true; }
-    if (!doImport) { input.value = ""; return; }
-    var reader = new FileReader();
-    reader.onload = function () {
-      var parsed = null;
-      try { parsed = JSON.parse(String(reader.result || "")); } catch (e) { parsed = null; }
-      var err = validateImportedConfig(parsed);
-      if (err) {
-        input.value = "";
-        toast("导入失败：" + err);
-        return;
-      }
-      input.value = "";
-      applyReplacedConfig(parsed, "配置已导入并生效");
-    };
-    reader.onerror = function () { input.value = ""; toast("导入失败：文件读取错误"); };
-    reader.readAsText(file);
-  }
-
-  function resetConfigDefaults() {
-    var ok = true;
-    try {
-      ok = window.confirm("确定恢复默认设置？将清空所有模块黑名单与自定义设置。");
-    } catch (e) { ok = true; }
-    if (!ok) return;
-    applyReplacedConfig({}, "已恢复默认设置");
   }
 
   function openPanel() {

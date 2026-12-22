@@ -13,6 +13,11 @@
       console.log("[网页助手] v" + ver + " 已加载");
     } catch (e) { /* 无 GM_info 时忽略 */ }
     config = loadConfig();
+    try {
+      if (typeof unsafeWindow !== "undefined" && unsafeWindow) {
+        unsafeWindow.__wbDiag = function () { return wbCollectDiagnostic(); };
+      }
+    } catch (e) { /* ignore */ }
     ensureShadowRoot();
     mountAll();
 

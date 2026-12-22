@@ -35,6 +35,7 @@ function loadSandbox(store, file) {
     /\}\)\(\);\s*$/,
     [
       "  globalThis.__wbDefs = MODULE_DEFS;",
+      "  globalThis.__wbConfigSchema = CONFIG_SCHEMA;",
       "  globalThis.__wbNormalizeConfig = normalizeConfig;",
       "  globalThis.__wbMigrateLegacy = migrateLegacy;",
       "  globalThis.__wbLoadConfig = loadConfig;",
@@ -75,6 +76,9 @@ function loadSandbox(store, file) {
 function loadModuleDefs() {
   return loadSandbox().__wbDefs;
 }
+
+// 直接读取构建产物的当前配置 schema，后续升级无需逐个改写测试里的魔法数字
+const SCHEMA = loadSandbox().__wbConfigSchema;
 
 test("构建产物：模块声明通过 validateModuleSpecs 校验", () => {
   const defs = loadModuleDefs();
@@ -121,7 +125,7 @@ test("配置归一：debug 与 theme 字段保留 / 非法值回退默认", () =
   const sb = loadSandbox();
   const norm = sb.__wbNormalizeConfig;
   assert.deepEqual(norm({ debug: true, theme: "dark", modules: {} }), {
-    schema: 3,
+    schema: SCHEMA,
     debug: true,
     theme: "dark",
     modules: norm({ modules: {} }).modules
@@ -210,14 +214,14 @@ test("配置加载：JSON 字符串化配置可解析，损坏字符串回退默
 test("旧版配置迁移：独立 scrollGuard 模块并入 xueqiuWide 设置", () => {
   const norm = loadSandbox().__wbNormalizeConfig;
   const off = norm({
-    schema: 3,
+    schema: SCHEMA,
     modules: { scrollGuard: { enabled: false, minJump: 2500, quietMs: 1500 } }
   }).modules.xueqiuWide;
   assert.equal(off.jumpGuard, false);
   assert.equal(off.minJump, 2500);
   assert.equal(off.quietMs, 1500);
 
-  const kept = norm({ schema: 3, modules: { scrollGuard: { enabled: true, minJump: 2000 } } })
+  const kept = norm({ schema: SCHEMA, modules: { scrollGuard: { enabled: true, minJump: 2000 } } })
     .modules.xueqiuWide;
   assert.equal(kept.jumpGuard, true);
   assert.equal(kept.minJump, 2000);
@@ -225,7 +229,7 @@ test("旧版配置迁移：独立 scrollGuard 模块并入 xueqiuWide 设置", (
 
   // 已有新键优先于旧模块
   const newer = norm({
-    schema: 3,
+    schema: SCHEMA,
     modules: {
       scrollGuard: { enabled: false, quietMs: 100 },
       xueqiuWide: { jumpGuard: true, quietMs: 2000 }
@@ -236,7 +240,7 @@ test("旧版配置迁移：独立 scrollGuard 模块并入 xueqiuWide 设置", (
 
   // 旧 scrollGuard 黑名单命中作用域站点等价于关闭防跳顶
   const black = norm({
-    schema: 3,
+    schema: SCHEMA,
     modules: { scrollGuard: { enabled: true, blacklist: ["xueqiu.com"] } }
   }).modules.xueqiuWide;
   assert.equal(black.jumpGuard, false);
@@ -245,7 +249,7 @@ test("旧版配置迁移：独立 scrollGuard 模块并入 xueqiuWide 设置", (
 test("旧版配置迁移：全局黑名单并入全站模块、命中作用域站点关闭站点专属模块", () => {
   const norm = loadSandbox().__wbNormalizeConfig;
   const out = norm({
-    schema: 3,
+    schema: SCHEMA,
     globalBlacklist: ["B.com", "a.com", "xueqiu.com"],
     modules: { backToTop: { blacklist: ["a.com", "c.com"] } }
   });
@@ -256,7 +260,7 @@ test("旧版配置迁移：全局黑名单并入全站模块、命中作用域�
 
   // 旧版站点专属模块自带的模块黑名单：与作用域域名有交集即关闭
   const old = norm({
-    schema: 3,
+    schema: SCHEMA,
     modules: {
       biliRandom: { blacklist: ["www.bilibili.com"] },
       xSidebarHide: { blacklist: ["x.com"] },
@@ -271,7 +275,7 @@ test("旧版配置迁移：全局黑名单并入全站模块、命中作用域�
 
   // 旧配置里已移除的独立 xueqiuNav 模块键会被丢弃，其开关 / 黑名单迁移为 hideSideNav
   const merged = norm({
-    schema: 3,
+    schema: SCHEMA,
     modules: { xueqiuNav: { enabled: false }, xueqiuWide: { enabled: true } }
   });
   assert.equal(merged.modules.xueqiuNav, undefined);
@@ -283,7 +287,7 @@ test("旧版配置迁移：全局黑名单并入全站模块、命中作用域�
   );
 
   const navBlacklisted = norm({
-    schema: 3,
+    schema: SCHEMA,
     modules: { xueqiuNav: { blacklist: ["xueqiu.com"] } }
   });
   assert.equal(
@@ -293,14 +297,14 @@ test("旧版配置迁移：全局黑名单并入全站模块、命中作用域�
   );
 
   const navEnabled = norm({
-    schema: 3,
+    schema: SCHEMA,
     modules: { xueqiuNav: { enabled: true, blacklist: ["baidu.com"] } }
   });
   assert.equal(navEnabled.modules.xueqiuWide.hideSideNav, true, "旧导航启用时默认保留精简导航");
 
   // 新键优先：xueqiuWide.hideSideNav 已存在时不被旧 xueqiuNav 覆盖
   const preferred = norm({
-    schema: 3,
+    schema: SCHEMA,
     modules: { xueqiuNav: { enabled: false }, xueqiuWide: { hideSideNav: true } }
   });
   assert.equal(preferred.modules.xueqiuWide.hideSideNav, true);
@@ -309,7 +313,7 @@ test("旧版配置迁移：全局黑名单并入全站模块、命中作用域�
 test("配置归一：站点模块保留 excludePaths（保留大小写、去重并规范化前导斜杠）", () => {
   const norm = loadSandbox().__wbNormalizeConfig;
   const out = norm({
-    schema: 3,
+    schema: SCHEMA,
     modules: {
       zhihuWide: { excludePaths: ["question/", "/Question/*", "/question"] },
       xueqiuWide: { excludePaths: "not-array" }
@@ -335,7 +339,7 @@ test("旧版配置迁移：默认宽度 800 按 schema 一次性升级到 850", 
   );
   // 已写入当前 schema 后用户主动设 800 保持不变
   assert.equal(
-    norm({ schema: 3, modules: { zhihuWide: { contentWidth: 800 } } }).modules.zhihuWide
+    norm({ schema: SCHEMA, modules: { zhihuWide: { contentWidth: 800 } } }).modules.zhihuWide
       .contentWidth,
     800
   );
@@ -354,7 +358,8 @@ test("旧版配置迁移：X 主栏默认宽度 0 按 schema 一次性升级到 
   );
   // 已写入当前 schema 后用户主动设 0（保持 X 默认）保持不变
   assert.equal(
-    norm({ schema: 3, modules: { xSidebarHide: { mainWidth: 0 } } }).modules.xSidebarHide.mainWidth,
+    norm({ schema: SCHEMA, modules: { xSidebarHide: { mainWidth: 0 } } }).modules.xSidebarHide
+      .mainWidth,
     0
   );
 });
@@ -386,7 +391,7 @@ test("旧版配置加载：多个旧键合并、旧字段回收写回并带 sche
     }
   };
   const cfg = loadSandbox(store).__wbLoadConfig();
-  assert.equal(cfg.schema, 3);
+  assert.equal(cfg.schema, SCHEMA);
   assert.equal(cfg.modules.backToTop.showThreshold, 0, "主配置的阈值覆盖较早的独立键");
   assert.deepEqual(
     cfg.modules.backToTop.btnPos,
@@ -396,7 +401,7 @@ test("旧版配置加载：多个旧键合并、旧字段回收写回并带 sche
   assert.equal(cfg.modules.biliRandom.enabled, false);
   assert.equal(cfg.modules.xueqiuWide.enabled, false, "旧全局黑名单命中作用域站点");
   assert.deepEqual(cfg.modules.backToTop.blacklist, ["xueqiu.com"]);
-  assert.equal(store.wb_web_customizer_config_v2.schema, 3);
+  assert.equal(store.wb_web_customizer_config_v2.schema, SCHEMA);
 
   // 旧 v2 配置（无 schema、含旧字段）读取后回收旧字段并写回，再次读取不再变动
   const oldV2 = {
@@ -409,14 +414,14 @@ test("旧版配置加载：多个旧键合并、旧字段回收写回并带 sche
   };
   const store2 = { wb_web_customizer_config_v2: oldV2 };
   const first = loadSandbox(store2).__wbLoadConfig();
-  assert.equal(first.schema, 3);
+  assert.equal(first.schema, SCHEMA);
   assert.equal(first.modules.zhihuWide.contentWidth, 850);
   assert.equal(first.modules.zhihuWide.enabled, false);
   assert.equal(first.modules.xueqiuWide.jumpGuard, false);
   assert.equal(first.modules.backToTop.btnPos, null);
   assert.deepEqual(first.modules.backToTop.blacklist, ["www.zhihu.com"]);
   const written = store2.wb_web_customizer_config_v2;
-  assert.equal(written.schema, 3);
+  assert.equal(written.schema, SCHEMA);
   assert.equal(written.globalBlacklist, undefined);
   assert.equal(written.modules.scrollGuard, undefined);
   const again = loadSandbox(store2).__wbLoadConfig();
@@ -478,7 +483,7 @@ test("配置迁移矩阵：v1 扁平 / v2 无 schema / 当前 schema 快照归�
     theme: "dark",
     debug: true
   });
-  assert.equal(v1.schema, 3);
+  assert.equal(v1.schema, SCHEMA);
   assert.equal(v1.theme, "dark");
   assert.equal(v1.debug, true);
   assert.deepEqual(v1.modules.backToTop, {
@@ -502,7 +507,7 @@ test("配置迁移矩阵：v1 扁平 / v2 无 schema / 当前 schema 快照归�
       removedModule: { foo: 1 }
     }
   });
-  assert.equal(v2old.schema, 3);
+  assert.equal(v2old.schema, SCHEMA);
   assert.deepEqual(Object.keys(v2old.modules).sort(), [
     "backToTop",
     "biliRandom",
@@ -527,7 +532,7 @@ test("配置迁移矩阵：v1 扁平 / v2 无 schema / 当前 schema 快照归�
 
   // 3) 当前 schema：800 是用户主动设置，保持不变；坐标字符串数字归一
   const current = norm({
-    schema: 3,
+    schema: SCHEMA,
     modules: { zhihuWide: { contentWidth: 800 }, backToTop: { btnPos: { left: "10", top: 20 } } }
   });
   assert.equal(current.modules.zhihuWide.contentWidth, 800);

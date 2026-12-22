@@ -4,6 +4,15 @@
     "snapshot-bilibili-pod.json": {
       "shuffleBtn": true
     },
+    "snapshot-x-timeline.json": {
+      "sidebarHidden": true,
+      "xMain": [
+        309,
+        0,
+        720,
+        3394
+      ]
+    },
     "snapshot-xueqiu-home.json": {
       "navMarks": 5,
       "visibleSides": 0
@@ -51,9 +60,9 @@
     "snapshot-zhihu-question.json": {
       "questionMain": [
         106,
-        332,
+        330,
         850,
-        1626
+        1625
       ]
     }
   },
