@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页助手
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs
-// @version      2.38.2
+// @version      2.38.3
 // @description  网页助手（聚合版）：模块化开关与专属设置，内置回到顶部悬浮球、防页面自动跳顶、B站合集/列表随机播放、雪球优化与精简导航、X 隐藏右侧栏、知乎隐藏左右侧栏 / 自定义宽度 / 卡片式排版。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
@@ -3723,12 +3723,12 @@
   /* ==========================================================
    * 十四、模块：X（推特）隐藏右侧栏（配置命名空间 modules.xSidebarHide）
    * ----------------------------------------------------------
-   * X 桌面版是三栏布局：左侧导航 header[role=banner]、中间主栏
-   * [data-testid="primaryColumn"]、右侧栏 [data-testid="sidebarColumn"]
-   * （搜索框 / 订阅 Premium / 有什么新鲜事 / 推荐关注等）。
-   * 右侧栏整体隐藏后 flex 布局自动回流，主栏位置与内容不变；这些
-   * data-testid 由 React 组件稳定输出，改版后依旧有效，因此用纯 CSS
-   * 一次注入驱动，无需定时扫描与几何识别（零运行时开销）。
+   * X 桌面版是三栏布局：左侧导航、中间主栏、右侧栏（搜索框 / 订阅
+   * Premium / 有什么新鲜事 / 推荐关注等）。旧版 DOM 主栏 / 右侧栏为
+   * [data-testid="primaryColumn"] / [data-testid="sidebarColumn"]；新版
+   * Tailwind 重写后的页面移除了 data-testid，主栏改为 <main>，右侧栏
+   * 是主栏后面的同级 <aside>。两条规则同时覆盖新旧结构，纯 CSS 一次
+   * 注入驱动，无需定时扫描与几何识别（零运行时开销）。
    * 面板可把主栏宽度改为固定像素（0 = 保持 X 默认）：隐藏侧栏后宽屏下
    * 正文仍被限制在 600px，右侧会留下大片空白，按需拉宽即可。
    * 模块关闭或黑名单生效时移除样式表，立即还原原状。
@@ -3749,14 +3749,22 @@
     if (!isXHost()) return; // 其他站点零开销
     if (!document.head) return;
     var existing = document.getElementById(X_STYLE_ID);
-    var rules = ['[data-testid="sidebarColumn"]{display:none!important;}'];
+    var rules = [
+      '[data-testid="sidebarColumn"],main + aside{display:none!important;}'
+    ];
     var m = (config && config.modules.xSidebarHide) || {};
     var w = parseFloat(m.mainWidth);
     if (w > 0) {
-      // X 的列布局由 flex 定宽（flex-basis），只写 width 会被 flex 基准覆盖，
+      // 旧版 X 的列布局由 flex 定宽（flex-basis），只写 width 会被 flex 基准覆盖，
       // 故同时给出 flex 简写：可伸可缩 + 基准 = w，配 max-width 兜住上限。
       rules.push('[data-testid="primaryColumn"]{width:' + w + 'px!important;' +
         "max-width:" + w + "px!important;flex:1 1 " + w + 'px!important;}');
+      // 新版 X 的 <main> 与其所在网格轨道都由 --x-main-column-width 驱动，
+      // 需同时覆写变量与主栏宽度；外框放开 max-width 给自定义宽度留出空间
+      rules.push('main:has(+ aside){width:' + w + 'px!important;max-width:' + w +
+        'px!important;flex:none!important;}');
+      rules.push('body > div:has(main + aside){--x-main-column-width:' + w +
+        'px!important;max-width:none!important;}');
     }
     var css = rules.join("\n");
     if (existing) {

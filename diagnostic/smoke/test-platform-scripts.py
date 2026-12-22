@@ -48,6 +48,29 @@ X_HTML = """<!doctype html><html><head><meta charset="utf-8"></head><body>
 <div data-testid="sidebarColumn" id="xside">search / trends</div>
 </body></html>"""
 
+# 新版 X（Tailwind 重写）：data-testid 移除，主栏是 <main>，右侧栏是其后同级 <aside>，
+# 主栏宽度由外框上的 --x-main-column-width 驱动；页面另有非主栏同级的浮层 aside
+X_NEW_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;font:14px/1.5 sans-serif}
+.x-frame{--x-main-column-width:600px;max-width:1024px;margin:0 auto}
+.x-grid{display:grid;grid-template-columns:256px minmax(0,1fr)}
+.x-wrap{display:grid;grid-template-columns:var(--x-main-column-width) minmax(0,1fr)}
+main{width:100%;max-width:var(--x-main-column-width);min-height:600px;background:#fff}
+.x-right{width:100%;min-height:600px;background:#eee}
+.x-overlay{position:fixed;left:0;bottom:0;width:300px;height:40px;background:#ddd}
+</style></head><body>
+<div class="x-frame" id="xframe">
+  <div class="x-grid">
+    <header style="width:256px">nav</header>
+    <div class="x-wrap" id="xwrap">
+      <main id="xmain">timeline</main>
+      <aside class="x-right" id="xnewside">search / trends</aside>
+    </div>
+  </div>
+</div>
+<aside class="x-overlay" id="xoverlay">mobile overlay</aside>
+</body></html>"""
+
 INSTRUMENT = r"""
 window.__gmMenu = {};
 window.GM_registerMenuCommand = function (n, fn) { window.__gmMenu[n] = fn; };
@@ -165,6 +188,45 @@ with sync_playwright() as p:
             check("D1 X 专版：面板只含 xSidebarHide 区块", mods == ["xSidebarHide"], mods)
             disp = pg.evaluate("getComputedStyle(document.getElementById('xside')).display")
             check("D2 X 专版：右侧栏被隐藏", disp == "none", disp)
+            ctx.close()
+
+            ctx, pg = open_page(browser, "x.com", X_NEW_HTML, X)
+            new_state = pg.evaluate("""() => {
+              const r = (id) => {
+                const b = document.getElementById(id).getBoundingClientRect();
+                return { w: Math.round(b.width), x: Math.round(b.left) };
+              };
+              return {
+                sideDisplay: getComputedStyle(document.getElementById('xnewside')).display,
+                overlayDisplay: getComputedStyle(document.getElementById('xoverlay')).display,
+                main: r('xmain'),
+                sw: document.documentElement.scrollWidth,
+                vw: document.documentElement.clientWidth
+              };
+            }""")
+            check("D3 新版 X：移除 data-testid 后仍按 main + aside 隐藏右侧栏，浮层 aside 不误伤",
+                  new_state["sideDisplay"] == "none"
+                  and new_state["overlayDisplay"] != "none"
+                  and abs(new_state["main"]["w"] - 600) <= 2
+                  and new_state["sw"] <= new_state["vw"] + 1, new_state)
+            ctx.close()
+
+            cfg = copy.deepcopy(DEFAULT_CONFIG)
+            cfg["modules"]["xSidebarHide"]["mainWidth"] = 850
+            ctx, pg = open_page(browser, "x.com", X_NEW_HTML, X, cfg)
+            wide_state = pg.evaluate("""() => {
+              const main = document.getElementById('xmain').getBoundingClientRect();
+              return {
+                sideDisplay: getComputedStyle(document.getElementById('xnewside')).display,
+                mainW: Math.round(main.width),
+                sw: document.documentElement.scrollWidth,
+                vw: document.documentElement.clientWidth
+              };
+            }""")
+            check("D4 新版 X：自定义主栏宽度通过 --x-main-column-width 生效且不横向溢出",
+                  wide_state["sideDisplay"] == "none"
+                  and abs(wide_state["mainW"] - 850) <= 2
+                  and wide_state["sw"] <= wide_state["vw"] + 1, wide_state)
             ctx.close()
         except Exception as e:
             check("D X 专版流程", False, str(e))
