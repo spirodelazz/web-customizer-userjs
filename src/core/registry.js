@@ -311,6 +311,65 @@
     return out;
   }
 
+  /* ---------------- 页面级样式表（首屏预注入与运行期共用） ---------------- */
+  // 写入 / 更新指定 id 的 <style>；head 尚未创建时返回 false，由调用方稍后重试
+  function setPageStyle(styleId, css) {
+    if (!document.head) return false;
+    var el = document.getElementById(styleId);
+    if (!el) {
+      el = document.createElement("style");
+      el.id = styleId;
+      document.head.appendChild(el);
+    }
+    if (el.textContent !== css) el.textContent = css;
+    return true;
+  }
+
+  function removePageStyle(styleId) {
+    var el = document.getElementById(styleId);
+    if (el && el.parentNode) el.parentNode.removeChild(el);
+  }
+
+  // document-start 阶段 MODULE_DEFS 还没注册，isModuleEnabledHere 不可用；
+  // 早期预注入只能按原始存储里的 excludePaths 判断当前路径是否被排除
+  function earlyModuleExcluded(moduleId) {
+    try {
+      var saved = readStoredConfig(STORAGE_KEY);
+      var raw = saved && saved.modules && saved.modules[moduleId];
+      if (!raw || !Array.isArray(raw.excludePaths)) return false;
+      for (var i = 0; i < raw.excludePaths.length; i++) {
+        if (pathMatchesPattern(location.pathname, raw.excludePaths[i])) return true;
+      }
+    } catch (e) { /* ignore */ }
+    return false;
+  }
+
+  // 站点模块的 document-start 早期样式预注入：首帧前写入最终样式，避免从其它页面
+  // 进入时先闪一帧原生布局。head 未就绪时 10ms 轮询补写（最多 3 秒），
+  // DOMContentLoaded 再兜底一次。spec = { styleId, defaults, settings, css(m), hostOk() }
+  function bootEarlyPageStyle(moduleId, spec) {
+    if (typeof spec.hostOk === "function" && !spec.hostOk()) return;
+    var m = null;
+    try {
+      m = readEarlyModuleConfig(moduleId, spec.defaults, spec.settings);
+    } catch (e) {
+      m = null;
+    }
+    if (!m || earlyModuleExcluded(moduleId)) return;
+    var css = spec.css(m);
+    var write = function () { return setPageStyle(spec.styleId, css); };
+    if (write()) return;
+    var tries = 0;
+    var timer = setInterval(function () {
+      tries++;
+      if (write() || tries > 300) clearInterval(timer);
+    }, 10);
+    document.addEventListener("DOMContentLoaded", function () {
+      clearInterval(timer);
+      write();
+    }, { once: true });
+  }
+
   function loadConfig() {
     try {
       var saved = readStoredConfig(STORAGE_KEY);

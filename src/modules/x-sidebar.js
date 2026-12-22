@@ -30,8 +30,7 @@
   }
 
   function removeXSidebarCss() {
-    var existing = document.getElementById(X_STYLE_ID);
-    if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+    removePageStyle(X_STYLE_ID);
   }
 
   function xSidebarCss(m) {
@@ -64,18 +63,9 @@
 
   function applyXSidebarHide() {
     if (!isXHost()) return; // 其他站点零开销
-    if (!document.head) return;
-    var existing = document.getElementById(X_STYLE_ID);
     var m = (config && config.modules.xSidebarHide) || X_DEFAULTS;
-    var css = xSidebarCss(m);
-    if (existing) {
-      if (existing.textContent !== css) existing.textContent = css; // 配置改过才写，避免无意义回流
-      return;
-    }
-    var style = document.createElement("style");
-    style.id = X_STYLE_ID;
-    style.textContent = css;
-    document.head.appendChild(style);
+    // setPageStyle 只在内容变化时写入，避免无意义回流
+    setPageStyle(X_STYLE_ID, xSidebarCss(m));
   }
 
   defineModule({
@@ -106,46 +96,10 @@
   // 在首帧渲染前写入静态样式（隐藏侧栏 / 导航入口 / 折叠窄栏 / 主栏宽度），
   // 避免新版 X 出现「右侧栏闪现 → 消失、侧栏 256px → 72px 收起」的首屏抖动。
   // 早期配置读取与 defineModule 共用 X_DEFAULTS / X_SETTINGS 同一份元数据。
-  function xEarlyExcluded() {
-    try {
-      var saved = readStoredConfig(STORAGE_KEY);
-      var raw = saved && saved.modules && saved.modules.xSidebarHide;
-      if (!raw || !Array.isArray(raw.excludePaths)) return false;
-      for (var i = 0; i < raw.excludePaths.length; i++) {
-        if (pathMatchesPattern(location.pathname, raw.excludePaths[i])) return true;
-      }
-    } catch (e) { /* ignore */ }
-    return false;
-  }
-
-  function xSetCss(css) {
-    if (!document.head) return false;
-    var el = document.getElementById(X_STYLE_ID);
-    if (!el) {
-      el = document.createElement("style");
-      el.id = X_STYLE_ID;
-      document.head.appendChild(el);
-    }
-    if (el.textContent !== css) el.textContent = css;
-    return true;
-  }
-
-  function xEarlyBoot() {
-    if (!isXHost()) return;
-    var m = null;
-    try { m = readEarlyModuleConfig("xSidebarHide", X_DEFAULTS, X_SETTINGS); } catch (e) { m = null; }
-    if (!m || xEarlyExcluded()) return;
-    var css = xSidebarCss(m);
-    if (xSetCss(css)) return;
-    var tries = 0;
-    var timer = setInterval(function () {
-      tries++;
-      if (xSetCss(css) || tries > 300) clearInterval(timer);
-    }, 10);
-    document.addEventListener("DOMContentLoaded", function () {
-      clearInterval(timer);
-      xSetCss(css);
-    }, { once: true });
-  }
-
-  xEarlyBoot();
+  bootEarlyPageStyle("xSidebarHide", {
+    styleId: X_STYLE_ID,
+    defaults: X_DEFAULTS,
+    settings: X_SETTINGS,
+    css: xSidebarCss,
+    hostOk: isXHost
+  });

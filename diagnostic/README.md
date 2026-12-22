@@ -21,7 +21,7 @@
 | `test-module-lifecycle.py` | 模块 activate / deactivate / disposer：开关切换时定时器、body 观察器、history 路由、播放器接管与样式真正撤销或恢复（含雪球单模块统一激活 / 还原、精简导航子开关） | 24 |
 | `test-mutation-filter.py` | `mutationRelevant` 相关性与忽略区域过滤：无关区域变更不触发调度，布局 / 导航 / 创作按钮变更仍派发 | 13 |
 | `test-ui-preferences.py` | 主题 auto / light / dark、`:focus-visible` 焦点轮廓、调试日志开关、面板保存越界数值修正与提示、配置导入大小 / 结构校验与 Esc 关闭 | 29 |
-| `test-platform-scripts.py` | 四个平台专版独立初始化、只注册设置菜单、面板只含对应模块、平台效果生效（含新版 X 无 `data-testid` 布局隐藏侧栏与导航入口、72px 图标窄栏与 720 主栏整体居中、自定义主栏宽度、折叠 / 隐藏入口开关）、聚合版与专版同页互斥、通用诊断快照 `__wbDiag`、无异常 | 16 |
+| `test-platform-scripts.py` | 四个平台专版独立初始化、只注册设置菜单、面板只含对应模块、平台效果生效（含 B 站视频页隐藏右侧栏、标题 / UP 主行与视频区同宽并扩宽视频、默认宽度按视口 77% 居中、进入页面自动滚动到视频区顶部、新版 X 无 `data-testid` 布局隐藏侧栏与导航入口、72px 图标窄栏与 720 主栏整体居中、自定义主栏宽度、折叠 / 隐藏入口开关）、聚合版与专版同页互斥、通用诊断快照 `__wbDiag`、无异常 | 21 |
 | `test-xueqiu-offset.py` | 雪球登录版内容容器负边距导致整体右偏的修复验证 | 5 |
 | `test-dom-snapshots.py` | 真实页面脱敏快照回归（`diagnostic/snapshots/*.json`）：注入平台专版脚本后校验个人主页头部 / 吸顶按钮、关注页导航不压 Logo、问题主列宽度、雪球侧栏隐藏与导航精简、B 站随机按钮、X 右侧栏隐藏与新版主栏宽度；无快照时自动跳过 | 按快照动态（每个快照 3–5 项） |
 | `test-visual-baselines.py` | 视觉几何基线：对 7 份真实快照采样关键元素矩形 / 可见性，与 `diagnostic/snapshots/visual-baseline.json` 按容差比对；`WB_UPDATE_VISUAL=1` 可更新基线 | 7（每个快照 1 项） |

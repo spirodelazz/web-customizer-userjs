@@ -4,7 +4,7 @@
 
 **模块化的网页定制工具箱 · Tampermonkey 用户脚本**
 
-[![Version](https://img.shields.io/badge/version-2.38.6-0078D4.svg)](web-customizer.user.js)
+[![Version](https://img.shields.io/badge/version-2.39.0-0078D4.svg)](web-customizer.user.js)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Tampermonkey](https://img.shields.io/badge/requires-Tampermonkey-00485B.svg)](https://www.tampermonkey.net/)
 [![CI](https://github.com/spirodelazz/web-customizer-userjs/actions/workflows/ci.yml/badge.svg)](https://github.com/spirodelazz/web-customizer-userjs/actions/workflows/ci.yml)
@@ -13,7 +13,7 @@
 
 一组运行在 Tampermonkey 中的用户脚本，定位为网页定制化工具箱。仓库同时提供**聚合版**与按平台拆分的**平台专版**：聚合版包含全部模块；平台专版只包含对应平台模块与框架，`@match` 仅限该平台域名。每个功能模块拥有独立的配置命名空间、启用开关与专属设置，设置面板的模块区块自动生成。
 
-按网站划分内置五个模块：回到顶部悬浮球（全站）、B 站随机播放、雪球优化（隐藏右侧栏 + 精简左侧导航 + 防跳顶）、X（推特）隐藏右侧栏、知乎优化（隐藏左右侧栏 + 自定义内容宽度 + 简约卡片式排版）；每个网站对应一个功能模块与一个专版脚本。
+按网站划分内置六个模块：回到顶部悬浮球（全站）、B 站随机播放、B 站视频页优化（隐藏右侧栏 + 扩宽视频）、雪球优化（隐藏右侧栏 + 精简左侧导航 + 防跳顶）、X（推特）隐藏右侧栏、知乎优化（隐藏左右侧栏 + 自定义内容宽度 + 简约卡片式排版）；每个网站对应一个专版脚本。
 
 ## 文档
 
@@ -34,6 +34,7 @@
 | 回到顶部 | `backToTop` | 全站 | 可拖拽悬浮球 + 滚动进度环，支持模块黑名单与位置重置 |
 | 雪球优化 | `xueqiuWide` | 雪球 | 隐藏右侧栏并拉宽正文（逐页规则 + 几何兜底）、精简左侧导航（隐藏行情 / 基金 / 私募 / 我的资产 / 创作者中心）、站点重渲染自动还原滚动位置（防跳顶） |
 | 随机播放 | `biliRandom` | B 站 | 合集 / 分P 随机播放，视频列表页、UP 主投稿页注入随机播放按钮并连播打乱顺序 |
+| B 站视频页优化 | `biliWide` | B 站 | 隐藏视频页右侧栏的弹幕列表 / 视频选集 / 推荐（保留 UP 主信息）；UP 主信息叠到首行右侧，顶部「标题 + UP 主」行与下方视频区同宽，视频区默认按视口 77% 居中展示（窄屏回落 560px），进入视频与站内换集时自动滚动到视频区顶部（可关闭），可自定义视频宽度 |
 | X 隐藏右侧栏 | `xSidebarHide` | x.com / twitter.com | 纯 CSS 隐藏右侧栏（兼容旧版 `data-testid` 与新版 Tailwind 布局）及左侧 Chat / Calls / Grok 入口，左侧导航可收成 72px 图标窄栏，主栏默认 720px 与窄栏整体居中，可自定义宽度（document-start 预注入无首屏闪烁） |
 | 知乎优化 | `zhihuWide` | zhihu.com | 适配新旧两套知乎布局，隐藏左右侧栏、中间内容宽度默认 850px 并居中（问题头部与回答列对齐，回答区 / 用户主页 / 热榜统一宽度）、左导航隐藏并把原生创作按钮固定到右下角、简约卡片式分隔（含热榜条目） |
 
@@ -59,7 +60,7 @@
 | --- | --- | --- | --- |
 | 知乎 | [web-customizer-zhihu.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-zhihu.user.js) | `*.zhihu.com` | 知乎优化 |
 | 雪球 | [web-customizer-xueqiu.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-xueqiu.user.js) | `*.xueqiu.com` | 雪球优化（含精简左侧导航） |
-| B站 | [web-customizer-bilibili.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-bilibili.user.js) | `www.bilibili.com`、`space.bilibili.com` | B站随机播放 |
+| B站 | [web-customizer-bilibili.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-bilibili.user.js) | `www.bilibili.com`、`space.bilibili.com` | B站随机播放、视频页优化 |
 | X（推特） | [web-customizer-x.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-x.user.js) | `*.x.com`、`*.twitter.com` | X 隐藏右侧栏 |
 
 > 同一个页面只会有一个「网页助手」脚本生效：聚合版与对应平台专版同时安装时，先加载者照常初始化，后加载者检测到页面已有宿主后整体让位（不创建面板与样式、不注册菜单、不重复绑定监听）；建议只安装其中一种。

@@ -19,7 +19,7 @@ const PLATFORMS = {
     match: ["*://*.xueqiu.com/*"]
   },
   "web-customizer-bilibili.user.js": {
-    ids: ["biliRandom"],
+    ids: ["biliRandom", "biliWide"],
     match: ["*://www.bilibili.com/*", "*://space.bilibili.com/*"]
   },
   "web-customizer-x.user.js": {
@@ -39,6 +39,7 @@ function loadSandbox(store, file) {
       "  globalThis.__wbNormalizeConfig = normalizeConfig;",
       "  globalThis.__wbMigrateLegacy = migrateLegacy;",
       "  globalThis.__wbLoadConfig = loadConfig;",
+      "  globalThis.__wbBiliWideCss = typeof biliWideCss === 'function' ? biliWideCss : null;",
       "})();",
       ""
     ].join("\n")
@@ -511,6 +512,7 @@ test("配置迁移矩阵：v1 扁平 / v2 无 schema / 当前 schema 快照归�
   assert.deepEqual(Object.keys(v2old.modules).sort(), [
     "backToTop",
     "biliRandom",
+    "biliWide",
     "xSidebarHide",
     "xueqiuWide",
     "zhihuWide"
@@ -549,7 +551,7 @@ test("模块迁移钩子：归属模块定义且只处理自己的字段", () =>
   for (const id of ["backToTop", "xueqiuWide", "zhihuWide", "xSidebarHide"]) {
     assert.equal(typeof byId[id].migrate, "function", id + " 应有 migrate 钩子");
   }
-  for (const id of ["biliRandom"]) {
+  for (const id of ["biliRandom", "biliWide"]) {
     assert.equal(byId[id].migrate, undefined, id + " 没有专属旧配置");
   }
   const xq = byId.xueqiuWide.migrate(
@@ -576,4 +578,29 @@ test("模块迁移钩子：归属模块定义且只处理自己的字段", () =>
     util.validateModuleSpecs([{ id: "x", label: "x", defaults: {}, migrate: "bad" }]).length,
     1
   );
+});
+
+test("biliWide CSS：隐藏规则恒定，自适应与固定宽度互斥", () => {
+  const css = loadSandbox().__wbBiliWideCss;
+  assert.equal(typeof css, "function", "产物应可取出 biliWideCss 纯函数");
+
+  // 隐藏规则、UP 主面板定位与播放器比例与宽度设置无关，两种模式下都必须在
+  for (const m of [{ videoWidth: 0 }, { videoWidth: 800 }]) {
+    const text = css(m);
+    assert.ok(
+      text.includes("> :not(.up-panel-container){display:none!important;}"),
+      "应隐藏 UP 主信息之后的右侧栏内容"
+    );
+    assert.ok(text.includes("#viewbox_report{padding-right:370px"), "标题行应为 UP 主面板留白");
+    assert.ok(text.includes(".right-container{position:absolute"), "UP 主面板应绝对定位到首行右侧");
+    assert.ok(text.includes("aspect-ratio:668/422"), "播放器应保持原比例");
+  }
+
+  const auto = css({ videoWidth: 0 });
+  assert.ok(auto.includes("width:clamp(560px,77vw,100%)"), "默认按视口 77% 居中且窄屏回落 560px");
+  assert.ok(!/\.video-container-v1\{width:\d+px/.test(auto), "自适应模式不应写入固定像素宽度");
+
+  const fixed = css({ videoWidth: 800 });
+  assert.ok(fixed.includes("width:800px!important"), "固定宽度模式应写入配置值");
+  assert.ok(!fixed.includes("clamp(560px,77vw,100%)"), "固定宽度模式不叠加视口百分比宽度");
 });

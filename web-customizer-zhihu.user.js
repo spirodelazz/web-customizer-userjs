@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页助手 · 知乎
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs#zhihu
-// @version      2.38.6
+// @version      2.39.0
 // @description  网页助手知乎专版：隐藏左右侧栏、自定义中间内容宽度（默认 900px 居中）、左侧导航永久隐藏并保留右下角创作按钮、简约卡片式分隔回答。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
@@ -701,6 +701,65 @@
     return out;
   }
 
+  /* ---------------- 页面级样式表（首屏预注入与运行期共用） ---------------- */
+  // 写入 / 更新指定 id 的 <style>；head 尚未创建时返回 false，由调用方稍后重试
+  function setPageStyle(styleId, css) {
+    if (!document.head) return false;
+    var el = document.getElementById(styleId);
+    if (!el) {
+      el = document.createElement("style");
+      el.id = styleId;
+      document.head.appendChild(el);
+    }
+    if (el.textContent !== css) el.textContent = css;
+    return true;
+  }
+
+  function removePageStyle(styleId) {
+    var el = document.getElementById(styleId);
+    if (el && el.parentNode) el.parentNode.removeChild(el);
+  }
+
+  // document-start 阶段 MODULE_DEFS 还没注册，isModuleEnabledHere 不可用；
+  // 早期预注入只能按原始存储里的 excludePaths 判断当前路径是否被排除
+  function earlyModuleExcluded(moduleId) {
+    try {
+      var saved = readStoredConfig(STORAGE_KEY);
+      var raw = saved && saved.modules && saved.modules[moduleId];
+      if (!raw || !Array.isArray(raw.excludePaths)) return false;
+      for (var i = 0; i < raw.excludePaths.length; i++) {
+        if (pathMatchesPattern(location.pathname, raw.excludePaths[i])) return true;
+      }
+    } catch (e) { /* ignore */ }
+    return false;
+  }
+
+  // 站点模块的 document-start 早期样式预注入：首帧前写入最终样式，避免从其它页面
+  // 进入时先闪一帧原生布局。head 未就绪时 10ms 轮询补写（最多 3 秒），
+  // DOMContentLoaded 再兜底一次。spec = { styleId, defaults, settings, css(m), hostOk() }
+  function bootEarlyPageStyle(moduleId, spec) {
+    if (typeof spec.hostOk === "function" && !spec.hostOk()) return;
+    var m = null;
+    try {
+      m = readEarlyModuleConfig(moduleId, spec.defaults, spec.settings);
+    } catch (e) {
+      m = null;
+    }
+    if (!m || earlyModuleExcluded(moduleId)) return;
+    var css = spec.css(m);
+    var write = function () { return setPageStyle(spec.styleId, css); };
+    if (write()) return;
+    var tries = 0;
+    var timer = setInterval(function () {
+      tries++;
+      if (write() || tries > 300) clearInterval(timer);
+    }, 10);
+    document.addEventListener("DOMContentLoaded", function () {
+      clearInterval(timer);
+      write();
+    }, { once: true });
+  }
+
   function loadConfig() {
     try {
       var saved = readStoredConfig(STORAGE_KEY);
@@ -1158,16 +1217,39 @@
     };
   };
 
-  // 同时监听 history 钩子与 popstate，回调参数为来源（"history" / "popstate"）
+  // 路由监听是共享的：所有订阅者共用一个 history 修补与一个 popstate 监听。
+  // 每个订阅者各自修补一次会让 wrapper 互相嵌套——先注销的一方拿不回原方法，
+  // 后挂的 wrapper 还会继续调用已注销模块的回调。这里改为首个订阅时挂钩、
+  // 最后一个订阅注销时还原，回调参数为来源（"history" / "popstate"）。
+  const wbRouteListeners = [];
+  let wbRouteCleanup = null;
+
+  const wbEmitRoute = (source) => {
+    const subs = wbRouteListeners.slice();
+    for (let i = 0; i < subs.length; i++) {
+      try { subs[i](source); } catch (e) { /* ignore */ }
+    }
+  };
+
   const wbWatchRoutes = (onChange) => {
-    const offHistory = wbHookHistory(() => {
-      try { onChange("history"); } catch (e) { /* ignore */ }
-    });
-    const onPop = () => { try { onChange("popstate"); } catch (e) { /* ignore */ } };
-    window.addEventListener("popstate", onPop);
+    if (wbRouteListeners.indexOf(onChange) < 0) wbRouteListeners.push(onChange);
+    if (!wbRouteCleanup) {
+      const offHistory = wbHookHistory(() => wbEmitRoute("history"));
+      const onPop = () => wbEmitRoute("popstate");
+      window.addEventListener("popstate", onPop);
+      wbRouteCleanup = () => {
+        offHistory();
+        window.removeEventListener("popstate", onPop);
+      };
+    }
     return () => {
-      offHistory();
-      window.removeEventListener("popstate", onPop);
+      const i = wbRouteListeners.indexOf(onChange);
+      if (i >= 0) wbRouteListeners.splice(i, 1);
+      if (!wbRouteListeners.length && wbRouteCleanup) {
+        const off = wbRouteCleanup;
+        wbRouteCleanup = null; // 先清空：还原过程中若重新订阅会重新挂钩
+        off();
+      }
     };
   };
 
@@ -3058,6 +3140,7 @@
     settings: '<circle cx="8" cy="8" r="2.1"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1"/>',
     backToTop: '<path d="M8 13V3M4 7l4-4 4 4"/>',
     biliRandom: '<path d="M2.5 4.2l3.4 3.8-3.4 3.8zM8.1 4.2l3.4 3.8-3.4 3.8z"/>',
+    biliWide: '<rect x="1.5" y="3" width="13" height="9" rx="1.5"/><path d="M4.5 14h7"/>',
     xueqiuWide: '<path d="M2 12l3.5-4 2.6 2.2L12 5M10.5 5H13v2.5"/>',
     xSidebarHide: '<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M9.5 3v10"/>',
     zhihuWide: '<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M5 6.5h6M5 9.5h4"/>'
@@ -3116,6 +3199,8 @@
         hintText += " · 范围 " + spec.min + "~" + spec.max;
       }
     }
+    // 模块可用 spec.hint 补充取值语义（如 0 = 自适应），与数值范围显示在同一行
+    if (spec.hint) hintText += (hintText ? " · " : "") + spec.hint;
     if (hintText) {
       var hint = el("span", "wb-field-hint");
       hint.textContent = hintText;

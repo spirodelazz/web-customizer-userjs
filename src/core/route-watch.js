@@ -48,16 +48,39 @@
     };
   };
 
-  // 同时监听 history 钩子与 popstate，回调参数为来源（"history" / "popstate"）
+  // 路由监听是共享的：所有订阅者共用一个 history 修补与一个 popstate 监听。
+  // 每个订阅者各自修补一次会让 wrapper 互相嵌套——先注销的一方拿不回原方法，
+  // 后挂的 wrapper 还会继续调用已注销模块的回调。这里改为首个订阅时挂钩、
+  // 最后一个订阅注销时还原，回调参数为来源（"history" / "popstate"）。
+  const wbRouteListeners = [];
+  let wbRouteCleanup = null;
+
+  const wbEmitRoute = (source) => {
+    const subs = wbRouteListeners.slice();
+    for (let i = 0; i < subs.length; i++) {
+      try { subs[i](source); } catch (e) { /* ignore */ }
+    }
+  };
+
   const wbWatchRoutes = (onChange) => {
-    const offHistory = wbHookHistory(() => {
-      try { onChange("history"); } catch (e) { /* ignore */ }
-    });
-    const onPop = () => { try { onChange("popstate"); } catch (e) { /* ignore */ } };
-    window.addEventListener("popstate", onPop);
+    if (wbRouteListeners.indexOf(onChange) < 0) wbRouteListeners.push(onChange);
+    if (!wbRouteCleanup) {
+      const offHistory = wbHookHistory(() => wbEmitRoute("history"));
+      const onPop = () => wbEmitRoute("popstate");
+      window.addEventListener("popstate", onPop);
+      wbRouteCleanup = () => {
+        offHistory();
+        window.removeEventListener("popstate", onPop);
+      };
+    }
     return () => {
-      offHistory();
-      window.removeEventListener("popstate", onPop);
+      const i = wbRouteListeners.indexOf(onChange);
+      if (i >= 0) wbRouteListeners.splice(i, 1);
+      if (!wbRouteListeners.length && wbRouteCleanup) {
+        const off = wbRouteCleanup;
+        wbRouteCleanup = null; // 先清空：还原过程中若重新订阅会重新挂钩
+        off();
+      }
     };
   };
 

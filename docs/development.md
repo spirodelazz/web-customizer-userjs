@@ -114,9 +114,9 @@ web-customizer-userjs/
 │   ├── footer.user.js               扩展点说明 + IIFE 结尾
 │   ├── core/
 │   │   ├── util.js                  纯函数工具（域名匹配 / 设置校验 / 模块声明检查 / 集数标识等，可被单测直接 require）
-│   │   ├── registry.js              模块注册表、配置存储与迁移、黑名单与站点判定、生命周期调度
+│   │   ├── registry.js              模块注册表、配置存储与迁移、黑名单与站点判定、生命周期调度、页面级样式写入与首屏预注入
 │   │   ├── scheduler.js             统一调度：单定时器 + 单 body 观察器 + 可见性暂停 + 变更相关性过滤
-│   │   ├── route-watch.js           共享路由监听：页面世界 history 钩子 / popstate / 站内链接点击预判
+│   │   ├── route-watch.js           共享路由监听：单层 history 订阅（首个挂钩 / 最后一个还原）/ popstate / 站内链接点击预判
 │   │   ├── layout-geometry.js       共享几何识别：主栏 + 侧栏扫描 / 配对 / 复检 / 清理
 │   │   ├── styles.js                Shadow DOM 全部样式、CSS 变量主题与焦点样式
 │   │   ├── ui.js                    Shadow DOM 宿主、通用拖拽、Toast
@@ -129,6 +129,7 @@ web-customizer-userjs/
 │       ├── bili-pod.js              合集 / 分P 随机播放（/video/ 页）
 │       ├── bili-list.js             视频列表页随机播放（/list/<mid>）
 │       ├── bili-space.js            投稿页随机入口（space.bilibili.com）
+│       ├── bili-wide.js             B站视频页优化：隐藏右侧栏（弹幕列表 / 视频选集 / 推荐）并扩宽视频（document-start 预注入）
 │       ├── xueqiu-common.js         雪球模块共享选择器（忽略区域 / 变更过滤）
 │       ├── xueqiu-wide.js           雪球优化：隐藏右侧栏并拉宽正文 + 防页面自动跳顶（含 scrollGuard 并入钩子）
 │       ├── xueqiu-nav.js            雪球优化内部子能力：精简左侧导航（随 xueqiuWide 开关生效）

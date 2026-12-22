@@ -43,6 +43,7 @@ DEFAULT_CONFIG = {
     "modules": {
         "backToTop": {"enabled": True, "blacklist": [], "showThreshold": 200, "btnPos": None},
         "biliRandom": {"enabled": True},
+        "biliWide": {"enabled": True, "videoWidth": 0, "autoScroll": True},
         "xueqiuWide": {"enabled": True, "middleWidth": 0, "maxWidth": 1000,
                        "jumpGuard": True, "minJump": 1200, "quietMs": 800,
                        "hideSideNav": True},

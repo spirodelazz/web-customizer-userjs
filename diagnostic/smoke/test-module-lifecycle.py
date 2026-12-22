@@ -239,7 +239,7 @@ with sync_playwright() as p:
         except Exception as e:
             check("A 知乎生命周期", False, repr(e))
 
-        # ---------- B: B站启停：history / 播放器接管 / 按钮 ----------
+        # ---------- B: B站启停：共享路由钩子 / 播放器接管 / 按钮 ----------
         try:
             ctx, pg = open_page(browser, "www.bilibili.com", "/video/BV1xx411c7mD", BILI_HTML, copy.deepcopy(DEFAULT_CONFIG))
             pg.wait_for_function("() => !!document.getElementById('wb-shuffle-btn')")
@@ -250,33 +250,43 @@ with sync_playwright() as p:
               playerPatched: window.player.next !== window.__origPlayerNext
             })""")
             c = counters(pg)
-            check("B1 B站激活：路由已挂钩、按钮注入、播放器已接管",
+            check("B1 B站激活：路由已挂钩、按钮注入、播放器已接管、DOM 变更订阅已挂",
                   st == {"patchedPush": True, "patchedReplace": True, "btn": True, "playerPatched": True}
-                  and c == {"intervals": 1, "obs": 0}, [st, c])
+                  and c == {"intervals": 0, "obs": 1}, [st, c])
 
             set_module(pg, "biliRandom", False)
             st = pg.evaluate("""() => ({
-              push: history.pushState === window.__origPush,
-              replace: history.replaceState === window.__origReplace,
+              patchedPush: history.pushState !== window.__origPush,
               btn: !!document.getElementById('wb-shuffle-btn'),
               playerRestored: window.player.next === window.__origPlayerNext
             })""")
             c = counters(pg)
-            check("B2 B站停用：history 原方法恢复、按钮移除、播放器还原",
-                  st == {"push": True, "replace": True, "btn": False, "playerRestored": True}, st)
-            check("B3 B站停用：定时器已清除", c == {"intervals": 0, "obs": 0}, c)
+            check("B2 停用 biliRandom：按钮移除、播放器还原，共享路由钩子仍被 biliWide 持有",
+                  st == {"patchedPush": True, "btn": False, "playerRestored": True}
+                  and c == {"intervals": 0, "obs": 0}, [st, c])
+
+            set_module(pg, "biliWide", False)
+            st = pg.evaluate("""() => ({
+              push: history.pushState === window.__origPush,
+              replace: history.replaceState === window.__origReplace,
+              style: !!document.getElementById('wb-bili-wide-style')
+            })""")
+            check("B3 最后一个路由订阅者停用后：history 原方法还原、视频页样式撤下",
+                  st == {"push": True, "replace": True, "style": False}, st)
 
             set_module(pg, "biliRandom", True)
+            set_module(pg, "biliWide", True)
             pg.wait_for_timeout(250)
             st = pg.evaluate("""() => ({
               patchedPush: history.pushState !== window.__origPush,
               btn: !!document.getElementById('wb-shuffle-btn'),
-              playerPatched: window.player.next !== window.__origPlayerNext
+              playerPatched: window.player.next !== window.__origPlayerNext,
+              style: !!document.getElementById('wb-bili-wide-style')
             })""")
             c = counters(pg)
-            check("B4 B站重新启用：路由/按钮/播放器接管恢复且资源不重复",
-                  st == {"patchedPush": True, "btn": True, "playerPatched": True}
-                  and c == {"intervals": 1, "obs": 0}, [st, c])
+            check("B4 B站重新启用：路由/按钮/播放器与视频页样式恢复且资源不重复",
+                  st == {"patchedPush": True, "btn": True, "playerPatched": True, "style": True}
+                  and c == {"intervals": 0, "obs": 1}, [st, c])
             ctx.close()
         except Exception as e:
             check("B B站生命周期", False, repr(e))

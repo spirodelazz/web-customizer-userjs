@@ -3,7 +3,7 @@
 //   web-customizer.user.js            聚合版：全部模块
 //   web-customizer-zhihu.user.js      知乎专版：zhihuWide
 //   web-customizer-xueqiu.user.js     雪球专版：xueqiuWide（含精简左侧导航）
-//   web-customizer-bilibili.user.js   B站专版：biliRandom
+//   web-customizer-bilibili.user.js   B站专版：biliRandom、biliWide
 //   web-customizer-x.user.js          X 专版：xSidebarHide
 // 所有源文件共享同一个 IIFE 作用域（无模块系统），构建只做文本拼接：
 // 改了 src/ 之后运行 `node build.js` 重新生成全部产物，产物需一并提交。
@@ -65,6 +65,7 @@ var TARGETS = [
       "src/modules/bili-pod.js",
       "src/modules/bili-list.js",
       "src/modules/bili-space.js",
+      "src/modules/bili-wide.js",
       "src/modules/xueqiu-common.js",
       "src/modules/xueqiu-wide.js",
       "src/modules/xueqiu-nav.js",
@@ -79,7 +80,7 @@ var TARGETS = [
       "src/modules/zhihu-diag.js",
       "src/modules/zhihu-wide.js"
     ],
-    modules: ["backToTop", "biliRandom", "xueqiuWide", "xSidebarHide", "zhihuWide"]
+    modules: ["backToTop", "biliRandom", "biliWide", "xueqiuWide", "xSidebarHide", "zhihuWide"]
   },
   {
     id: "zhihu",
@@ -119,9 +120,10 @@ var TARGETS = [
       "src/modules/bili-core.js",
       "src/modules/bili-pod.js",
       "src/modules/bili-list.js",
-      "src/modules/bili-space.js"
+      "src/modules/bili-space.js",
+      "src/modules/bili-wide.js"
     ],
-    modules: ["biliRandom"]
+    modules: ["biliRandom", "biliWide"]
   },
   {
     id: "x",

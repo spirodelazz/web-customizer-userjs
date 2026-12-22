@@ -43,6 +43,36 @@ html,body{margin:0;font:14px/1.5 sans-serif}
 BILI_HTML = """<!doctype html><html><head><meta charset="utf-8"></head>
 <body><div id="app">bilibili fixture</div></body></html>"""
 
+BILI_WIDE_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;font:14px/1.5 sans-serif}
+.video-container-v1{display:flex;justify-content:center;box-sizing:content-box;padding:0 10px}
+.left-container{width:668px}
+.right-container{width:350px;flex:none;margin-left:30px}
+.right-container-inner{padding-bottom:250px}
+#playerWrap{height:422px}
+#bilibili-player{width:668px;height:422px}
+#viewbox_report{height:60px;background:#fee}
+</style></head><body>
+<div class="video-container-v1" id="bvc">
+  <div class="left-container" id="bleft">
+    <div id="viewbox_report" class="video-info-container">标题</div>
+    <div id="playerWrap"><div id="bilibili-player">player</div></div>
+  </div>
+  <div class="right-container" id="bright">
+    <div class="right-container-inner" id="brinner">
+      <div class="up-panel-container" id="bup">UP 主信息</div>
+      <div class="video-pod-above-modules" id="bvpam">弹幕列表</div>
+      <div class="rcmd-tab" id="brcmd">视频选集 / 推荐</div>
+    </div>
+  </div>
+</div>
+</body></html>"""
+
+# 带页头高度的同结构页面：用于校验进入视频页后自动把视频区滚到视口顶部
+BILI_WIDE_SCROLL_HTML = BILI_WIDE_HTML.replace(
+    "<body>", '<body><div id="page-top" style="height:600px">上方内容</div>'
+).replace("</body>", '<div style="height:500px">下方内容</div></body>')
+
 X_HTML = """<!doctype html><html><head><meta charset="utf-8"></head><body>
 <div data-testid="primaryColumn" id="primary">timeline</div>
 <div data-testid="sidebarColumn" id="xside">search / trends</div>
@@ -89,7 +119,7 @@ results, check = make_checker()
 errors = []
 
 
-def open_page(browser, host, html, script_text, cfg=None, second_script=None):
+def open_page(browser, host, html, script_text, cfg=None, second_script=None, path="/"):
     ctx = browser.new_context(viewport={"width": 1280, "height": 800})
     ctx.add_init_script(GM_STUBS)
     ctx.add_init_script(INSTRUMENT)
@@ -112,7 +142,7 @@ def open_page(browser, host, html, script_text, cfg=None, second_script=None):
     ctx.route("https://%s/**" % host, handle)
     pg = ctx.new_page()
     pg.on("pageerror", lambda e: errors.append("%s: %s" % (host, e)))
-    pg.goto("https://%s/" % host, wait_until="load")
+    pg.goto("https://%s%s" % (host, path), wait_until="load")
     pg.add_script_tag(url="https://%s/us.js" % host)
     pg.wait_for_function("() => !!document.getElementById('wb-customizer-shadow-host')")
     pg.wait_for_timeout(250)
@@ -185,7 +215,82 @@ with sync_playwright() as p:
         try:
             ctx, pg = open_page(browser, "www.bilibili.com", BILI_HTML, BILI)
             mods = panel_modules(pg)
-            check("C1 B站专版：面板只含 biliRandom 区块", mods == ["biliRandom"], mods)
+            check("C1 B站专版：面板只含 biliRandom / biliWide 区块",
+                  mods == ["biliRandom", "biliWide"], mods)
+            ctx.close()
+
+            ctx, pg = open_page(browser, "www.bilibili.com", BILI_WIDE_HTML, BILI,
+                                path="/video/BV1test/")
+            bili_wide = pg.evaluate("""() => {
+              const box = (id) => {
+                const r = document.getElementById(id).getBoundingClientRect();
+                return { x: Math.round(r.left), y: Math.round(r.top),
+                         w: Math.round(r.width), h: Math.round(r.height),
+                         right: Math.round(r.right), bottom: Math.round(r.bottom) };
+              };
+              const disp = (id) => getComputedStyle(document.getElementById(id)).display;
+              return {
+                up: disp('bup'), danmaku: disp('bvpam'), rcmd: disp('brcmd'),
+                left: box('bleft'), player: box('bilibili-player'),
+                viewbox: box('viewbox_report'), upBox: box('bup'),
+                sw: document.documentElement.scrollWidth,
+                vw: document.documentElement.clientWidth,
+                vh: window.innerHeight
+              };
+            }""")
+            check("C2 B站视频页：隐藏弹幕列表 / 选题推荐（保留 UP 主信息），视频区扩宽",
+                  bili_wide["up"] != "none"
+                  and bili_wide["danmaku"] == "none"
+                  and bili_wide["rcmd"] == "none"
+                  and bili_wide["left"]["w"] > 668
+                  and bili_wide["player"]["w"] == bili_wide["left"]["w"]
+                  and bili_wide["sw"] <= bili_wide["vw"] + 1, bili_wide)
+            check("C3 B站视频页：标题 + UP 主行与下方视频区同宽且同一行顶对齐",
+                  bili_wide["viewbox"]["w"] == bili_wide["left"]["w"]
+                  and bili_wide["viewbox"]["right"] == bili_wide["player"]["right"]
+                  and bili_wide["left"]["w"] < bili_wide["vw"] - 40
+                  and abs(bili_wide["left"]["x"] - (bili_wide["vw"] - bili_wide["left"]["w"]) / 2) <= 1.5
+                  and abs(bili_wide["upBox"]["right"] - bili_wide["left"]["right"]) <= 2
+                  and abs(bili_wide["upBox"]["y"] - bili_wide["viewbox"]["y"]) <= 2,
+                  bili_wide)
+            check("C3b B站视频页：默认宽度 77vw 居中",
+                  abs(bili_wide["left"]["w"] - (bili_wide["vw"] * 0.77 - 20)) <= 2
+                  and bili_wide["left"]["w"] < bili_wide["vw"] - 40,
+                  bili_wide)
+            ctx.close()
+
+            cfg = copy.deepcopy(DEFAULT_CONFIG)
+            cfg["modules"]["biliWide"]["videoWidth"] = 800
+            ctx, pg = open_page(browser, "www.bilibili.com", BILI_WIDE_HTML, BILI, cfg,
+                                path="/video/BV1test/")
+            bili_custom = pg.evaluate("""() => {
+              const box = (id) => {
+                const r = document.getElementById(id).getBoundingClientRect();
+                return { x: Math.round(r.left), w: Math.round(r.width),
+                         right: Math.round(r.right) };
+              };
+              const up = document.getElementById('bup').getBoundingClientRect();
+              return { left: box('bleft'), viewbox: box('viewbox_report'),
+                       upRight: Math.round(up.right),
+                       sw: document.documentElement.scrollWidth,
+                       vw: document.documentElement.clientWidth };
+            }""")
+            check("C4 B站视频页：自定义视频宽度生效且不横向溢出",
+                  abs(bili_custom["left"]["w"] - 800) <= 2
+                  and bili_custom["viewbox"]["w"] == bili_custom["left"]["w"]
+                  and abs(bili_custom["upRight"] - bili_custom["left"]["right"]) <= 2
+                  and bili_custom["sw"] <= bili_custom["vw"] + 1, bili_custom)
+            ctx.close()
+
+            ctx, pg = open_page(browser, "www.bilibili.com", BILI_WIDE_SCROLL_HTML, BILI,
+                                path="/video/BV1test/")
+            scroll_state = pg.evaluate("""() => {
+              const r = document.getElementById('playerWrap').getBoundingClientRect();
+              return { y: Math.round(window.scrollY), top: Math.round(r.top),
+                       vh: window.innerHeight };
+            }""")
+            check("C5 B站视频页：进入页面默认滚动到视频区顶部",
+                  scroll_state["y"] > 100 and abs(scroll_state["top"]) <= 2, scroll_state)
             ctx.close()
         except Exception as e:
             check("C B站专版流程", False, str(e))

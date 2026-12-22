@@ -150,45 +150,46 @@
     }
   }
 
-  // 激活：挂路由监听 + 周期任务并立即渲染；返回清理函数，停用时恢复 history
-  // 原方法、撤掉 popstate 监听与定时任务、移除注入按钮
+  // 页面重渲染后补挂按钮 / 播放器接管：由路由变化与 body DOM 变更驱动（共享
+  // 观察器），页面静止时零唤醒。视频页的弹幕 / 评论会让 body 持续变更，因此
+  // 补挂最短间隔与原先的 1s 轮询持平：成批变更合并成一次，成本不会高于轮询。
+  var BILI_TICK_GAP_MS = 1000;
+  var biliTickAt = 0;
+  var biliTickTimer = null;
+
+  function scheduleBiliTick() {
+    if (biliTickTimer !== null) return;
+    var wait = BILI_TICK_GAP_MS - (Date.now() - biliTickAt);
+    biliTickTimer = setTimeout(function () {
+      biliTickTimer = null;
+      biliTickAt = Date.now();
+      if (!document.getElementById(HOST_ID)) return;
+      biliDispatch("tick");
+    }, wait > 0 ? wait : 0);
+  }
+
+  // 只看会改变布局的元素增删：脚本 / 样式标签与纯文本改动不触发补挂
+  function biliMutationRelevant(records) {
+    return mutationRelevant(records, { ignoreNodeSel: "script,style,link,meta" });
+  }
+
+  // 激活：挂路由监听 + body 变更订阅并立即渲染；返回清理函数，停用时恢复
+  // history 原方法、撤掉 popstate 监听与补挂任务、移除注入按钮
   function activateBiliRoute() {
     if (!isBiliHost()) return null;
     var cleanups = [];
-    if (location.hostname === "www.bilibili.com") {
-      try {
-        ["pushState", "replaceState"].forEach(function (name) {
-          var orig = history[name];
-          if (typeof orig !== "function") return;
-          var patched = function () {
-            var ret = orig.apply(this, arguments);
-            try { onRouteRefresh(); } catch (e) { /* ignore */ }
-            return ret;
-          };
-          history[name] = patched;
-          cleanups.push(function () {
-            // 只恢复仍是我们挂上的版本；页面自己改写过的则不动
-            if (history[name] === patched) history[name] = orig;
-          });
-        });
-      } catch (e) { /* 页面限制改写 history 时忽略 */ }
-      var onPop = function () { try { onRouteRefresh(); } catch (e) { /* ignore */ } };
-      window.addEventListener("popstate", onPop);
-      cleanups.push(function () { window.removeEventListener("popstate", onPop); });
-    }
-
-    // 每秒只做廉价检查（按钮重挂/播放器钩子/ended 钩子），走共享调度器；
-    // 各场景的昂贵扫描在各自的 onTick 里自行降频，且后台标签完全跳过
-    cleanups.push(everyTask(function () {
-      if (!document.getElementById(HOST_ID)) return;
-      biliDispatch("tick");
-    }, 1000));
+    cleanups.push(wbWatchRoutes(onRouteRefresh));
+    cleanups.push(onBodyMutation(scheduleBiliTick, biliMutationRelevant));
     onRouteRefresh();
-    wbDebug("biliRandom", "激活 B 站路由监听与秒级检查", { host: location.hostname });
+    wbDebug("biliRandom", "激活 B 站路由监听与 DOM 变更补挂", { host: location.hostname });
 
     return function () {
       for (var i = cleanups.length - 1; i >= 0; i--) {
         try { cleanups[i](); } catch (e) { /* ignore */ }
+      }
+      if (biliTickTimer !== null) {
+        clearTimeout(biliTickTimer);
+        biliTickTimer = null;
       }
       try {
         unpatchAllPlayerNav();
