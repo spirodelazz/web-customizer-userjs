@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页助手
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs
-// @version      2.38.4
+// @version      2.38.5
 // @description  网页助手（聚合版）：模块化开关与专属设置，内置回到顶部悬浮球、防页面自动跳顶、B站合集/列表随机播放、雪球优化与精简导航、X 隐藏右侧栏、知乎隐藏左右侧栏 / 自定义宽度 / 卡片式排版。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
@@ -3732,8 +3732,9 @@
    * 左侧导航默认隐藏 Chat / Calls / Grok 三个入口（按链接路径匹配，
    * 不依赖界面语言与哈希类名）。
    * 面板可把主栏宽度改为固定像素（默认 720，0 = 保持 X 默认）：新版
-   * 布局同时覆写 --x-main-column-width，把外框 max-width 收成「导航宽 +
-   * 主栏宽」使整体居中，两侧不再留下大片空白。
+   * 布局复用 X 原生折叠态（--x-sidebar-open:0），把左侧导航收成 72px 图标窄栏
+   * （保留原生悬停提示与无障碍标签），外框 max-width 收成「72px + 主栏宽」使
+   * 窄栏与时间线整体居中，两侧不再留下大片空白。
    * 模块关闭或黑名单生效时移除样式表，立即还原原状。
    * ========================================================== */
   var X_STYLE_ID = "wb-x-sidebar-style";
@@ -3764,10 +3765,15 @@
       rules.push('[data-testid="primaryColumn"]{width:' + w + 'px!important;' +
         "max-width:" + w + "px!important;flex:1 1 " + w + 'px!important;}');
       // 新版 X 的 <main> 宽度与网格轨道都由外框上的 --x-main-column-width 驱动；
-      // 外框 max-width 收成「左侧导航 256px + 主栏宽」并保持 mx-auto 居中，
-      // 隐藏右侧栏后导航与时间线整体居中，不再在右侧留下大片空白
+      // 复用 X 原生侧栏折叠变量把导航收成 72px 图标窄栏（找不到折叠变量时保留
+      // 256px 完整导航兜底），外框 max-width 收成「导航宽 + 主栏宽」并保持
+      // mx-auto 居中，窄栏与时间线整体居中且图标保留悬停提示 / 无障碍标签
       rules.push('body > div:has(main + aside){--x-main-column-width:' + w +
         'px!important;max-width:calc(256px + ' + w + 'px)!important;}');
+      rules.push('body > div:has(main + aside):has([class*="--x-sidebar-open:1"]){' +
+        'max-width:calc(72px + ' + w + 'px)!important;}');
+      rules.push('body > div:has(main + aside):has([class*="--x-sidebar-open:1"]) ' +
+        '[class*="--x-sidebar-open:1"]{--x-sidebar-open:0!important;}');
     }
     var css = rules.join("\n");
     if (existing) {

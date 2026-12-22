@@ -4,7 +4,7 @@
 
 **模块化的网页定制工具箱 · Tampermonkey 用户脚本**
 
-[![Version](https://img.shields.io/badge/version-2.38.4-0078D4.svg)](web-customizer.user.js)
+[![Version](https://img.shields.io/badge/version-2.38.5-0078D4.svg)](web-customizer.user.js)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Tampermonkey](https://img.shields.io/badge/requires-Tampermonkey-00485B.svg)](https://www.tampermonkey.net/)
 [![CI](https://github.com/spirodelazz/web-customizer-userjs/actions/workflows/ci.yml/badge.svg)](https://github.com/spirodelazz/web-customizer-userjs/actions/workflows/ci.yml)
@@ -34,7 +34,7 @@
 | 回到顶部 | `backToTop` | 全站 | 可拖拽悬浮球 + 滚动进度环，支持模块黑名单与位置重置 |
 | 雪球优化 | `xueqiuWide` | 雪球 | 隐藏右侧栏并拉宽正文（逐页规则 + 几何兜底）、精简左侧导航（隐藏行情 / 基金 / 私募 / 我的资产 / 创作者中心）、站点重渲染自动还原滚动位置（防跳顶） |
 | 随机播放 | `biliRandom` | B 站 | 合集 / 分P 随机播放，视频列表页、UP 主投稿页注入随机播放按钮并连播打乱顺序 |
-| X 隐藏右侧栏 | `xSidebarHide` | x.com / twitter.com | 纯 CSS 隐藏右侧栏（兼容旧版 `data-testid` 与新版 Tailwind 布局）及左侧 Chat / Calls / Grok 入口，主栏默认 720px 并整体居中，可自定义宽度 |
+| X 隐藏右侧栏 | `xSidebarHide` | x.com / twitter.com | 纯 CSS 隐藏右侧栏（兼容旧版 `data-testid` 与新版 Tailwind 布局）及左侧 Chat / Calls / Grok 入口，左侧导航收成 72px 图标窄栏，主栏默认 720px 与窄栏整体居中，可自定义宽度 |
 | 知乎优化 | `zhihuWide` | zhihu.com | 适配新旧两套知乎布局，隐藏左右侧栏、中间内容宽度默认 850px 并居中（问题头部与回答列对齐，回答区 / 用户主页 / 热榜统一宽度）、左导航隐藏并把原生创作按钮固定到右下角、简约卡片式分隔（含热榜条目） |
 
 各模块的完整行为、设置项与默认值详见 [使用说明](docs/usage.md) 与 [设置与配置](docs/settings.md)；框架能力（配置校验、生命周期、统一调度、共享几何识别、主题与焦点等）见 [架构说明](docs/architecture.md)。

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页助手 · B站
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs#bilibili
-// @version      2.38.4
+// @version      2.38.5
 // @description  网页助手 B站专版：合集 / 分P 与视频列表随机播放（当前视频置顶、SPA 免刷新连播、顺序跨刷新续播、列表打乱），UP 主投稿页同样支持。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs

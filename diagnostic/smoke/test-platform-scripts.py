@@ -52,8 +52,9 @@ X_HTML = """<!doctype html><html><head><meta charset="utf-8"></head><body>
 # 主栏宽度由外框上的 --x-main-column-width 驱动；页面另有非主栏同级的浮层 aside
 X_NEW_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
 html,body{margin:0;font:14px/1.5 sans-serif}
-.x-frame{--x-main-column-width:600px;max-width:1024px;margin:0 auto}
-.x-grid{display:grid;grid-template-columns:256px minmax(0,1fr)}
+.x-frame{--x-main-column-width:600px;--x-sidebar-wide:1;max-width:1024px;margin:0 auto}
+.x-grid{display:grid;grid-template-columns:auto minmax(0,1fr)}
+.x-left{--x-sidebar-open:1;--x-sidebar-expanded:calc(var(--x-sidebar-wide,0) * var(--x-sidebar-open));width:calc(72px + 184px * var(--x-sidebar-expanded,0));overflow:hidden}
 .x-wrap{display:grid;grid-template-columns:var(--x-main-column-width) minmax(0,1fr)}
 main{width:100%;max-width:var(--x-main-column-width);min-height:600px;background:#fff}
 .x-right{width:100%;min-height:600px;background:#eee}
@@ -61,7 +62,7 @@ main{width:100%;max-width:var(--x-main-column-width);min-height:600px;background
 </style></head><body>
 <div class="x-frame" id="xframe">
   <div class="x-grid">
-    <header style="width:256px">
+    <header class="x-left [--x-sidebar-open:1]" id="xleft">
       <nav>
         <a href="/home" id="xnav-home">Home</a>
         <a href="/i/chat" id="xnav-chat">Chat</a>
@@ -210,7 +211,7 @@ with sync_playwright() as p:
                 overlayDisplay: disp('xoverlay'),
                 navHidden: ['xnav-chat', 'xnav-calls', 'xnav-grok'].map(disp),
                 navKept: ['xnav-home', 'xnav-notif'].map(disp),
-                main: r('xmain'), frame: r('xframe'),
+                main: r('xmain'), frame: r('xframe'), left: r('xleft'),
                 sw: document.documentElement.scrollWidth,
                 vw: document.documentElement.clientWidth
               };
@@ -221,10 +222,12 @@ with sync_playwright() as p:
                   and all(d == "none" for d in new_state["navHidden"])
                   and all(d != "none" for d in new_state["navKept"])
                   and new_state["sw"] <= new_state["vw"] + 1, new_state)
-            check("D4 新版 X：默认主栏加宽到 720 且导航 + 主栏外框整体居中",
+            check("D4 新版 X：默认主栏 720、左侧导航收成 72px 图标窄栏且整体居中",
                   abs(new_state["main"]["w"] - 720) <= 2
-                  and abs(new_state["frame"]["w"] - 976) <= 2
-                  and abs(new_state["frame"]["x"] - (new_state["vw"] - 976) // 2) <= 2,
+                  and abs(new_state["left"]["w"] - 72) <= 2
+                  and abs(new_state["frame"]["w"] - 792) <= 2
+                  and abs(new_state["frame"]["x"] - (new_state["vw"] - 792) // 2) <= 2
+                  and abs(new_state["main"]["x"] - new_state["left"]["x"] - new_state["left"]["w"]) <= 2,
                   new_state)
             ctx.close()
 
