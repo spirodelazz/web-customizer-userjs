@@ -388,6 +388,73 @@ h1{margin:0;font-size:22px}
 <div class="CornerButtons--kanshan" id="kanshan">看山</div>
 </body></html>"""
 
+# 新版问题页点「写回答」：编辑器通过 AnswerFormPortalContainer 挂在 QuestionPage 内，
+# 原生没有独立宽度约束，若 QuestionPage 被脚本改成 100% 铺满视口，编辑器会通栏左贴边
+ZH_NEWUI_EDITOR_HTML = """<!doctype html><html style="--container-width:calc(704px + 80px + 320px);--container-main-column-width:704px;--container-main-column-padding-x:40px;--right-sidebar-width:320px;--container-gap:0px;--sidenav-width:58px"><head><meta charset="utf-8"><style>
+html,body{margin:0;font:14px/1.5 sans-serif}
+header.LeanAppHeaderBar{height:58px;background:#fff}
+.shell{display:flex;align-items:flex-start;width:100%;overflow-x:clip}
+.shell-spacer{flex:0 0 40px;width:40px}
+.shell-rail{flex:0 0 var(--sidenav-width);width:var(--sidenav-width);height:600px}
+aside{width:58px;height:500px}
+.shell-fill{flex:1 1 0}
+.shell-container{flex:0 0 auto;width:var(--container-width);display:flex;align-items:flex-start}
+.shell-container > .css-12c3wuv{flex:1 1 0;min-width:0;width:100%}
+.App-main{width:100%}
+.QuestionPage{position:relative}
+.QuestionPage > .css-1esd2rv{width:100%}
+.QuestionPage .css-dtklt5{width:100%;margin-top:10px}
+.css-195ztqi{margin-left:var(--container-main-column-padding-x)}
+#AnswerFormPortalContainer{width:100%;background:#fff}
+.editor-root{width:100%;background:#fff}
+.editor-tabs{height:40px;border-bottom:1px solid #ddd;padding:0 16px;box-sizing:border-box}
+.editor-body{display:flex;align-items:flex-start}
+.editor-main{flex:1 1 auto;min-width:0;height:300px}
+.editor-assist{flex:0 0 260px;height:300px;background:#f7f7f7}
+.QuestionPage .css-epr60x{display:flex;justify-content:space-between;align-items:flex-start}
+.css-1wzzhmc{width:calc(var(--container-main-column-width) + var(--container-main-column-padding-x) * 2)}
+.Question-mainColumn{width:var(--container-main-column-width);min-height:300px;background:#fff}
+.Question-sideColumn{width:320px;height:300px;background:#eee}
+h1{margin:0;font-size:22px}
+.Card{width:100%;background:#fff;border:0 solid transparent}
+</style></head><body>
+<header class="LeanAppHeaderBar" id="hbar">顶栏</header>
+<div class="shell" id="shell">
+  <div class="shell-spacer"></div>
+  <div class="shell-rail" id="rail-slot"><aside><div><nav><a href="/creator" id="create">创作</a></nav></div></aside></div>
+  <div class="shell-fill"></div>
+  <div class="shell-container" id="main-shell">
+    <div class="css-12c3wuv"><main class="App-main">
+      <div class="QuestionPage" id="qpage">
+        <div class="css-1esd2rv" id="qpagehead"><h1 id="qpageh1">问题标题</h1></div>
+        <div class="css-dtklt5" id="editor-wrap">
+          <div class="css-195ztqi"></div>
+          <div class="AnswerFormPortalContainer" id="AnswerFormPortalContainer">
+            <div class="editor-root" id="editor-root">
+              <div class="editor-tabs" id="editor-tabs">图文回答</div>
+              <div class="editor-body">
+                <div class="editor-main" id="editor-main">写回答...</div>
+                <div class="editor-assist" id="editor-assist">创作助手</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="css-epr60x" id="qmain">
+          <div class="css-1wzzhmc">
+            <div class="Question-mainColumn" id="qmaincol">
+              <div class="Card" id="qcard"><div class="ContentItem AnswerItem"><div class="RichContent"><p>回答内容</p></div></div></div>
+            </div>
+          </div>
+          <div class="Question-sideColumn" id="qside">右栏</div>
+        </div>
+      </div>
+    </main></div>
+  </div>
+  <div class="shell-fill"></div>
+</div>
+<div class="CornerButtons--kanshan" id="kanshan">看山</div>
+</body></html>"""
+
 ZH_NEWUI_SSR_HTML = """<!doctype html><html style="--container-width:1000px;--container-main-column-width:694px;--container-main-column-padding-x:40px;--right-sidebar-width:320px;--container-gap:24px;--sidenav-width:176px"><head><meta charset="utf-8"><style>
 html,body{margin:0;font:14px/1.5 sans-serif}
 .shell{display:flex;align-items:flex-start;width:100%;overflow-x:clip}
@@ -1520,6 +1587,43 @@ with sync_playwright() as p:
             ctx.close()
         except Exception as e:  # noqa: BLE001
             check("S 路径级细粒度排除", False, repr(e))
+
+        # ---- T: 问题页点「写回答」：编辑器门户收进版心，与问题头部 / 回答主列同左边界 ----
+        try:
+            ctx, pg = open_page(browser, "www.zhihu.com", "/question/1170370671/answer",
+                                ZH_NEWUI_EDITOR_HTML, copy.deepcopy(DEFAULT_CONFIG), width=1233)
+            wait_for(pg, "() => document.documentElement.getAttribute('data-wb-zh-new') === '1'"
+                         " && !!document.querySelector('#shell[data-wb-zh-shell]')")
+            pg.wait_for_timeout(300)
+            st = pg.evaluate("""() => {
+              const rect = (sel) => {
+                const r = document.querySelector(sel).getBoundingClientRect();
+                return { w: Math.round(r.width), x: Math.round(r.left) };
+              };
+              return {
+                qpage: rect('#qpage'), header: rect('#qpagehead'),
+                editorWrap: rect('#editor-wrap'), portal: rect('#AnswerFormPortalContainer'),
+                editor: rect('#editor-root'), assist: rect('#editor-assist'),
+                main: rect('#qmaincol'),
+                vw: document.documentElement.clientWidth,
+                sw: document.documentElement.scrollWidth
+              };
+            }""")
+            check("T1 写回答：问题页外框收进 850 + 两侧 padding 并居中（不再通栏）",
+                  abs(st["qpage"]["w"] - 930) <= 2
+                  and abs(st["qpage"]["x"] - round((st["vw"] - 930) / 2)) <= 2, st)
+            check("T2 编辑器门户与问题头部 / 回答主列同宽同左边界（850 居中）",
+                  abs(st["portal"]["w"] - 850) <= 2
+                  and abs(st["portal"]["x"] - st["header"]["x"]) <= 2
+                  and abs(st["portal"]["x"] - st["main"]["x"]) <= 2
+                  and abs(st["editor"]["x"] - st["portal"]["x"]) <= 2
+                  and abs(st["editor"]["w"] - 850) <= 2, st)
+            check("T3 编辑器右侧面板留在版心内、页面无横向溢出",
+                  st["assist"]["x"] + st["assist"]["w"] <= st["portal"]["x"] + st["portal"]["w"] + 1
+                  and st["sw"] <= st["vw"] + 1, st)
+            ctx.close()
+        except Exception as e:  # noqa: BLE001
+            check("T 问题页写回答编辑器", False, repr(e))
     finally:
         browser.close()
 
