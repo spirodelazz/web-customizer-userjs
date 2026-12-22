@@ -25,6 +25,10 @@
     zhihuWide: '<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M5 6.5h6M5 9.5h4"/>'
   };
   var WB_ICON_FALLBACK = '<circle cx="8" cy="8" r="5"/>';
+  var WB_CHEVRON_SVG =
+    '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" ' +
+    'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M6 3.5L10.5 8 6 12.5"/></svg>';
 
   function wbIconSvg(key) {
     var span = el("span", "wb-icon");
@@ -255,7 +259,8 @@
 
       /* 模块头：折叠按钮 + 图标 + 名称 + 状态标签 + 开关 */
       var modHead = el("div", "wb-mod-head");
-      var toggle = panelActionButton("toggle:" + def.id, "▸", "wb-mod-toggle");
+      var toggle = panelActionButton("toggle:" + def.id, "", "wb-mod-toggle");
+      toggle.innerHTML = WB_CHEVRON_SVG;
       toggle.setAttribute("aria-expanded", "false");
       toggle.setAttribute("aria-controls", "wb-mod-body-" + def.id);
       toggle.setAttribute("aria-label", "展开或收起 " + def.label);
@@ -599,7 +604,6 @@
     var toggle = sec.querySelector(".wb-mod-toggle");
     if (body) body.hidden = !expanded;
     if (toggle) {
-      toggle.textContent = expanded ? "▾" : "▸";
       toggle.setAttribute("aria-expanded", expanded ? "true" : "false");
     }
   }

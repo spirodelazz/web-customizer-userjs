@@ -510,6 +510,31 @@ with sync_playwright() as p:
             check("F7 统一 SVG 图标：模块徽章全部为内联 svg 且无 emoji 文本",
                   icons["count"] >= 5 and icons["svgs"] == icons["count"]
                   and icons["texts"] == [], icons)
+
+            chrome = pg.evaluate("""() => {
+              const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
+              const toggles = Array.from(root.querySelectorAll('.wb-mod-toggle'));
+              const t = toggles[0];
+              const tcs = getComputedStyle(t);
+              const seg = getComputedStyle(root.querySelector('.wb-seg-btn'));
+              const link = getComputedStyle(root.querySelector('.wb-link-btn'));
+              return {
+                count: toggles.length,
+                svgs: toggles.filter(n => n.querySelector('svg')).length,
+                texts: toggles.map(n => n.textContent.trim()).filter(Boolean),
+                border: tcs.borderTopWidth, padding: tcs.paddingLeft,
+                w: tcs.width, h: tcs.height,
+                segBorder: seg.borderTopWidth, segRadius: seg.borderRadius,
+                linkBorderColor: link.borderTopColor
+              };
+            }""")
+            check("F8 折叠箭头为无边框 SVG 图标，分段/链接按钮变体样式不被基础按钮覆盖",
+                  chrome["count"] >= 5 and chrome["svgs"] == chrome["count"]
+                  and chrome["texts"] == []
+                  and chrome["border"] == "0px" and chrome["padding"] == "0px"
+                  and chrome["w"] == "26px" and chrome["h"] == "26px"
+                  and chrome["segBorder"] == "0px" and chrome["segRadius"] == "6px"
+                  and chrome["linkBorderColor"] in ("rgba(0, 0, 0, 0)", "transparent"), chrome)
             ctx.close()
         except Exception as e:  # noqa: BLE001
             check("F 面板交互", False, repr(e))

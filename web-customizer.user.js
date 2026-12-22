@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页助手
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs
-// @version      2.38.0
+// @version      2.38.1
 // @description  网页助手（聚合版）：模块化开关与专属设置，内置回到顶部悬浮球、防页面自动跳顶、B站合集/列表随机播放、雪球优化与精简导航、X 隐藏右侧栏、知乎隐藏左右侧栏 / 自定义宽度 / 卡片式排版。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
@@ -1151,6 +1151,7 @@
     var scanDepth = opts.scanDepth || 5;
     var maxChildren = opts.maxChildren || 40;
     var skipPair = typeof opts.skipPair === "function" ? opts.skipPair : null;
+    var mainRejectSel = opts.mainRejectSel || ""; // 候选主栏自身或其后代命中即拒绝（页面级外壳识别）
     var logTag = opts.tag || "geometry";
 
     function clearMarks(c, side, main) {
@@ -1183,6 +1184,15 @@
         }
       }
       return false;
+    }
+
+    // 候选主栏包含站点级导航（或命中指定外壳选择器）时说明它是整页容器而非正文列
+    function isPageShell(el) {
+      if (!mainRejectSel) return false;
+      try {
+        if (el.matches && el.matches(mainRejectSel)) return true;
+        return !!el.querySelector(mainRejectSel);
+      } catch (e) { return false; }
     }
 
     // 在容器内识别「主栏 + 右侧栏」组合（纯几何特征，不限布局类型）
@@ -1218,7 +1228,7 @@
       }
       if (!main || main.r.width < cr.width * 0.45) return null;
       // 候选主栏自身就是整页多列容器时不做配对（否则整页会被版心规则收窄居中）
-      if (looksLikeLayoutRow(main.el)) return null;
+      if (looksLikeLayoutRow(main.el) || isPageShell(main.el)) return null;
       return { main: main.el, side: side.el };
     }
 
@@ -1273,7 +1283,7 @@
           mr.width >= cr.width * 0.45 && mr.width > sr.width &&
           mr.left < sr.left &&
           !(sr.bottom < mr.top + 50 || sr.top > mr.bottom - 50) &&
-          !looksLikeLayoutRow(main);
+          !looksLikeLayoutRow(main) && !isPageShell(main);
         if (!ok) {
           clearMarks(c, side, main);
           wbDebug(logTag, "复检撤销布局标记（几何不再并排）");
@@ -1455,6 +1465,10 @@
       ".wb-close{border:0;background:transparent;color:inherit;font-size:14px;cursor:pointer;",
       "padding:4px 8px;border-radius:6px;transition:background .15s;}",
       ".wb-close:hover{background:var(--wb-hover-bg);}",
+      ".wb-btn{border:1px solid var(--wb-border-strong);background:transparent;color:inherit;",
+      "padding:6px 14px;border-radius:8px;font-size:13px;cursor:pointer;",
+      "transition:background .15s,border-color .15s;}",
+      ".wb-btn:hover{background:var(--wb-hover-bg);}",
       ".wb-toolbar{display:flex;align-items:center;gap:10px;padding:10px 18px;flex:none;",
       "border-bottom:1px solid var(--wb-border);flex-wrap:wrap;}",
       ".wb-seg{display:inline-flex;background:var(--wb-muted-bg);border-radius:8px;padding:2px;gap:2px;}",
@@ -1471,9 +1485,13 @@
       "border-radius:12px;background:var(--wb-surface);transition:opacity .15s,border-color .15s;}",
       ".wb-body section.is-disabled{opacity:.72;}",
       ".wb-mod-head{display:flex;align-items:center;gap:8px;}",
-      ".wb-mod-toggle{border:0;background:transparent;color:inherit;cursor:pointer;flex:none;",
-      "width:22px;height:22px;border-radius:6px;font-size:11px;padding:0;line-height:1;opacity:.7;}",
+      ".wb-mod-toggle{display:inline-flex;align-items:center;justify-content:center;flex:none;",
+      "width:26px;height:26px;border:0;border-radius:8px;background:transparent;color:inherit;",
+      "cursor:pointer;font-size:11px;padding:0;line-height:1;opacity:.62;",
+      "transition:background .15s,opacity .15s;}",
       ".wb-mod-toggle:hover{background:var(--wb-hover-bg);opacity:1;}",
+      ".wb-mod-toggle svg{display:block;width:14px;height:14px;transition:transform .18s ease;}",
+      '.wb-mod-toggle[aria-expanded="true"] svg{transform:rotate(90deg);}',
       ".wb-mod-icon{flex:none;width:26px;height:26px;border-radius:8px;",
       "background:var(--wb-muted-bg);display:flex;align-items:center;justify-content:center;font-size:14px;}",
       ".wb-mod-icon svg{display:block;}",
@@ -1547,10 +1565,6 @@
       ".wb-foot-hint{font-size:12px;opacity:.6;transition:color .2s,opacity .2s;}",
       ".wb-foot-hint.dirty{opacity:1;color:var(--wb-dirty);font-weight:600;}",
       ".wb-spacer{flex:1;}",
-      ".wb-btn{border:1px solid var(--wb-border-strong);background:transparent;color:inherit;",
-      "padding:6px 14px;border-radius:8px;font-size:13px;cursor:pointer;",
-      "transition:background .15s,border-color .15s;}",
-      ".wb-btn:hover{background:var(--wb-hover-bg);}",
       ".wb-primary{background:var(--wb-primary-bg);border-color:var(--wb-primary-bg);color:#fff;font-weight:600;}",
       ".wb-primary:hover{background:var(--wb-primary-hover);}",
       ".wb-toast{position:fixed;left:50%;bottom:42px;transform:translateX(-50%) translateY(16px);",
@@ -2974,6 +2988,9 @@
     mainAttr: "data-wb-xq-main",
     doneAttr: "data-wb-xq-done",
     denySel: XQ_DENY_SEL,
+    // 候选主栏里包含站点左侧导航（user__col--left / user__col--lf）时是整页外壳，
+    // 不能当正文主栏套 max-width + margin:auto（否则整页收窄居中向右偏移）
+    mainRejectSel: '[class*="user__col--left"],[class*="user__col--lf"]',
     scanDepth: 5,
     maxChildren: 40,
     tag: "xueqiuWide",
@@ -3025,8 +3042,13 @@
       /* 登录版首页：中间内容栏宽度可调（动态样式见 wb-xq-wide-dyn），默认拉满。
          外层容器 user__container 带 margin-right:-150px（外层按「占用 1000px」居中），
          1150px 的实际内容因此在容器中右偏 75px；隐藏右栏后不再需要这段负边距补偿，
-         左右 auto 让容器真正居中 */
-      '[data-wb-xq-scope][class*="user__container"]{margin-left:auto!important;margin-right:auto!important;}',
+         左右 auto 让容器真正居中。作用域偶尔会落在容器内部的包装层上（最近的大祖先
+         不是 user__container），故同时匹配「包含作用域元素」的 user__container */
+      '[data-wb-xq-scope][class*="user__container"],[data-wb-xq-home]' +
+      '{margin-left:auto!important;margin-right:auto!important;}',
+      /* 拆成独立一条：不支持 :has 的浏览器只会丢弃这条，不影响上一条 */
+      '[class*="user__container"]:has([data-wb-xq-scope])' +
+      '{margin-left:auto!important;margin-right:auto!important;}',
       '[data-wb-xq-scope] [class*="user__col--middle"] > div{max-width:none!important;}',
       '.seekball-container{display:none!important;}',
       /* 兜底标记：flex:1 拉宽 flex 主栏；grid-column 让 grid 主栏跨全行；
@@ -3069,25 +3091,62 @@
     var cr = col.getBoundingClientRect();
     if (cr.width < 1 && cr.height < 1) return null; // 列本身不可见，没必要改
     var n = col.parentElement;
+    var fallback = null;
     for (var i = 0; i < XQ_SCOPE_UP; i++) {
-      if (!n || n === document.body || n === document.documentElement) return null;
+      if (!n || n === document.body || n === document.documentElement) return fallback;
       if (n.closest && n.closest(XQ_DENY_SEL)) return null;
       var r = n.getBoundingClientRect();
-      if (r.width >= 900 && r.height >= 200) return n;
+      if (r.width >= 900 && r.height >= 200) {
+        // 登录版外壳 user__container 是带负右外边距的页面级容器：列与它之间若还
+        // 夹着包装层，优先把作用域挂到 user__container，类名规则才能命中它
+        var cls = String(n.className || "");
+        if (cls.indexOf("user__container") >= 0) return n;
+        if (!fallback) fallback = n;
+      }
       n = n.parentElement;
     }
-    return null;
+    return fallback;
   }
 
   function xqEnsureScope() {
     var cols = document.querySelectorAll(XQ_SCOPE_SEL);
     for (var i = 0; i < cols.length; i++) {
       var holder = cols[i].closest ? cols[i].closest("[data-wb-xq-scope]") : null;
-      if (holder) { xqScopeEl = holder; continue; }
+      if (holder) {
+        xqScopeEl = holder;
+        // 旧作用域可能挂在内部包装层上：补挂到外层 user__container，避免负外边距漏修
+        var shell = holder.parentElement;
+        for (var up = 0; shell && up < XQ_SCOPE_UP; up++, shell = shell.parentElement) {
+          if (shell === document.body || shell === document.documentElement) break;
+          if (String(shell.className || "").indexOf("user__container") >= 0) {
+            if (!shell.hasAttribute("data-wb-xq-scope")) {
+              shell.setAttribute("data-wb-xq-scope", "1");
+            }
+            xqScopeEl = shell;
+            break;
+          }
+        }
+        continue;
+      }
       var scope = xqFindScope(cols[i]);
       if (scope) {
         scope.setAttribute("data-wb-xq-scope", "1");
         xqScopeEl = scope;
+      }
+    }
+  }
+
+  // 登录版首页外壳：站点给 user__container 设了 margin-right:-150px（1150px 容器
+  // 按「占用 1000px」居中，实际整体右偏 75px 且可横向滑动）。作用域/几何标记都
+  // 可能偶尔挂不到它身上，这里直接按结构识别并打标，保证负外边距始终被抵消
+  function xqEnsureHomeShell() {
+    var shells = document.querySelectorAll('[class*="user__container"]');
+    for (var i = 0; i < shells.length; i++) {
+      var el = shells[i];
+      if (el.hasAttribute("data-wb-xq-home")) continue;
+      if (el.querySelector('[class*="user__col--middle"],[class*="user__col--lf"],' +
+          '[class*="home__col--rt"],[class*="user__col--right"]')) {
+        el.setAttribute("data-wb-xq-home", "1");
       }
     }
   }
@@ -3097,6 +3156,8 @@
     xqGeo.clearAll();
     var scopes = document.querySelectorAll("[data-wb-xq-scope]");
     for (var i = 0; i < scopes.length; i++) scopes[i].removeAttribute("data-wb-xq-scope");
+    var homes = document.querySelectorAll("[data-wb-xq-home]");
+    for (var j = 0; j < homes.length; j++) homes[j].removeAttribute("data-wb-xq-home");
     xqScopeEl = null;
   }
 
@@ -3150,6 +3211,7 @@
     }
     ensureXqWideCss();
     xqEnsureScope();
+    xqEnsureHomeShell();
     updateXqDynCss();
     // 用户正在滚动时（尤其是触底加载的瞬间）不做布局改写：
     // 此刻页面的滚动位置与虚拟列表正由站点自己的逻辑管理，我们改兄弟列的
@@ -4936,6 +4998,10 @@
     zhihuWide: '<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M5 6.5h6M5 9.5h4"/>'
   };
   var WB_ICON_FALLBACK = '<circle cx="8" cy="8" r="5"/>';
+  var WB_CHEVRON_SVG =
+    '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" ' +
+    'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M6 3.5L10.5 8 6 12.5"/></svg>';
 
   function wbIconSvg(key) {
     var span = el("span", "wb-icon");
@@ -5166,7 +5232,8 @@
 
       /* 模块头：折叠按钮 + 图标 + 名称 + 状态标签 + 开关 */
       var modHead = el("div", "wb-mod-head");
-      var toggle = panelActionButton("toggle:" + def.id, "▸", "wb-mod-toggle");
+      var toggle = panelActionButton("toggle:" + def.id, "", "wb-mod-toggle");
+      toggle.innerHTML = WB_CHEVRON_SVG;
       toggle.setAttribute("aria-expanded", "false");
       toggle.setAttribute("aria-controls", "wb-mod-body-" + def.id);
       toggle.setAttribute("aria-label", "展开或收起 " + def.label);
@@ -5510,7 +5577,6 @@
     var toggle = sec.querySelector(".wb-mod-toggle");
     if (body) body.hidden = !expanded;
     if (toggle) {
-      toggle.textContent = expanded ? "▾" : "▸";
       toggle.setAttribute("aria-expanded", expanded ? "true" : "false");
     }
   }

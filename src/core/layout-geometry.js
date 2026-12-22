@@ -27,6 +27,7 @@
     var scanDepth = opts.scanDepth || 5;
     var maxChildren = opts.maxChildren || 40;
     var skipPair = typeof opts.skipPair === "function" ? opts.skipPair : null;
+    var mainRejectSel = opts.mainRejectSel || ""; // 候选主栏自身或其后代命中即拒绝（页面级外壳识别）
     var logTag = opts.tag || "geometry";
 
     function clearMarks(c, side, main) {
@@ -59,6 +60,15 @@
         }
       }
       return false;
+    }
+
+    // 候选主栏包含站点级导航（或命中指定外壳选择器）时说明它是整页容器而非正文列
+    function isPageShell(el) {
+      if (!mainRejectSel) return false;
+      try {
+        if (el.matches && el.matches(mainRejectSel)) return true;
+        return !!el.querySelector(mainRejectSel);
+      } catch (e) { return false; }
     }
 
     // 在容器内识别「主栏 + 右侧栏」组合（纯几何特征，不限布局类型）
@@ -94,7 +104,7 @@
       }
       if (!main || main.r.width < cr.width * 0.45) return null;
       // 候选主栏自身就是整页多列容器时不做配对（否则整页会被版心规则收窄居中）
-      if (looksLikeLayoutRow(main.el)) return null;
+      if (looksLikeLayoutRow(main.el) || isPageShell(main.el)) return null;
       return { main: main.el, side: side.el };
     }
 
@@ -149,7 +159,7 @@
           mr.width >= cr.width * 0.45 && mr.width > sr.width &&
           mr.left < sr.left &&
           !(sr.bottom < mr.top + 50 || sr.top > mr.bottom - 50) &&
-          !looksLikeLayoutRow(main);
+          !looksLikeLayoutRow(main) && !isPageShell(main);
         if (!ok) {
           clearMarks(c, side, main);
           wbDebug(logTag, "复检撤销布局标记（几何不再并排）");

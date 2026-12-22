@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页助手 · X
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs#x
-// @version      2.38.0
+// @version      2.38.1
 // @description  网页助手 X（推特）专版：隐藏右侧栏只保留导航与时间线，可自定义主栏宽度。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
@@ -1150,6 +1150,7 @@
     var scanDepth = opts.scanDepth || 5;
     var maxChildren = opts.maxChildren || 40;
     var skipPair = typeof opts.skipPair === "function" ? opts.skipPair : null;
+    var mainRejectSel = opts.mainRejectSel || ""; // 候选主栏自身或其后代命中即拒绝（页面级外壳识别）
     var logTag = opts.tag || "geometry";
 
     function clearMarks(c, side, main) {
@@ -1182,6 +1183,15 @@
         }
       }
       return false;
+    }
+
+    // 候选主栏包含站点级导航（或命中指定外壳选择器）时说明它是整页容器而非正文列
+    function isPageShell(el) {
+      if (!mainRejectSel) return false;
+      try {
+        if (el.matches && el.matches(mainRejectSel)) return true;
+        return !!el.querySelector(mainRejectSel);
+      } catch (e) { return false; }
     }
 
     // 在容器内识别「主栏 + 右侧栏」组合（纯几何特征，不限布局类型）
@@ -1217,7 +1227,7 @@
       }
       if (!main || main.r.width < cr.width * 0.45) return null;
       // 候选主栏自身就是整页多列容器时不做配对（否则整页会被版心规则收窄居中）
-      if (looksLikeLayoutRow(main.el)) return null;
+      if (looksLikeLayoutRow(main.el) || isPageShell(main.el)) return null;
       return { main: main.el, side: side.el };
     }
 
@@ -1272,7 +1282,7 @@
           mr.width >= cr.width * 0.45 && mr.width > sr.width &&
           mr.left < sr.left &&
           !(sr.bottom < mr.top + 50 || sr.top > mr.bottom - 50) &&
-          !looksLikeLayoutRow(main);
+          !looksLikeLayoutRow(main) && !isPageShell(main);
         if (!ok) {
           clearMarks(c, side, main);
           wbDebug(logTag, "复检撤销布局标记（几何不再并排）");
@@ -1454,6 +1464,10 @@
       ".wb-close{border:0;background:transparent;color:inherit;font-size:14px;cursor:pointer;",
       "padding:4px 8px;border-radius:6px;transition:background .15s;}",
       ".wb-close:hover{background:var(--wb-hover-bg);}",
+      ".wb-btn{border:1px solid var(--wb-border-strong);background:transparent;color:inherit;",
+      "padding:6px 14px;border-radius:8px;font-size:13px;cursor:pointer;",
+      "transition:background .15s,border-color .15s;}",
+      ".wb-btn:hover{background:var(--wb-hover-bg);}",
       ".wb-toolbar{display:flex;align-items:center;gap:10px;padding:10px 18px;flex:none;",
       "border-bottom:1px solid var(--wb-border);flex-wrap:wrap;}",
       ".wb-seg{display:inline-flex;background:var(--wb-muted-bg);border-radius:8px;padding:2px;gap:2px;}",
@@ -1470,9 +1484,13 @@
       "border-radius:12px;background:var(--wb-surface);transition:opacity .15s,border-color .15s;}",
       ".wb-body section.is-disabled{opacity:.72;}",
       ".wb-mod-head{display:flex;align-items:center;gap:8px;}",
-      ".wb-mod-toggle{border:0;background:transparent;color:inherit;cursor:pointer;flex:none;",
-      "width:22px;height:22px;border-radius:6px;font-size:11px;padding:0;line-height:1;opacity:.7;}",
+      ".wb-mod-toggle{display:inline-flex;align-items:center;justify-content:center;flex:none;",
+      "width:26px;height:26px;border:0;border-radius:8px;background:transparent;color:inherit;",
+      "cursor:pointer;font-size:11px;padding:0;line-height:1;opacity:.62;",
+      "transition:background .15s,opacity .15s;}",
       ".wb-mod-toggle:hover{background:var(--wb-hover-bg);opacity:1;}",
+      ".wb-mod-toggle svg{display:block;width:14px;height:14px;transition:transform .18s ease;}",
+      '.wb-mod-toggle[aria-expanded="true"] svg{transform:rotate(90deg);}',
       ".wb-mod-icon{flex:none;width:26px;height:26px;border-radius:8px;",
       "background:var(--wb-muted-bg);display:flex;align-items:center;justify-content:center;font-size:14px;}",
       ".wb-mod-icon svg{display:block;}",
@@ -1546,10 +1564,6 @@
       ".wb-foot-hint{font-size:12px;opacity:.6;transition:color .2s,opacity .2s;}",
       ".wb-foot-hint.dirty{opacity:1;color:var(--wb-dirty);font-weight:600;}",
       ".wb-spacer{flex:1;}",
-      ".wb-btn{border:1px solid var(--wb-border-strong);background:transparent;color:inherit;",
-      "padding:6px 14px;border-radius:8px;font-size:13px;cursor:pointer;",
-      "transition:background .15s,border-color .15s;}",
-      ".wb-btn:hover{background:var(--wb-hover-bg);}",
       ".wb-primary{background:var(--wb-primary-bg);border-color:var(--wb-primary-bg);color:#fff;font-weight:600;}",
       ".wb-primary:hover{background:var(--wb-primary-hover);}",
       ".wb-toast{position:fixed;left:50%;bottom:42px;transform:translateX(-50%) translateY(16px);",
@@ -1860,6 +1874,10 @@
     zhihuWide: '<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M5 6.5h6M5 9.5h4"/>'
   };
   var WB_ICON_FALLBACK = '<circle cx="8" cy="8" r="5"/>';
+  var WB_CHEVRON_SVG =
+    '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" ' +
+    'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M6 3.5L10.5 8 6 12.5"/></svg>';
 
   function wbIconSvg(key) {
     var span = el("span", "wb-icon");
@@ -2090,7 +2108,8 @@
 
       /* 模块头：折叠按钮 + 图标 + 名称 + 状态标签 + 开关 */
       var modHead = el("div", "wb-mod-head");
-      var toggle = panelActionButton("toggle:" + def.id, "▸", "wb-mod-toggle");
+      var toggle = panelActionButton("toggle:" + def.id, "", "wb-mod-toggle");
+      toggle.innerHTML = WB_CHEVRON_SVG;
       toggle.setAttribute("aria-expanded", "false");
       toggle.setAttribute("aria-controls", "wb-mod-body-" + def.id);
       toggle.setAttribute("aria-label", "展开或收起 " + def.label);
@@ -2434,7 +2453,6 @@
     var toggle = sec.querySelector(".wb-mod-toggle");
     if (body) body.hidden = !expanded;
     if (toggle) {
-      toggle.textContent = expanded ? "▾" : "▸";
       toggle.setAttribute("aria-expanded", expanded ? "true" : "false");
     }
   }

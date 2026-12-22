@@ -32,6 +32,23 @@ html,body{margin:0;font:14px/1.5 sans-serif;background:#f5f5f5}
 </div></div>
 </body></html>"""
 
+HTML_WRAP = """<!doctype html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box}
+html,body{margin:0;font:14px/1.5 sans-serif;background:#f5f5f5}
+.stage{display:flex;justify-content:center;align-items:flex-start}
+.user__container{width:1150px;margin:0;margin-right:-150px;position:relative}
+.shell-inner{position:relative}
+.user__col--lf{float:left;position:fixed;width:180px;height:800px;margin-top:18px;padding:0 14px;background:#eef}
+.user__col--middle{margin-left:180px;min-height:1000px;float:left;width:680px;padding:20px;background:#fff}
+.home__col--rt{float:right;width:280px;height:900px;background:#fee}
+</style></head><body>
+<div class="stage"><div class="user__container"><div class="shell-inner">
+  <div class="user__col--lf">nav</div>
+  <div class="user__col--middle" id="mid"><div>feed</div></div>
+  <div class="home__col--rt" id="rt">right</div>
+</div></div></div>
+</body></html>"""
+
 PROBE = """() => {
   const g = (id) => {
     const e = document.getElementById(id);
@@ -44,6 +61,7 @@ PROBE = """() => {
     container: {x: Math.round(c.left), w: Math.round(c.width)},
     mid: g('mid'), rt: g('rt'),
     scope: document.querySelectorAll('[data-wb-xq-scope]').length,
+    homeShell: document.querySelectorAll('[data-wb-xq-home]').length,
   };
 }"""
 
@@ -88,6 +106,34 @@ with sync_playwright() as pw:
         )
         check("B3 右侧栏隐藏", after["rt"]["disp"] == "none", after["rt"])
         check("B4 页面无水平溢出", after["sw"] == 1428, after["sw"])
+        ctx.close()
+
+        # 列与 user__container 之间夹一层包装：作用域仍须挂到 user__container
+        ctx = browser.new_context(viewport={"width": 1428, "height": 900})
+        ctx.add_init_script(GM_STUBS)
+        ctx.add_init_script(
+            "window.__store = window.__store || {};"
+            "window.__store['wb_web_customizer_config_v2'] = %s;"
+            % json.dumps(copy.deepcopy(DEFAULT_CONFIG), ensure_ascii=False)
+        )
+        ctx.route(
+            "https://xueqiu.com/**",
+            lambda route: route.fulfill(
+                status=200, content_type="text/html; charset=utf-8", body=HTML_WRAP
+            ),
+        )
+        pg = ctx.new_page()
+        pg.goto("https://xueqiu.com/", wait_until="load")
+        pg.add_script_tag(content=US_XQ)
+        pg.wait_for_timeout(2200)
+        st = pg.evaluate(PROBE)
+        check(
+            "C1 中间夹包装层时作用域仍挂到 user__container 并真正居中",
+            st["container"] == {"x": 139, "w": 1150}
+            and st["mid"] == {"x": 319, "w": 970, "disp": "block"}
+            and st["homeShell"] == 1 and st["sw"] == 1428,
+            st,
+        )
         ctx.close()
     finally:
         browser.close()

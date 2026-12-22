@@ -39,6 +39,9 @@
     mainAttr: "data-wb-xq-main",
     doneAttr: "data-wb-xq-done",
     denySel: XQ_DENY_SEL,
+    // 候选主栏里包含站点左侧导航（user__col--left / user__col--lf）时是整页外壳，
+    // 不能当正文主栏套 max-width + margin:auto（否则整页收窄居中向右偏移）
+    mainRejectSel: '[class*="user__col--left"],[class*="user__col--lf"]',
     scanDepth: 5,
     maxChildren: 40,
     tag: "xueqiuWide",
@@ -90,8 +93,13 @@
       /* 登录版首页：中间内容栏宽度可调（动态样式见 wb-xq-wide-dyn），默认拉满。
          外层容器 user__container 带 margin-right:-150px（外层按「占用 1000px」居中），
          1150px 的实际内容因此在容器中右偏 75px；隐藏右栏后不再需要这段负边距补偿，
-         左右 auto 让容器真正居中 */
-      '[data-wb-xq-scope][class*="user__container"]{margin-left:auto!important;margin-right:auto!important;}',
+         左右 auto 让容器真正居中。作用域偶尔会落在容器内部的包装层上（最近的大祖先
+         不是 user__container），故同时匹配「包含作用域元素」的 user__container */
+      '[data-wb-xq-scope][class*="user__container"],[data-wb-xq-home]' +
+      '{margin-left:auto!important;margin-right:auto!important;}',
+      /* 拆成独立一条：不支持 :has 的浏览器只会丢弃这条，不影响上一条 */
+      '[class*="user__container"]:has([data-wb-xq-scope])' +
+      '{margin-left:auto!important;margin-right:auto!important;}',
       '[data-wb-xq-scope] [class*="user__col--middle"] > div{max-width:none!important;}',
       '.seekball-container{display:none!important;}',
       /* 兜底标记：flex:1 拉宽 flex 主栏；grid-column 让 grid 主栏跨全行；
@@ -134,25 +142,62 @@
     var cr = col.getBoundingClientRect();
     if (cr.width < 1 && cr.height < 1) return null; // 列本身不可见，没必要改
     var n = col.parentElement;
+    var fallback = null;
     for (var i = 0; i < XQ_SCOPE_UP; i++) {
-      if (!n || n === document.body || n === document.documentElement) return null;
+      if (!n || n === document.body || n === document.documentElement) return fallback;
       if (n.closest && n.closest(XQ_DENY_SEL)) return null;
       var r = n.getBoundingClientRect();
-      if (r.width >= 900 && r.height >= 200) return n;
+      if (r.width >= 900 && r.height >= 200) {
+        // 登录版外壳 user__container 是带负右外边距的页面级容器：列与它之间若还
+        // 夹着包装层，优先把作用域挂到 user__container，类名规则才能命中它
+        var cls = String(n.className || "");
+        if (cls.indexOf("user__container") >= 0) return n;
+        if (!fallback) fallback = n;
+      }
       n = n.parentElement;
     }
-    return null;
+    return fallback;
   }
 
   function xqEnsureScope() {
     var cols = document.querySelectorAll(XQ_SCOPE_SEL);
     for (var i = 0; i < cols.length; i++) {
       var holder = cols[i].closest ? cols[i].closest("[data-wb-xq-scope]") : null;
-      if (holder) { xqScopeEl = holder; continue; }
+      if (holder) {
+        xqScopeEl = holder;
+        // 旧作用域可能挂在内部包装层上：补挂到外层 user__container，避免负外边距漏修
+        var shell = holder.parentElement;
+        for (var up = 0; shell && up < XQ_SCOPE_UP; up++, shell = shell.parentElement) {
+          if (shell === document.body || shell === document.documentElement) break;
+          if (String(shell.className || "").indexOf("user__container") >= 0) {
+            if (!shell.hasAttribute("data-wb-xq-scope")) {
+              shell.setAttribute("data-wb-xq-scope", "1");
+            }
+            xqScopeEl = shell;
+            break;
+          }
+        }
+        continue;
+      }
       var scope = xqFindScope(cols[i]);
       if (scope) {
         scope.setAttribute("data-wb-xq-scope", "1");
         xqScopeEl = scope;
+      }
+    }
+  }
+
+  // 登录版首页外壳：站点给 user__container 设了 margin-right:-150px（1150px 容器
+  // 按「占用 1000px」居中，实际整体右偏 75px 且可横向滑动）。作用域/几何标记都
+  // 可能偶尔挂不到它身上，这里直接按结构识别并打标，保证负外边距始终被抵消
+  function xqEnsureHomeShell() {
+    var shells = document.querySelectorAll('[class*="user__container"]');
+    for (var i = 0; i < shells.length; i++) {
+      var el = shells[i];
+      if (el.hasAttribute("data-wb-xq-home")) continue;
+      if (el.querySelector('[class*="user__col--middle"],[class*="user__col--lf"],' +
+          '[class*="home__col--rt"],[class*="user__col--right"]')) {
+        el.setAttribute("data-wb-xq-home", "1");
       }
     }
   }
@@ -162,6 +207,8 @@
     xqGeo.clearAll();
     var scopes = document.querySelectorAll("[data-wb-xq-scope]");
     for (var i = 0; i < scopes.length; i++) scopes[i].removeAttribute("data-wb-xq-scope");
+    var homes = document.querySelectorAll("[data-wb-xq-home]");
+    for (var j = 0; j < homes.length; j++) homes[j].removeAttribute("data-wb-xq-home");
     xqScopeEl = null;
   }
 
@@ -215,6 +262,7 @@
     }
     ensureXqWideCss();
     xqEnsureScope();
+    xqEnsureHomeShell();
     updateXqDynCss();
     // 用户正在滚动时（尤其是触底加载的瞬间）不做布局改写：
     // 此刻页面的滚动位置与虚拟列表正由站点自己的逻辑管理，我们改兄弟列的
