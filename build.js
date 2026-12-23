@@ -9,13 +9,16 @@
 // 改了 src/ 之后运行 `node build.js` 重新生成全部产物，产物需一并提交。
 // 拼接前后做一遍断言（元数据位置、分片自洽、顶层声明不重名、样式表 id 不重复、
 // 模块 id 唯一且与目标清单一致、hosts 形态、模块声明自检、版本与 README/CHANGELOG
-// 一致、诊断底座默认配置与模块 defaults 一致、文档模块表与 defineModule 一致、语法），
+// 一致、诊断底座默认配置与模块 defaults 一致、文档模块表与 defineModule 一致、语法、
+// 每个目标独立 no-undef 引用检查），
 // 把「以前只靠人工纪律」的约束变成构建失败。
 "use strict";
 
 var fs = require("fs");
 var path = require("path");
 var vm = require("vm");
+var Linter = require("eslint").Linter;
+var globals = require("globals");
 var moduleDocs = require("./scripts/module-docs.js");
 
 var ROOT = __dirname;
@@ -39,6 +42,9 @@ function readPackageVersion() {
 var CORE_PARTS = [
   "src/core/util.js",
   "src/core/registry.js",
+  "src/core/diagnostics.js",
+  "src/core/early-boot.js",
+  "src/core/timing.js",
   "src/core/scheduler.js",
   "src/core/route-watch.js",
   "src/core/layout-geometry.js",
@@ -80,7 +86,8 @@ var TARGETS = [
       "src/modules/zhihu-diag.js",
       "src/modules/zhihu-wide.js"
     ],
-    modules: ["backToTop", "biliRandom", "biliWide", "xueqiuWide", "xSidebarHide", "zhihuWide"]
+    modules: ["backToTop", "biliRandom", "biliWide", "xueqiuWide", "xSidebarHide", "zhihuWide"],
+    needsUnsafeWindow: true
   },
   {
     id: "zhihu",
@@ -97,7 +104,8 @@ var TARGETS = [
       "src/modules/zhihu-diag.js",
       "src/modules/zhihu-wide.js"
     ],
-    modules: ["zhihuWide"]
+    modules: ["zhihuWide"],
+    needsUnsafeWindow: true
   },
   {
     id: "xueqiu",
@@ -110,7 +118,8 @@ var TARGETS = [
       "src/modules/xueqiu-wide.js",
       "src/modules/xueqiu-nav.js"
     ],
-    modules: ["xueqiuWide"]
+    modules: ["xueqiuWide"],
+    needsUnsafeWindow: false
   },
   {
     id: "bilibili",
@@ -123,14 +132,16 @@ var TARGETS = [
       "src/modules/bili-space.js",
       "src/modules/bili-wide.js"
     ],
-    modules: ["biliRandom", "biliWide"]
+    modules: ["biliRandom", "biliWide"],
+    needsUnsafeWindow: true
   },
   {
     id: "x",
     out: "web-customizer-x.user.js",
     header: "src/header-x.user.js",
     parts: ["src/modules/x-sidebar.js"],
-    modules: ["xSidebarHide"]
+    modules: ["xSidebarHide"],
+    needsUnsafeWindow: false
   }
 ];
 
@@ -232,6 +243,13 @@ function checkHeader(target, header) {
   REQUIRED_GRANTS.forEach(function (g) {
     if (grants.indexOf(g) < 0) fail(target.out + "：缺少必需的 @grant：" + g);
   });
+  var hasUnsafeWindow = grants.indexOf("unsafeWindow") >= 0;
+  if (target.needsUnsafeWindow && !hasUnsafeWindow) {
+    fail(target.out + "：该目标需要页面世界权限，必须声明 @grant unsafeWindow");
+  }
+  if (!target.needsUnsafeWindow && hasUnsafeWindow) {
+    fail(target.out + "：该目标不需要页面世界权限，不允许声明 @grant unsafeWindow");
+  }
 }
 
 // 模块 id 唯一，且与目标清单一一对应（防止平台专版误带其它平台模块）
@@ -286,6 +304,47 @@ function checkSyntax(target, code) {
     new Function(code);
   } catch (e) {
     fail(target.out + "：产物语法错误：" + e.message);
+  }
+}
+
+// 每个目标独立检查未声明标识符：所有分片共享 IIFE 作用域时，ESLint 的单文件
+// 配置会把全部源码分片的声明都当成全局可用；这里针对真实产物再跑一次 no-undef，
+// 可拦住「某专版引用了未打入该产物的符号」这类只在运行时暴露的问题。
+var TARGET_BROWSER_GLOBALS = Object.assign({}, globals.browser, {
+  GM_getValue: "readonly",
+  GM_setValue: "readonly",
+  GM_registerMenuCommand: "readonly",
+  GM_info: "readonly",
+  unsafeWindow: "readonly",
+  module: "writable"
+});
+function checkTargetReferences(target, code) {
+  var linter = new Linter();
+  var messages = linter.verify(
+    code,
+    {
+      languageOptions: {
+        ecmaVersion: 2022,
+        sourceType: "script",
+        globals: TARGET_BROWSER_GLOBALS
+      },
+      rules: { "no-undef": "error" }
+    },
+    { filename: target.out }
+  );
+  var errors = messages.filter(function (m) {
+    return m.ruleId === "no-undef";
+  });
+  if (errors.length) {
+    fail(
+      target.out +
+        "：存在未声明标识符：" +
+        errors
+          .map(function (m) {
+            return "第 " + m.line + " 行 " + m.message;
+          })
+          .join("；")
+    );
   }
 }
 
@@ -554,6 +613,7 @@ TARGETS.forEach(function (target) {
   checkModuleManifest(target, bundle.code);
   checkHosts(target, bundle.code);
   checkSyntax(target, bundle.code);
+  checkTargetReferences(target, bundle.code);
   checkTopLevelDeclarations(target, bundle.rels, bundle.texts);
   checkStyleIds(target, bundle.code);
   var defs = checkModuleSpecs(target, bundle.code);

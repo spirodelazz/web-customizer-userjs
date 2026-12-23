@@ -27,7 +27,7 @@
         // 保留 function 以便透传 this / arguments 给页面原本的 history 方法
         const patched = function () {
           const ret = orig.apply(this, arguments);
-          try { onChange(); } catch (e) { /* ignore */ }
+          wbSafeRun("route", onChange);
           return ret;
         };
         try {
@@ -58,7 +58,7 @@
   const wbEmitRoute = (source) => {
     const subs = wbRouteListeners.slice();
     for (let i = 0; i < subs.length; i++) {
-      try { subs[i](source); } catch (e) { /* ignore */ }
+      wbSafeRun("route", () => subs[i](source));
     }
   };
 
@@ -97,9 +97,9 @@
       try { url = new URL(a.href, location.href); } catch (err) { return; }
       if (url.origin !== location.origin) return;
       let hit = false;
-      try { hit = !!matcher(url); } catch (err2) { hit = false; }
+      hit = !!wbSafeRun("link", () => matcher(url), false);
       if (!hit) return;
-      try { onMatch(url, a, e); } catch (err3) { /* ignore */ }
+      wbSafeRun("link", () => onMatch(url, a, e));
     };
     document.addEventListener("click", handler, true);
     return () => {

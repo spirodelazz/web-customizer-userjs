@@ -81,22 +81,73 @@
     return p === pat || p.indexOf(pat + "/") === 0;
   }
 
+  function isLocalIpv4(h) {
+    var m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (!m) return false;
+    var parts = [+m[1], +m[2], +m[3], +m[4]];
+    for (var i = 0; i < parts.length; i++) {
+      if (!isFinite(parts[i]) || parts[i] < 0 || parts[i] > 255) return false;
+    }
+    var a = parts[0], b = parts[1];
+    return a === 127 || a === 10 || a === 0 ||
+      (a === 192 && b === 168) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 169 && b === 254);
+  }
+
+  function isLocalIpv6(raw) {
+    var s = raw.replace(/^\[|\]$/g, "").toLowerCase();
+    var zone = s.indexOf("%");
+    if (zone >= 0) s = s.slice(0, zone);
+    if (!s || s.indexOf(":") < 0) return false;
+    var mapped4 = s.match(/^::(?:ffff:)?(\d{1,3}(?:\.\d{1,3}){3})$/);
+    if (mapped4) return isLocalIpv4(mapped4[1]);
+    var halves = s.split("::");
+    if (halves.length > 2) return false;
+    var left = halves[0] ? halves[0].split(":") : [];
+    var right = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+    if (halves.length === 1 && left.length !== 8) return false;
+    if (left.length + right.length > 8) return false;
+    var groups = left.concat(new Array(8 - left.length - right.length).fill("0"), right);
+    var nums = [];
+    for (var i = 0; i < groups.length; i++) {
+      if (!/^[0-9a-f]{1,4}$/.test(groups[i])) return false;
+      nums.push(parseInt(groups[i], 16));
+    }
+    var allZero = true, loopback = true;
+    for (var j = 0; j < 8; j++) {
+      if (nums[j] !== 0) allZero = false;
+      if (nums[j] !== (j === 7 ? 1 : 0)) loopback = false;
+    }
+    if (allZero || loopback) return true;
+    // IPv4-mapped ::ffff:a.b.c.d 的十六进制形式
+    if (nums[0] === 0 && nums[1] === 0 && nums[2] === 0 && nums[3] === 0 &&
+        nums[4] === 0 && nums[5] === 0xffff) {
+      var ipv4 = [(nums[6] >> 8) & 255, nums[6] & 255, (nums[7] >> 8) & 255, nums[7] & 255].join(".");
+      return isLocalIpv4(ipv4);
+    }
+    return (nums[0] & 0xfe00) === 0xfc00 || (nums[0] & 0xffc0) === 0xfe80;
+  }
+
   // 本机 / 内网地址：所有功能一律禁用（本地开发页面不受脚本干扰）
   function isLocalHostname(host) {
-    var h = String(host || "").toLowerCase();
+    var h = String(host || "").trim().toLowerCase();
+    h = h.replace(/\.+$/, "");
     if (!h) return false;
-    if (h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]" ||
-        h.slice(-6) === ".local" || h.slice(-4) === ".lan" || h.slice(-5) === ".home" ||
+    if (h === "localhost" || h.slice(-10) === ".localhost") return true;
+    if (h.slice(-6) === ".local" || h.slice(-4) === ".lan" || h.slice(-5) === ".home" ||
         h.slice(-5) === ".arpa") return true;
-    var m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-    if (m) {
-      var a = +m[1], b = +m[2];
-      if (a === 127 || a === 10 || a === 0 ||
-          (a === 192 && b === 168) ||
-          (a === 172 && b >= 16 && b <= 31) ||
-          (a === 169 && b === 254)) return true;
+    if (isLocalIpv4(h)) return true;
+    return isLocalIpv6(h);
+  }
+
+  function parseFiniteNumber(raw) {
+    if (typeof raw === "number") return isFinite(raw) ? raw : null;
+    if (typeof raw === "string" && raw.trim() !== "") {
+      var n = Number(raw);
+      return isFinite(n) ? n : null;
     }
-    return false;
+    return null;
   }
 
   /* ---------------- 列表 / 文本归一 ---------------- */
@@ -238,8 +289,8 @@
       }
       return { value: fallback, fixed: true };
     }
-    var v = (typeof raw === "number") ? raw : parseFloat(raw);
-    if (typeof v !== "number" || !isFinite(v)) return { value: fallback, fixed: true };
+    var v = parseFiniteNumber(raw);
+    if (v === null) return { value: fallback, fixed: true };
     var fixed = false;
     if (spec) {
       if (typeof spec.min === "number" && v < spec.min) { v = spec.min; fixed = true; }
@@ -374,6 +425,7 @@
       sanitizeList: sanitizeList,
       parseLines: parseLines,
       clamp: clamp,
+      parseFiniteNumber: parseFiniteNumber,
       hostListHitsPatterns: hostListHitsPatterns,
       parseBoolCompat: parseBoolCompat,
       sanitizeBallPos: sanitizeBallPos,
@@ -401,6 +453,7 @@
    * 模块之间不互相引用状态，仅共享框架提供的基础设施。
    * ========================================================== */
   var MODULE_DEFS = [];
+  var WB_MENU_ITEMS = []; // 模块可声明的油猴菜单项，避免平台专版引用未打入的符号
 
   /**
    * @typedef {Object} ModuleDef
@@ -437,87 +490,6 @@
   var scrollSeq = 0; // 页面滚动序号：拖拽层用它判定「这次按下与抬起之间是否夹着滚动」
   var lastScrollAt = 0; // 最近一次滚动时间戳：布局改写类模块用它避开用户滚动中的页面
   var guardSelfAt = 0; // 最近一次由我们自己发起的回顶（防跳顶模块据此放行）
-
-  // 调试日志：仅在配置 debug=true 时输出到 Console，默认完全静默。
-  // tag 用模块 id 或 "lifecycle" / "ui"，便于在 Console 里按前缀过滤。
-  function wbDebug(tag, msg, data) {
-    if (!config || !config.debug) return;
-    try {
-      if (data === undefined) console.debug("[网页助手][" + tag + "] " + msg);
-      else console.debug("[网页助手][" + tag + "] " + msg, data);
-    } catch (e) { /* 无 console 时忽略 */ }
-  }
-
-  // 异常缓冲：关键路径的 catch 不再静默吞掉，记录最近 30 条供通用诊断导出；
-  // 仍只在 debug=true 时输出 Console，不影响普通用户。
-  var wbErrorLog = [];
-  function wbReportError(tag, e) {
-    var msg = (e && e.message) ? e.message : String(e);
-    var t = 0;
-    try { t = Math.round((typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now()); } catch (e2) { t = Date.now(); }
-    wbErrorLog.push({ t: t, tag: String(tag || ""), message: msg });
-    if (wbErrorLog.length > 30) wbErrorLog.shift();
-    wbDebug(tag, "执行异常：" + msg);
-  }
-
-  function wbVersion() {
-    try {
-      return (typeof GM_info === "object" && GM_info && GM_info.script && GM_info.script.version) || "?";
-    } catch (e) { return "?"; }
-  }
-
-  // 通用诊断快照：站点、版本、模块启用 / 激活状态、样式表 id、最近异常。
-  // 面板「导出诊断信息」与页面世界 __wbDiag() 共用；各站点模块可按需扩展专属诊断。
-  function wbCollectDiagnostic() {
-    var root = document.documentElement;
-    var styleIds = [];
-    var styleNodes = document.querySelectorAll('style[id^="wb-"]');
-    for (var i = 0; i < styleNodes.length; i++) styleIds.push(styleNodes[i].id);
-    var modules = MODULE_DEFS.map(function (def) {
-      var m = (config && config.modules && config.modules[def.id]) || {};
-      var st = moduleStates[def.id];
-      var settings = {};
-      for (var k in m) {
-        if (Object.prototype.hasOwnProperty.call(m, k)) settings[k] = m[k];
-      }
-      return {
-        id: def.id,
-        enabled: !!m.enabled,
-        active: !!(st && st.active),
-        enabledHere: isModuleEnabledHere(def.id),
-        status: moduleStatusHere(def.id),
-        settings: settings
-      };
-    });
-    return {
-      time: new Date().toISOString(),
-      url: location.href,
-      version: wbVersion(),
-      viewport: {
-        innerWidth: window.innerWidth || 0,
-        clientWidth: root ? root.clientWidth : 0,
-        devicePixelRatio: window.devicePixelRatio || 1
-      },
-      debug: !!(config && config.debug),
-      theme: (config && config.theme) || "auto",
-      modules: modules,
-      styles: styleIds,
-      errors: wbErrorLog.slice(-15)
-    };
-  }
-
-  function wbLogDiagnostic() {
-    var snap = wbCollectDiagnostic();
-    var txt = JSON.stringify(snap, null, 1);
-    try { console.log("[网页助手][诊断]\n" + txt); } catch (e) { /* ignore */ }
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        var p = navigator.clipboard.writeText(txt);
-        if (p && p.catch) p.catch(function () { /* ignore */ });
-      }
-    } catch (e) { /* ignore */ }
-    return snap;
-  }
 
   // 旧版兼容：站点专属模块没有模块黑名单，旧配置里对作用域站点的拉黑按「关闭该模块」回收
   function legacyHostsDisabled(def, patterns) {
@@ -587,8 +559,8 @@
         } else if (typeof d[mk] === "number") {
           // 未在面板声明的数字字段（如 showThreshold）：同样归一到有限数字，
           // 旧版存的字符串数字、null 或非法值不会在运行时退化
-          var nv = (typeof s[mk] === "number") ? s[mk] : parseFloat(s[mk]);
-          m[mk] = (typeof nv === "number" && isFinite(nv)) ? nv : d[mk];
+          var nv = parseFiniteNumber(s[mk]);
+          m[mk] = nv === null ? d[mk] : nv;
         } else {
           m[mk] = (s[mk] !== undefined) ? s[mk] : d[mk];
         }
@@ -606,8 +578,8 @@
     var thRaw = o.showThreshold;
     var th = 200;
     if (thRaw !== undefined && thRaw !== null && thRaw !== "") {
-      var n = (typeof thRaw === "number") ? thRaw : parseFloat(thRaw);
-      if (typeof n === "number" && isFinite(n)) th = n;
+      var n = parseFiniteNumber(thRaw);
+      if (n !== null) th = n;
     }
     // v1 开关兼容 0/1 / 字符串布尔；缺失或其他值默认启用
     function feat(v) {
@@ -679,88 +651,6 @@
     return (v && typeof v === "object" && !Array.isArray(v)) ? v : null;
   }
 
-  // document-start 阶段 MODULE_DEFS 尚未注册，不能走 loadConfig()（其归一化会把
-  // 未注册模块的命名空间丢弃并写回存储）；这里按模块的 defaults / settings 元数据
-  // 直接从原始存储解析该模块配置，类型 / 范围校验与后续 normalizeConfig 共用同一套
-  // normalizeSettingValue，避免两端各自硬编码默认值与边界
-  function readEarlyModuleConfig(moduleId, defaults, settings) {
-    var saved = null;
-    try { saved = readStoredConfig(STORAGE_KEY); } catch (e) { saved = null; }
-    var raw = (saved && saved.modules && saved.modules[moduleId] &&
-      typeof saved.modules[moduleId] === "object") ? saved.modules[moduleId] : {};
-    var enabled = parseBoolCompat(raw.enabled);
-    if (enabled === false) return null;
-    var def = { settings: settings || [] };
-    var out = {};
-    var keys = Object.keys(defaults || {});
-    for (var i = 0; i < keys.length; i++) {
-      var key = keys[i];
-      var spec = findSettingSpec(def, key);
-      var fallback = defaults[key];
-      out[key] = spec ? normalizeSettingValue(spec, raw[key], fallback).value : fallback;
-    }
-    return out;
-  }
-
-  /* ---------------- 页面级样式表（首屏预注入与运行期共用） ---------------- */
-  // 写入 / 更新指定 id 的 <style>；head 尚未创建时返回 false，由调用方稍后重试
-  function setPageStyle(styleId, css) {
-    if (!document.head) return false;
-    var el = document.getElementById(styleId);
-    if (!el) {
-      el = document.createElement("style");
-      el.id = styleId;
-      document.head.appendChild(el);
-    }
-    if (el.textContent !== css) el.textContent = css;
-    return true;
-  }
-
-  function removePageStyle(styleId) {
-    var el = document.getElementById(styleId);
-    if (el && el.parentNode) el.parentNode.removeChild(el);
-  }
-
-  // document-start 阶段 MODULE_DEFS 还没注册，isModuleEnabledHere 不可用；
-  // 早期预注入只能按原始存储里的 excludePaths 判断当前路径是否被排除
-  function earlyModuleExcluded(moduleId) {
-    try {
-      var saved = readStoredConfig(STORAGE_KEY);
-      var raw = saved && saved.modules && saved.modules[moduleId];
-      if (!raw || !Array.isArray(raw.excludePaths)) return false;
-      for (var i = 0; i < raw.excludePaths.length; i++) {
-        if (pathMatchesPattern(location.pathname, raw.excludePaths[i])) return true;
-      }
-    } catch (e) { /* ignore */ }
-    return false;
-  }
-
-  // 站点模块的 document-start 早期样式预注入：首帧前写入最终样式，避免从其它页面
-  // 进入时先闪一帧原生布局。head 未就绪时 10ms 轮询补写（最多 3 秒），
-  // DOMContentLoaded 再兜底一次。spec = { styleId, defaults, settings, css(m), hostOk() }
-  function bootEarlyPageStyle(moduleId, spec) {
-    if (typeof spec.hostOk === "function" && !spec.hostOk()) return;
-    var m = null;
-    try {
-      m = readEarlyModuleConfig(moduleId, spec.defaults, spec.settings);
-    } catch (e) {
-      m = null;
-    }
-    if (!m || earlyModuleExcluded(moduleId)) return;
-    var css = spec.css(m);
-    var write = function () { return setPageStyle(spec.styleId, css); };
-    if (write()) return;
-    var tries = 0;
-    var timer = setInterval(function () {
-      tries++;
-      if (write() || tries > 300) clearInterval(timer);
-    }, 10);
-    document.addEventListener("DOMContentLoaded", function () {
-      clearInterval(timer);
-      write();
-    }, { once: true });
-  }
-
   function loadConfig() {
     try {
       var saved = readStoredConfig(STORAGE_KEY);
@@ -789,7 +679,7 @@
         var out = normalizeConfig(configIn);
         // 迁移 / 旧字段回收 / 结构修订后写回 v2 键（保留旧键），后续加载直接命中 v2
         if (migrated || configIn.schema !== CONFIG_SCHEMA || hasLegacyConfigFields(configIn)) {
-          try { GM_setValue(STORAGE_KEY, out); } catch (e) { /* 写回失败不影响本次加载 */ }
+          try { GM_setValue(STORAGE_KEY, out); } catch (e) { wbReportError("config", e); }
         }
         return out;
       }
@@ -799,7 +689,13 @@
 
   function saveConfig() {
     invalidateEnabledCache(); // 配置变了，生效判定的缓存立刻作废
-    try { GM_setValue(STORAGE_KEY, config); } catch (e) { /* 写入异常忽略 */ }
+    try {
+      GM_setValue(STORAGE_KEY, config);
+      return true;
+    } catch (e) {
+      wbReportError("config", e);
+      return false;
+    }
   }
 
   /* ---------------- 站点判定 ---------------- */
@@ -962,6 +858,301 @@
     return { on: true, text: "已启用", tone: "on" };
   }
   /* ==========================================================
+   * 二（续）、调试日志、异常缓冲与通用诊断
+   * ----------------------------------------------------------
+   * 与模块注册 / 生命周期分离，统一供调度器、路由、面板和站点模块使用。
+   * ========================================================== */
+
+  // 调试日志：仅在配置 debug=true 时输出到 Console，默认完全静默。
+  // tag 用模块 id 或 "lifecycle" / "ui"，便于在 Console 里按前缀过滤。
+  function wbDebug(tag, msg, data) {
+    if (!config || !config.debug) return;
+    try {
+      if (data === undefined) console.debug("[网页助手][" + tag + "] " + msg);
+      else console.debug("[网页助手][" + tag + "] " + msg, data);
+    } catch (e) { /* 无 console 时忽略 */ }
+  }
+
+  // 异常缓冲：关键路径的 catch 不再静默吞掉，记录最近 30 条供通用诊断导出；
+  // 仍只在 debug=true 时输出 Console，不影响普通用户。
+  var wbErrorLog = [];
+  function wbReportError(tag, e) {
+    var msg = (e && e.message) ? e.message : String(e);
+    var name = (e && e.name) ? String(e.name) : "Error";
+    var stack = "";
+    try { stack = (e && e.stack) ? String(e.stack).slice(0, 600) : ""; } catch (e2) { stack = ""; }
+    var t = 0;
+    try { t = Math.round((typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now()); } catch (e2) { t = Date.now(); }
+    wbErrorLog.push({ t: t, tag: String(tag || ""), name: name, message: msg, stack: stack });
+    if (wbErrorLog.length > 30) wbErrorLog.shift();
+    wbDebug(tag, "执行异常：" + msg);
+  }
+
+  function wbSafeRun(tag, fn, fallback) {
+    try {
+      return fn();
+    } catch (e) {
+      wbReportError(tag, e);
+      return fallback;
+    }
+  }
+
+  function wbVersion() {
+    try {
+      return (typeof GM_info === "object" && GM_info && GM_info.script && GM_info.script.version) || "?";
+    } catch (e) { return "?"; }
+  }
+
+  // 通用诊断快照：站点、版本、模块启用 / 激活状态、样式表 id、最近异常。
+  // 面板「导出诊断信息」与页面世界 __wbDiag() 共用；各站点模块可按需扩展专属诊断。
+  function wbCollectDiagnostic() {
+    var root = document.documentElement;
+    var styleIds = [];
+    var styleNodes = document.querySelectorAll('style[id^="wb-"]');
+    for (var i = 0; i < styleNodes.length; i++) styleIds.push(styleNodes[i].id);
+    var modules = MODULE_DEFS.map(function (def) {
+      var m = (config && config.modules && config.modules[def.id]) || {};
+      var st = moduleStates[def.id];
+      var settings = {};
+      for (var k in m) {
+        if (Object.prototype.hasOwnProperty.call(m, k)) settings[k] = m[k];
+      }
+      return {
+        id: def.id,
+        enabled: !!m.enabled,
+        active: !!(st && st.active),
+        enabledHere: isModuleEnabledHere(def.id),
+        status: moduleStatusHere(def.id),
+        settings: settings
+      };
+    });
+    return {
+      time: new Date().toISOString(),
+      url: location.href,
+      version: wbVersion(),
+      viewport: {
+        innerWidth: window.innerWidth || 0,
+        clientWidth: root ? root.clientWidth : 0,
+        devicePixelRatio: window.devicePixelRatio || 1
+      },
+      debug: !!(config && config.debug),
+      theme: (config && config.theme) || "auto",
+      modules: modules,
+      styles: styleIds,
+      errors: wbErrorLog.slice(-15)
+    };
+  }
+
+  function wbLogDiagnostic() {
+    var snap = wbCollectDiagnostic();
+    var txt = JSON.stringify(snap, null, 1);
+    try { console.log("[网页助手][诊断]\n" + txt); } catch (e) { /* ignore */ }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        var p = navigator.clipboard.writeText(txt);
+        if (p && p.catch) p.catch(function () { /* ignore */ });
+      }
+    } catch (e) { /* ignore */ }
+    return snap;
+  }
+  /* ==========================================================
+   * 二（续）、首屏早期预注入与页面级样式表
+   * ----------------------------------------------------------
+   * document-start 阶段 MODULE_DEFS 尚未注册，只能按原始存储和模块声明读取配置。
+   * ========================================================== */
+
+  // document-start 阶段 MODULE_DEFS 尚未注册，不能走 loadConfig()（其归一化会把
+  // 未注册模块的命名空间丢弃并写回存储）；这里按模块的 defaults / settings 元数据
+  // 直接从原始存储解析该模块配置，类型 / 范围校验与后续 normalizeConfig 共用同一套
+  // normalizeSettingValue，避免两端各自硬编码默认值与边界
+  function readEarlyModuleConfig(moduleId, defaults, settings) {
+    var saved = null;
+    try { saved = readStoredConfig(STORAGE_KEY); } catch (e) { saved = null; }
+    var raw = (saved && saved.modules && saved.modules[moduleId] &&
+      typeof saved.modules[moduleId] === "object") ? saved.modules[moduleId] : {};
+    var enabled = parseBoolCompat(raw.enabled);
+    if (enabled === false) return null;
+    var def = { settings: settings || [] };
+    var out = {};
+    var keys = Object.keys(defaults || {});
+    for (var i = 0; i < keys.length; i++) {
+      var key = keys[i];
+      var spec = findSettingSpec(def, key);
+      var fallback = defaults[key];
+      out[key] = spec ? normalizeSettingValue(spec, raw[key], fallback).value : fallback;
+    }
+    return out;
+  }
+
+  /* ---------------- 页面级样式表（首屏预注入与运行期共用） ---------------- */
+  // 写入 / 更新指定 id 的 <style>；head 尚未创建时返回 false，由调用方稍后重试
+  function setPageStyle(styleId, css) {
+    if (!document.head) return false;
+    var el = document.getElementById(styleId);
+    if (!el) {
+      el = document.createElement("style");
+      el.id = styleId;
+      document.head.appendChild(el);
+    }
+    if (el.textContent !== css) el.textContent = css;
+    return true;
+  }
+
+  function removePageStyle(styleId) {
+    var el = document.getElementById(styleId);
+    if (el && el.parentNode) el.parentNode.removeChild(el);
+  }
+
+  // document-start 阶段 MODULE_DEFS 还没注册，isModuleEnabledHere 不可用；
+  // 早期预注入只能按原始存储里的 excludePaths 判断当前路径是否被排除
+  function earlyModuleExcluded(moduleId) {
+    try {
+      var saved = readStoredConfig(STORAGE_KEY);
+      var raw = saved && saved.modules && saved.modules[moduleId];
+      if (!raw || !Array.isArray(raw.excludePaths)) return false;
+      for (var i = 0; i < raw.excludePaths.length; i++) {
+        if (pathMatchesPattern(location.pathname, raw.excludePaths[i])) return true;
+      }
+    } catch (e) { /* ignore */ }
+    return false;
+  }
+
+  // 站点模块的 document-start 早期预注入通用流程：作用域 / 路径排除校验、按模块
+  // 声明读取并校验配置，以及 documentElement / head 未就绪时的 10ms 轮询补做
+  // （最多 3 秒）与 DOMContentLoaded 兜底。spec = { defaults, settings, hostOk(), apply(m) }
+  function bootEarlyModule(moduleId, spec) {
+    if (typeof spec.hostOk === "function" && !spec.hostOk()) return;
+    if (earlyModuleExcluded(moduleId)) return;
+    var m = null;
+    try {
+      m = readEarlyModuleConfig(moduleId, spec.defaults, spec.settings);
+    } catch (e) {
+      m = null;
+    }
+    if (!m) return;
+    var apply = function () {
+      try { return spec.apply(m) !== false; } catch (e) { return false; }
+    };
+    if (apply()) return;
+    var tries = 0;
+    var timer = setInterval(function () {
+      tries++;
+      if (apply() || tries > 300) clearInterval(timer);
+    }, 10);
+    var onReady = function () {
+      clearInterval(timer);
+      apply();
+    };
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", onReady, { once: true });
+    }
+  }
+
+  // 站点模块的 document-start 早期样式预注入：首帧前写入最终样式，避免从其它页面
+  // 进入时先闪一帧原生布局。spec = { styleId, defaults, settings, css(m), hostOk() }
+  function bootEarlyPageStyle(moduleId, spec) {
+    bootEarlyModule(moduleId, {
+      defaults: spec.defaults,
+      settings: spec.settings,
+      hostOk: spec.hostOk,
+      apply: function (m) { return setPageStyle(spec.styleId, spec.css(m)); }
+    });
+  }
+  /* ==========================================================
+   * 二（续）、统一延时调度句柄
+   * ----------------------------------------------------------
+   * 返回可调用的 schedule 函数，并带 cancel()；由模块生命周期统一取消。
+   * 纯定时器逻辑，可直接 require 做单测。
+   * ========================================================== */
+  function wbDebounce(fn, ms) {
+    var timer = null, lastArgs = null;
+    function run() {
+      timer = null;
+      var args = lastArgs;
+      lastArgs = null;
+      fn.apply(null, args || []);
+    }
+    function schedule() {
+      lastArgs = arguments;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(run, ms);
+    }
+    schedule.cancel = function () {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      lastArgs = null;
+    };
+    return schedule;
+  }
+
+  function wbThrottle(fn, ms) {
+    var timer = null, lastArgs = null, lastAt = 0;
+    function run() {
+      timer = null;
+      lastAt = Date.now();
+      var args = lastArgs;
+      lastArgs = null;
+      fn.apply(null, args || []);
+    }
+    function schedule() {
+      lastArgs = arguments;
+      if (timer) return;
+      var wait = ms - (Date.now() - lastAt);
+      if (wait <= 0) run();
+      else timer = setTimeout(run, wait);
+    }
+    schedule.cancel = function () {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      lastArgs = null;
+    };
+    return schedule;
+  }
+
+  function wbRafThrottle(fn) {
+    var pending = false, id = 0, isRaf = false, lastArgs = null;
+    function run() {
+      pending = false;
+      id = 0;
+      var args = lastArgs;
+      lastArgs = null;
+      fn.apply(null, args || []);
+    }
+    function schedule() {
+      lastArgs = arguments;
+      if (pending) return;
+      pending = true;
+      if (typeof requestAnimationFrame === "function") {
+        isRaf = true;
+        id = requestAnimationFrame(run);
+      } else {
+        isRaf = false;
+        id = setTimeout(run, 0);
+      }
+    }
+    schedule.cancel = function () {
+      if (!pending) return;
+      if (isRaf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(id);
+      else clearTimeout(id);
+      pending = false;
+      id = 0;
+      lastArgs = null;
+    };
+    return schedule;
+  }
+
+  if (typeof module === "object" && module.exports) {
+    module.exports = {
+      wbDebounce: wbDebounce,
+      wbThrottle: wbThrottle,
+      wbRafThrottle: wbRafThrottle
+    };
+  }
+  /* ==========================================================
    * 三、统一调度：一个定时器 + 一个 DOM 观察器（供各模块注册）
    * ----------------------------------------------------------
    * 站点专属模块原先各自 setInterval + new MutationObserver 观察 body：
@@ -986,18 +1177,7 @@
     if (schedTimer) { clearInterval(schedTimer); schedTimer = null; }
   }
 
-  function startSchedTick() {
-    if (schedTimer || document.hidden) return;
-    schedTimer = setInterval(function () {
-      if (document.hidden) return; // 后台标签不跑任何周期任务
-      var now = Date.now();
-      for (var i = 0; i < schedTasks.length; i++) {
-        var t = schedTasks[i];
-        if (now - t.lastAt < t.every) continue;
-        t.lastAt = now;
-        try { t.fn(); } catch (e) { /* 单个任务异常不影响其它任务 */ }
-      }
-    }, SCHED_TICK_MS);
+  function ensureSchedVisibilityHook() {
     if (!schedVisHooked) {
       schedVisHooked = true;
       document.addEventListener("visibilitychange", function () {
@@ -1009,6 +1189,23 @@
         if (schedTasks.length) startSchedTick();
       });
     }
+  }
+
+  function startSchedTick() {
+    // 先挂可见性监听再判断 hidden：页面若在后台标签加载，此时不能直接返回，
+    // 否则监听永远不会安装，切回前台后周期任务也无法恢复
+    ensureSchedVisibilityHook();
+    if (schedTimer || document.hidden) return;
+    schedTimer = setInterval(function () {
+      if (document.hidden) return; // 后台标签不跑任何周期任务
+      var now = Date.now();
+      for (var i = 0; i < schedTasks.length; i++) {
+        var t = schedTasks[i];
+        if (now - t.lastAt < t.every) continue;
+        t.lastAt = now;
+        wbSafeRun("scheduler", t.fn);
+      }
+    }, SCHED_TICK_MS);
   }
 
   // 注册周期任务：同一函数只注册一次（激活可能被 ensureUI 重复触发）；
@@ -1068,7 +1265,7 @@
         layoutResizeWidth = w;
         var subs = layoutResizeSubs.slice();
         for (var j = 0; j < subs.length; j++) {
-          try { subs[j](); } catch (e) { /* ignore */ }
+          wbSafeRun("resize", subs[j]);
         }
       });
       layoutResizeObs.observe(document.documentElement);
@@ -1113,7 +1310,7 @@
     if (!records || !records.length) return false;
     opts = opts || {};
     if (typeof opts.force === "function") {
-      try { if (opts.force(records)) return true; } catch (e) { /* ignore */ }
+      if (wbSafeRun("mutation", function () { return opts.force(records); }, false)) return true;
     }
     var ignoreTarget = opts.ignoreTargetSel || "";
     var onlyInside = opts.onlyInside || null;
@@ -1152,10 +1349,13 @@
         if (sub.filter) {
           // 过滤函数异常时宁可派发也不能漏掉布局更新
           var pass = true;
-          try { pass = !!sub.filter(records); } catch (e) { pass = true; }
+          try { pass = !!sub.filter(records); } catch (e) {
+            wbReportError("mutation", e);
+            pass = true;
+          }
           if (!pass) continue;
         }
-        try { sub.fn(records); } catch (e) { /* ignore */ }
+        wbSafeRun("mutation", function () { sub.fn(records); });
       }
     });
     var obs = bodyObs;
@@ -1197,7 +1397,7 @@
         // 保留 function 以便透传 this / arguments 给页面原本的 history 方法
         const patched = function () {
           const ret = orig.apply(this, arguments);
-          try { onChange(); } catch (e) { /* ignore */ }
+          wbSafeRun("route", onChange);
           return ret;
         };
         try {
@@ -1228,7 +1428,7 @@
   const wbEmitRoute = (source) => {
     const subs = wbRouteListeners.slice();
     for (let i = 0; i < subs.length; i++) {
-      try { subs[i](source); } catch (e) { /* ignore */ }
+      wbSafeRun("route", () => subs[i](source));
     }
   };
 
@@ -1267,9 +1467,9 @@
       try { url = new URL(a.href, location.href); } catch (err) { return; }
       if (url.origin !== location.origin) return;
       let hit = false;
-      try { hit = !!matcher(url); } catch (err2) { hit = false; }
+      hit = !!wbSafeRun("link", () => matcher(url), false);
       if (!hit) return;
-      try { onMatch(url, a, e); } catch (err3) { /* ignore */ }
+      wbSafeRun("link", () => onMatch(url, a, e));
     };
     document.addEventListener("click", handler, true);
     return () => {
@@ -1590,6 +1790,7 @@
       "#wb-ball.visible{opacity:.88;transform:translateY(0) scale(1);pointer-events:auto;}",
       "#wb-ball.visible:hover{opacity:1;transform:scale(1.06);}",
       "#wb-ball.dragging{transition:none;opacity:1;transform:scale(1.08);cursor:grabbing;}",
+      "#wb-ball:focus-visible{outline:2px solid var(--wb-focus);outline-offset:2px;}",
       "#wb-ball svg{position:absolute;inset:0;width:100%;height:100%;}",
       "#wb-ball .ring-track{fill:none;stroke:var(--wb-ring-track);stroke-width:3;}",
       "#wb-ball .ring-bar{fill:none;stroke:var(--wb-accent);stroke-width:3;stroke-linecap:round;}",
@@ -1737,7 +1938,7 @@
       "@media (max-width:600px){.wb-panel{width:calc(100vw - 16px);max-height:92vh;border-radius:12px;}",
       ".wb-header{padding:12px 14px;}.wb-toolbar{padding:8px 14px;}.wb-body{padding:8px 10px;}",
       ".wb-footer{padding:10px 14px;}}",
-      "@media (prefers-reduced-motion:reduce){.wb-switch i,.wb-switch i::after,.wb-btn,.wb-toast{transition:none;}}"
+      "@media (prefers-reduced-motion:reduce){#wb-ball,#wb-ball.visible,#wb-ball.visible:hover,#wb-ball.dragging,.wb-switch i,.wb-switch i::after,.wb-btn,.wb-toast{transition:none;}#wb-ball.visible,#wb-ball.visible:hover,#wb-ball.dragging{transform:none;}}"
     ].join("\n");
   }
   /* ==========================================================
@@ -1780,8 +1981,11 @@
   function ensureUI() {
     var hostEl = document.getElementById(HOST_ID);
     // 面板是懒构建的：从未打开过时 panel 为 null 属正常状态，不触发重建
+    // 回到顶部悬浮球也是可选的：平台专版不包含该模块，不能把它当成固定 UI 节点
+    var needsBall = !!moduleDef("backToTop");
     var intact = !!(hostEl && hostEl.shadowRoot && shadow &&
-      ball && ball.isConnected && (!panel || panel.isConnected));
+      (!needsBall || (ball && ball.isConnected)) &&
+      (!panel || panel.isConnected));
     if (intact) return;
     if (!hostEl) {
       deactivateAllModules(); // 旧 DOM 已不在文档中，先撤销各模块任务与监听
@@ -1924,6 +2128,9 @@
   /* ---------------- Toast ---------------- */
   function buildToast(root) {
     toastEl = el("div", "wb-toast");
+    toastEl.setAttribute("role", "status");
+    toastEl.setAttribute("aria-live", "polite");
+    toastEl.setAttribute("aria-atomic", "true");
     root.appendChild(toastEl);
   }
 
@@ -2091,18 +2298,13 @@
   // 观察器），页面静止时零唤醒。视频页的弹幕 / 评论会让 body 持续变更，因此
   // 补挂最短间隔与原先的 1s 轮询持平：成批变更合并成一次，成本不会高于轮询。
   var BILI_TICK_GAP_MS = 1000;
-  var biliTickAt = 0;
-  var biliTickTimer = null;
+  var biliTickThrottled = wbThrottle(function () {
+    if (!document.getElementById(HOST_ID)) return;
+    biliDispatch("tick");
+  }, BILI_TICK_GAP_MS);
 
   function scheduleBiliTick() {
-    if (biliTickTimer !== null) return;
-    var wait = BILI_TICK_GAP_MS - (Date.now() - biliTickAt);
-    biliTickTimer = setTimeout(function () {
-      biliTickTimer = null;
-      biliTickAt = Date.now();
-      if (!document.getElementById(HOST_ID)) return;
-      biliDispatch("tick");
-    }, wait > 0 ? wait : 0);
+    biliTickThrottled();
   }
 
   // 只看会改变布局的元素增删：脚本 / 样式标签与纯文本改动不触发补挂
@@ -2122,16 +2324,16 @@
 
     return function () {
       for (var i = cleanups.length - 1; i >= 0; i--) {
-        try { cleanups[i](); } catch (e) { /* ignore */ }
+        wbSafeRun("biliRandom", cleanups[i]);
       }
-      if (biliTickTimer !== null) {
-        clearTimeout(biliTickTimer);
-        biliTickTimer = null;
+      biliTickThrottled.cancel();
+      if (typeof cancelBiliListFetch === "function") {
+        wbSafeRun("biliRandom", cancelBiliListFetch);
       }
-      try {
+      wbSafeRun("biliRandom", function () {
         unpatchAllPlayerNav();
         removeBiliButtons();
-      } catch (e) { /* ignore */ }
+      });
     };
   }
 
@@ -2615,6 +2817,7 @@
   var BILI_LIST_PS = 40;          // 接口单页上限（>40 报 -400）
   var BILI_LIST_MAX_PAGES = 120;  // 最多 4800 条，防异常接口把循环拖死
   var BILI_LIST_GAP_MS = 40;      // 翻页间隔，避免高频请求触发风控
+  var BILI_LIST_FETCH_TIMEOUT_MS = 15000;
 
   function isBiliListPage() {
     return location.hostname === "www.bilibili.com" && /^\/list\/\d+/.test(location.pathname);
@@ -2636,10 +2839,12 @@
     return m ? parseInt(m[1], 10) : 0;
   }
 
-  function loadListState() {
+  function loadListState(mid) {
     try {
       var st = JSON.parse(sessionStorage.getItem(BILI_LIST_STATE_KEY) || "null");
-      return (st && st.active && Array.isArray(st.order) && st.order.length) ? st : null;
+      if (!(st && st.active && Array.isArray(st.order) && st.order.length)) return null;
+      if (mid && st.mid !== mid) return null;
+      return st;
     } catch (e) { return null; }
   }
 
@@ -2703,24 +2908,101 @@
     } catch (e2) { /* 仍然失败只影响下次读取速度，不影响播放 */ }
   }
 
-  // 拉一页列表：返回 { mediaList, hasMore, nextOffset }
-  function fetchListChunk(mid, offset) {
+  function listAbortError() {
+    var e = new Error("aborted");
+    e.name = "AbortError";
+    return e;
+  }
+
+  function listDelay(ms, signal) {
+    return new Promise(function (resolve) {
+      if (signal && signal.aborted) { resolve(false); return; }
+      var settled = false, timer = null;
+      function finish(ok) {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        if (signal) signal.removeEventListener("abort", onAbort);
+        resolve(ok);
+      }
+      function onAbort() { finish(false); }
+      if (signal) signal.addEventListener("abort", onAbort, { once: true });
+      timer = setTimeout(function () { finish(true); }, ms);
+    });
+  }
+
+  // 拉一页列表：带超时与外层取消信号，返回接口 JSON
+  function fetchListChunk(mid, offset, signal) {
     var url = "https://api.bilibili.com/x/v1/medialist/resource/list?type=1&biz_id=" + mid +
       "&otype=2&ps=" + BILI_LIST_PS + "&direction=false&desc=true&sort_field=1&tid=0&with_current=true" +
       (offset === null || offset === undefined ? "" : "&offset=" + offset);
-    return fetch(url, { credentials: "include" }).then(function (r) { return r.json(); });
+    return new Promise(function (resolve, reject) {
+      var settled = false, controller = null, timer = null;
+      function cleanup() {
+        if (timer) { clearTimeout(timer); timer = null; }
+        if (signal) signal.removeEventListener("abort", onAbort);
+      }
+      function settle(fn, value) {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        fn(value);
+      }
+      function onAbort() {
+        if (controller) {
+          try { controller.abort(); } catch (e) { /* ignore */ }
+        }
+        settle(reject, listAbortError());
+      }
+      if (signal && signal.aborted) {
+        settle(reject, listAbortError());
+        return;
+      }
+      if (typeof AbortController === "function") controller = new AbortController();
+      if (signal) signal.addEventListener("abort", onAbort, { once: true });
+      timer = setTimeout(function () {
+        if (controller) {
+          try { controller.abort(); } catch (e) { /* ignore */ }
+        }
+        settle(reject, new Error("list fetch timeout"));
+      }, BILI_LIST_FETCH_TIMEOUT_MS);
+      var opts = { credentials: "include" };
+      if (controller) opts.signal = controller.signal;
+      fetch(url, opts).then(function (r) {
+        if (!r || !r.ok) throw new Error("HTTP " + (r && r.status));
+        return r.json();
+      }).then(function (j) {
+        settle(resolve, j);
+      }, function (e) {
+        settle(reject, e);
+      });
+    });
   }
 
-  // 按 cursor 逐页拉全量（接口只认 nextOffset，无法按页码并发）；
-  // 失败重试两次后带着已读到的部分返回，不阻塞用户
-  function fetchListAll(mid, onProgress) {
-    var items = [], seen = {}, offset = null, pages = 0, retry = 0;
+  // 按 cursor 逐页拉全量（接口只认 nextOffset，无法按页码并发）。
+  // 返回 { complete, reason, items }：只有完整读完才允许打乱，避免拿半截列表覆盖用户顺序。
+  function fetchListAll(mid, onProgress, signal) {
+    var items = [], seen = Object.create(null), offset = null, pages = 0, retry = 0;
     return new Promise(function (resolve) {
+      function finish(complete, reason) {
+        resolve({ complete: !!complete, reason: reason || "", items: items.slice() });
+      }
+      function aborted() {
+        return !!(signal && signal.aborted);
+      }
       function step() {
-        fetchListChunk(mid, offset).then(function (j) {
+        if (aborted()) { finish(false, "aborted"); return; }
+        fetchListChunk(mid, offset, signal).then(function (j) {
+          if (aborted()) { finish(false, "aborted"); return; }
           if (!j || j.code !== 0) {
-            if (retry++ < 2) { setTimeout(step, 600); return; }
-            resolve(items);
+            if (retry++ < 2) {
+              listDelay(600, signal).then(function (go) {
+                if (go) step();
+                else finish(false, "aborted");
+              });
+              return;
+            }
+            finish(false, "api");
             return;
           }
           retry = 0;
@@ -2732,13 +3014,27 @@
             seen[bv] = 1;
             items.push(bv);
           }
-          if (onProgress) onProgress(items.length);
-          if (!ml.length || !d.hasMore || pages >= BILI_LIST_MAX_PAGES) { resolve(items); return; }
+          if (onProgress) wbSafeRun("biliRandom", function () { onProgress(items.length); });
+          if (!ml.length || !d.hasMore) { finish(true); return; }
+          if (pages >= BILI_LIST_MAX_PAGES) { finish(false, "limit"); return; }
           offset = d.nextOffset;
-          setTimeout(step, BILI_LIST_GAP_MS);
-        }).catch(function () {
-          if (retry++ < 2) { setTimeout(step, 800); return; }
-          resolve(items);
+          listDelay(BILI_LIST_GAP_MS, signal).then(function (go) {
+            if (go) step();
+            else finish(false, "aborted");
+          });
+        }, function (e) {
+          if (aborted() || (e && e.name === "AbortError")) {
+            finish(false, "aborted");
+            return;
+          }
+          if (retry++ < 2) {
+            listDelay(800, signal).then(function (go) {
+              if (go) step();
+              else finish(false, "aborted");
+            });
+            return;
+          }
+          finish(false, "network");
         });
       }
       step();
@@ -2746,8 +3042,10 @@
   }
 
   // 打乱顺序：当前集置顶（不打断正在看的视频），其余用洗牌结果
-  function startListShuffle(items) {
-    var cur = listActiveBvid();
+  function startListShuffle(items, mid, currentBvid) {
+    var targetMid = mid || listMid();
+    if (!targetMid) return false;
+    var cur = currentBvid === undefined ? listActiveBvid() : currentBvid;
     var pool = items.slice();
     var head = null;
     for (var i = 0; i < pool.length; i++) {
@@ -2755,48 +3053,82 @@
     }
     pool = shuffleOf(pool);
     var order = (head ? [head] : []).concat(pool);
-    saveListState({ mid: listMid(), active: true, at: Date.now(), order: order });
+    saveListState({ mid: targetMid, active: true, at: Date.now(), order: order });
     updateListButton();
     toast("已随机打乱 " + order.length + " 集，本集播完按随机顺序继续");
+    return true;
   }
 
   var listFetching = false; // 读取中标记：避免连点触发多轮全量抓取
+  var listFetchToken = 0;
+  var listFetchController = null;
+
+  function cancelBiliListFetch() {
+    listFetchToken++;
+    if (listFetchController) {
+      try { listFetchController.abort(); } catch (e) { /* ignore */ }
+      listFetchController = null;
+    }
+    listFetching = false;
+  }
 
   function listShuffleAct() {
     if (!isBiliListPage() || listFetching) return;
     var mid = listMid();
     if (!mid) return;
-    if (loadListState()) {           // 已在随机中 → 再点一次关闭，恢复原生顺序
+    if (loadListState(mid)) {        // 已在随机中 → 再点一次关闭，恢复原生顺序
       clearListState();
       updateListButton();
       toast("已关闭随机播放，恢复 B 站顺序连播");
       return;
     }
+    if (loadListState()) clearListState(); // 清除其它列表遗留的会话状态
     var cached = loadListCache(mid);
-    if (cached) { startListShuffle(cached); return; }
+    if (cached) { startListShuffle(cached, mid, listActiveBvid()); return; }
 
     var total = listTotalCount();
     var lastAt = 0;
+    var token = ++listFetchToken;
+    var controller = typeof AbortController === "function" ? new AbortController() : null;
+    listFetchController = controller;
     listFetching = true;
     toast(total > 1 ? "正在读取列表 0/" + total + "…" : "正在读取视频列表…");
+    var signal = controller ? controller.signal : null;
     fetchListAll(mid, function (n) {
+      if (!isBiliListPage() || listMid() !== mid) {
+        cancelBiliListFetch();
+        return;
+      }
       var now = Date.now();
       if (now - lastAt < 500) return; // 节流：一次请求改一次文案就够
       lastAt = now;
       toast("正在读取列表 " + n + (total > n ? "/" + total : "") + "…");
-    }).then(function (items) {
+    }, signal).then(function (result) {
+      if (token !== listFetchToken) return; // 已取消或被新请求取代
       listFetching = false;
-      if (!items || items.length < 2) { toast("没有读到可播放的列表，请稍后重试"); return; }
-      saveListCache(mid, items);
-      startListShuffle(items);
+      if (listFetchController === controller) listFetchController = null;
+      if (result.reason === "aborted") return;
+      if (!isBiliListPage() || listMid() !== mid) return;
+      if (!result.complete) {
+        toast(result.reason === "limit"
+          ? "视频列表超过读取上限，未启用随机播放"
+          : "视频列表读取未完成，请稍后重试");
+        return;
+      }
+      if (!result.items || result.items.length < 2) {
+        toast("没有读到可播放的列表，请稍后重试");
+        return;
+      }
+      saveListCache(mid, result.items);
+      startListShuffle(result.items, mid, listActiveBvid());
     });
   }
 
   // 打乱顺序里的下一集；未启用 / 当前集不在顺序里 / 已到边界都返回 null
   function listNeighbor(step) {
     if (!isModuleEnabledHere("biliRandom")) return null;
-    var st = loadListState();
-    if (!st || st.mid !== listMid()) return null;
+    var st = loadListState(listMid());
+    if (!st) return null;
     var i = st.order.indexOf(listActiveBvid());
     if (i === -1) return null;
     var n = i + step;
@@ -2841,8 +3173,7 @@
 
   function listButtonActive() {
     if (!isBiliListPage()) return false;
-    var st = loadListState();
-    return !!(st && st.mid === listMid());
+    return !!loadListState(listMid());
   }
 
   function updateListButton() {
@@ -2890,7 +3221,7 @@
     if (location.hash.indexOf("wb-shuffle") === -1) return;
     listHashHandled = true;
     try { history.replaceState(null, "", location.pathname + location.search); } catch (e) { /* ignore */ }
-    if (loadListState()) { updateListButton(); return; }
+    if (loadListState(listMid())) { updateListButton(); return; }
     listShuffleAct();
   }
 
@@ -4072,17 +4403,20 @@
         }
       }
     });
-    saveConfig();
-    setDirtyHint(false);
+    var persisted = saveConfig();
+    setDirtyHint(!persisted);
     wbApplyUiTheme(); // 主题可能刚改：立即应用到已打开的界面
     syncModuleLifecycle(); // 新启用的模块开始激活，已关闭的模块撤销任务 / 监听 / 样式
     MODULE_DEFS.forEach(function (def) {
       if (!isModuleActive(def.id)) return;
-      try { if (def.refresh) def.refresh(); } catch (e) { /* ignore */ }
+      if (def.refresh) wbSafeRun("panel", def.refresh);
     });
     refreshSiteStatus();
-    wbDebug("ui", "设置已保存", { fixed: fixed, theme: config.theme, debug: config.debug });
-    toast(fixed ? "已按允许范围修正 " + fixed + " 项设置" : "设置已保存");
+    wbDebug("ui", persisted ? "设置已保存" : "设置写入失败", {
+      fixed: fixed, theme: config.theme, debug: config.debug
+    });
+    if (!persisted) toast("设置已应用，但写入存储失败，刷新后可能丢失");
+    else toast(fixed ? "已按允许范围修正 " + fixed + " 项设置" : "设置已保存");
   }
   /* ==========================================================
    * 十六（续）、设置面板 · 配置管理
@@ -4091,16 +4425,17 @@
   // 应用一份新的完整配置（导入 / 恢复默认共用）：归一化 → 写回存储 → 主题 / 模块生命周期刷新
   function applyReplacedConfig(next, okMsg) {
     config = normalizeConfig(next);
-    saveConfig();
+    var persisted = saveConfig();
     wbApplyUiTheme();
     syncModuleLifecycle();
     MODULE_DEFS.forEach(function (def) {
       if (!isModuleActive(def.id)) return;
-      try { if (def.refresh) def.refresh(); } catch (e) { wbReportError("panel", e); }
+      if (def.refresh) wbSafeRun("panel", def.refresh);
     });
     panelExpand = Object.create(null);
     openPanel();
-    toast(okMsg);
+    if (!persisted) setDirtyHint(true);
+    toast(persisted ? okMsg : "配置已应用，但写入存储失败，刷新后可能丢失");
   }
 
   function exportConfigFile() {
@@ -4184,12 +4519,29 @@
   /* ==========================================================
    * 十七、初始化
    * ========================================================== */
-  // 同一页面已有其它「网页助手」变体（聚合版 / 平台专版）在运行时整体让位：
-  // 各变体共用宿主 id 与页面标记，重复初始化会互相覆盖样式、面板与监听
-  var WB_BOOT_TAKEN = !!document.getElementById(HOST_ID);
+  // 站点动态切换深浅色（class / data-theme / style 变化）时同步自动主题；
+  // 手动 light / dark 不受影响，rAF 合并避免页面批量改属性时重复计算。
+  function wbWatchPageTheme() {
+    if (typeof MutationObserver !== "function" || !document.documentElement) return;
+    var scheduleTheme = wbRafThrottle(function () {
+      if (config && config.theme === "auto") wbApplyUiTheme();
+    });
+    var observer = new MutationObserver(function () { scheduleTheme(); });
+    var opts = {
+      attributes: true,
+      attributeFilter: ["class", "style", "data-theme", "data-color-scheme", "data-color-mode", "data-mode"]
+    };
+    try {
+      observer.observe(document.documentElement, opts);
+      if (document.body) observer.observe(document.body, opts);
+    } catch (e) { /* ignore */ }
+  }
 
   function init() {
-    if (WB_BOOT_TAKEN) return;
+    // 同一页面已有其它「网页助手」变体在运行时整体让位。检查必须放在真正初始化
+    // 时而不是脚本求值时：所有变体都声明 @run-at document-start，此时宿主尚未创建，
+    // 只在求值阶段检查会让先/后加载的两个变体同时通过并重复挂载模块与菜单。
+    if (document.getElementById(HOST_ID)) return;
     var ver = "?";
     try {
       ver = (typeof GM_info === "object" && GM_info && GM_info.script) ? GM_info.script.version : "?";
@@ -4202,7 +4554,11 @@
       }
     } catch (e) { /* ignore */ }
     ensureShadowRoot();
+    if (!shadow) return;
     mountAll();
+    // 菜单在确认取得宿主所有权后注册，避免互斥失败的变体仍留下菜单项
+    WB_MENU_ITEMS.forEach(function (item) { GM_registerMenuCommand(item.label, item.run); });
+    GM_registerMenuCommand("⚙️ 设置 / 管理黑名单", function () { openPanel(); });
 
     // 系统配色变化时重算自动主题（手动 light / dark 不受影响）
     try {
@@ -4215,6 +4571,7 @@
         }
       }
     } catch (e) { /* ignore */ }
+    wbWatchPageTheme();
 
     // 只保留声明了对应钩子的模块，且只在模块处于激活状态时派发
     var scrollHooks = MODULE_DEFS.filter(function (def) { return typeof def.onScroll === "function"; });
@@ -4226,7 +4583,7 @@
       if (uiCheckRaf) return;
       uiCheckRaf = requestAnimationFrame(function () {
         uiCheckRaf = 0;
-        try { ensureUI(); } catch (e) { /* ignore */ }
+        wbSafeRun("ui", ensureUI);
       });
     }
     window.addEventListener("scroll", function () {
@@ -4236,28 +4593,20 @@
       for (var i = 0; i < scrollHooks.length; i++) {
         var def = scrollHooks[i];
         if (!isModuleActive(def.id)) continue;
-        try { def.onScroll(); } catch (e) { /* ignore */ }
+        wbSafeRun("scroll:" + def.id, def.onScroll);
       }
     }, { passive: true });
     window.addEventListener("resize", function () {
       for (var i = 0; i < resizeHooks.length; i++) {
         var def = resizeHooks[i];
         if (!isModuleActive(def.id)) continue;
-        try { def.onResize(); } catch (e) { /* ignore */ }
+        wbSafeRun("resize:" + def.id, def.onResize);
       }
     });
     document.addEventListener("keydown", function (e) {
       if (e.key === "Escape" && panel && panel.classList.contains("open")) closePanel();
     });
     wbDebug("init", "初始化完成", { version: ver, host: location.hostname });
-  }
-
-  if (!WB_BOOT_TAKEN) {
-    // 平台专版不包含回到顶部模块，不注册对应菜单项
-    if (typeof scrollToTop === "function") {
-      GM_registerMenuCommand("↑️ 回到顶部", function () { scrollToTop(); });
-    }
-    GM_registerMenuCommand("⚙️ 设置 / 管理黑名单", function () { openPanel(); });
   }
 
   if (document.readyState === "loading") {

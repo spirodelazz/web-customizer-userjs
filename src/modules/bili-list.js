@@ -15,6 +15,7 @@
   var BILI_LIST_PS = 40;          // 接口单页上限（>40 报 -400）
   var BILI_LIST_MAX_PAGES = 120;  // 最多 4800 条，防异常接口把循环拖死
   var BILI_LIST_GAP_MS = 40;      // 翻页间隔，避免高频请求触发风控
+  var BILI_LIST_FETCH_TIMEOUT_MS = 15000;
 
   function isBiliListPage() {
     return location.hostname === "www.bilibili.com" && /^\/list\/\d+/.test(location.pathname);
@@ -36,10 +37,12 @@
     return m ? parseInt(m[1], 10) : 0;
   }
 
-  function loadListState() {
+  function loadListState(mid) {
     try {
       var st = JSON.parse(sessionStorage.getItem(BILI_LIST_STATE_KEY) || "null");
-      return (st && st.active && Array.isArray(st.order) && st.order.length) ? st : null;
+      if (!(st && st.active && Array.isArray(st.order) && st.order.length)) return null;
+      if (mid && st.mid !== mid) return null;
+      return st;
     } catch (e) { return null; }
   }
 
@@ -103,24 +106,101 @@
     } catch (e2) { /* 仍然失败只影响下次读取速度，不影响播放 */ }
   }
 
-  // 拉一页列表：返回 { mediaList, hasMore, nextOffset }
-  function fetchListChunk(mid, offset) {
+  function listAbortError() {
+    var e = new Error("aborted");
+    e.name = "AbortError";
+    return e;
+  }
+
+  function listDelay(ms, signal) {
+    return new Promise(function (resolve) {
+      if (signal && signal.aborted) { resolve(false); return; }
+      var settled = false, timer = null;
+      function finish(ok) {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        if (signal) signal.removeEventListener("abort", onAbort);
+        resolve(ok);
+      }
+      function onAbort() { finish(false); }
+      if (signal) signal.addEventListener("abort", onAbort, { once: true });
+      timer = setTimeout(function () { finish(true); }, ms);
+    });
+  }
+
+  // 拉一页列表：带超时与外层取消信号，返回接口 JSON
+  function fetchListChunk(mid, offset, signal) {
     var url = "https://api.bilibili.com/x/v1/medialist/resource/list?type=1&biz_id=" + mid +
       "&otype=2&ps=" + BILI_LIST_PS + "&direction=false&desc=true&sort_field=1&tid=0&with_current=true" +
       (offset === null || offset === undefined ? "" : "&offset=" + offset);
-    return fetch(url, { credentials: "include" }).then(function (r) { return r.json(); });
+    return new Promise(function (resolve, reject) {
+      var settled = false, controller = null, timer = null;
+      function cleanup() {
+        if (timer) { clearTimeout(timer); timer = null; }
+        if (signal) signal.removeEventListener("abort", onAbort);
+      }
+      function settle(fn, value) {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        fn(value);
+      }
+      function onAbort() {
+        if (controller) {
+          try { controller.abort(); } catch (e) { /* ignore */ }
+        }
+        settle(reject, listAbortError());
+      }
+      if (signal && signal.aborted) {
+        settle(reject, listAbortError());
+        return;
+      }
+      if (typeof AbortController === "function") controller = new AbortController();
+      if (signal) signal.addEventListener("abort", onAbort, { once: true });
+      timer = setTimeout(function () {
+        if (controller) {
+          try { controller.abort(); } catch (e) { /* ignore */ }
+        }
+        settle(reject, new Error("list fetch timeout"));
+      }, BILI_LIST_FETCH_TIMEOUT_MS);
+      var opts = { credentials: "include" };
+      if (controller) opts.signal = controller.signal;
+      fetch(url, opts).then(function (r) {
+        if (!r || !r.ok) throw new Error("HTTP " + (r && r.status));
+        return r.json();
+      }).then(function (j) {
+        settle(resolve, j);
+      }, function (e) {
+        settle(reject, e);
+      });
+    });
   }
 
-  // 按 cursor 逐页拉全量（接口只认 nextOffset，无法按页码并发）；
-  // 失败重试两次后带着已读到的部分返回，不阻塞用户
-  function fetchListAll(mid, onProgress) {
-    var items = [], seen = {}, offset = null, pages = 0, retry = 0;
+  // 按 cursor 逐页拉全量（接口只认 nextOffset，无法按页码并发）。
+  // 返回 { complete, reason, items }：只有完整读完才允许打乱，避免拿半截列表覆盖用户顺序。
+  function fetchListAll(mid, onProgress, signal) {
+    var items = [], seen = Object.create(null), offset = null, pages = 0, retry = 0;
     return new Promise(function (resolve) {
+      function finish(complete, reason) {
+        resolve({ complete: !!complete, reason: reason || "", items: items.slice() });
+      }
+      function aborted() {
+        return !!(signal && signal.aborted);
+      }
       function step() {
-        fetchListChunk(mid, offset).then(function (j) {
+        if (aborted()) { finish(false, "aborted"); return; }
+        fetchListChunk(mid, offset, signal).then(function (j) {
+          if (aborted()) { finish(false, "aborted"); return; }
           if (!j || j.code !== 0) {
-            if (retry++ < 2) { setTimeout(step, 600); return; }
-            resolve(items);
+            if (retry++ < 2) {
+              listDelay(600, signal).then(function (go) {
+                if (go) step();
+                else finish(false, "aborted");
+              });
+              return;
+            }
+            finish(false, "api");
             return;
           }
           retry = 0;
@@ -132,13 +212,27 @@
             seen[bv] = 1;
             items.push(bv);
           }
-          if (onProgress) onProgress(items.length);
-          if (!ml.length || !d.hasMore || pages >= BILI_LIST_MAX_PAGES) { resolve(items); return; }
+          if (onProgress) wbSafeRun("biliRandom", function () { onProgress(items.length); });
+          if (!ml.length || !d.hasMore) { finish(true); return; }
+          if (pages >= BILI_LIST_MAX_PAGES) { finish(false, "limit"); return; }
           offset = d.nextOffset;
-          setTimeout(step, BILI_LIST_GAP_MS);
-        }).catch(function () {
-          if (retry++ < 2) { setTimeout(step, 800); return; }
-          resolve(items);
+          listDelay(BILI_LIST_GAP_MS, signal).then(function (go) {
+            if (go) step();
+            else finish(false, "aborted");
+          });
+        }, function (e) {
+          if (aborted() || (e && e.name === "AbortError")) {
+            finish(false, "aborted");
+            return;
+          }
+          if (retry++ < 2) {
+            listDelay(800, signal).then(function (go) {
+              if (go) step();
+              else finish(false, "aborted");
+            });
+            return;
+          }
+          finish(false, "network");
         });
       }
       step();
@@ -146,8 +240,10 @@
   }
 
   // 打乱顺序：当前集置顶（不打断正在看的视频），其余用洗牌结果
-  function startListShuffle(items) {
-    var cur = listActiveBvid();
+  function startListShuffle(items, mid, currentBvid) {
+    var targetMid = mid || listMid();
+    if (!targetMid) return false;
+    var cur = currentBvid === undefined ? listActiveBvid() : currentBvid;
     var pool = items.slice();
     var head = null;
     for (var i = 0; i < pool.length; i++) {
@@ -155,48 +251,82 @@
     }
     pool = shuffleOf(pool);
     var order = (head ? [head] : []).concat(pool);
-    saveListState({ mid: listMid(), active: true, at: Date.now(), order: order });
+    saveListState({ mid: targetMid, active: true, at: Date.now(), order: order });
     updateListButton();
     toast("已随机打乱 " + order.length + " 集，本集播完按随机顺序继续");
+    return true;
   }
 
   var listFetching = false; // 读取中标记：避免连点触发多轮全量抓取
+  var listFetchToken = 0;
+  var listFetchController = null;
+
+  function cancelBiliListFetch() {
+    listFetchToken++;
+    if (listFetchController) {
+      try { listFetchController.abort(); } catch (e) { /* ignore */ }
+      listFetchController = null;
+    }
+    listFetching = false;
+  }
 
   function listShuffleAct() {
     if (!isBiliListPage() || listFetching) return;
     var mid = listMid();
     if (!mid) return;
-    if (loadListState()) {           // 已在随机中 → 再点一次关闭，恢复原生顺序
+    if (loadListState(mid)) {        // 已在随机中 → 再点一次关闭，恢复原生顺序
       clearListState();
       updateListButton();
       toast("已关闭随机播放，恢复 B 站顺序连播");
       return;
     }
+    if (loadListState()) clearListState(); // 清除其它列表遗留的会话状态
     var cached = loadListCache(mid);
-    if (cached) { startListShuffle(cached); return; }
+    if (cached) { startListShuffle(cached, mid, listActiveBvid()); return; }
 
     var total = listTotalCount();
     var lastAt = 0;
+    var token = ++listFetchToken;
+    var controller = typeof AbortController === "function" ? new AbortController() : null;
+    listFetchController = controller;
     listFetching = true;
     toast(total > 1 ? "正在读取列表 0/" + total + "…" : "正在读取视频列表…");
+    var signal = controller ? controller.signal : null;
     fetchListAll(mid, function (n) {
+      if (!isBiliListPage() || listMid() !== mid) {
+        cancelBiliListFetch();
+        return;
+      }
       var now = Date.now();
       if (now - lastAt < 500) return; // 节流：一次请求改一次文案就够
       lastAt = now;
       toast("正在读取列表 " + n + (total > n ? "/" + total : "") + "…");
-    }).then(function (items) {
+    }, signal).then(function (result) {
+      if (token !== listFetchToken) return; // 已取消或被新请求取代
       listFetching = false;
-      if (!items || items.length < 2) { toast("没有读到可播放的列表，请稍后重试"); return; }
-      saveListCache(mid, items);
-      startListShuffle(items);
+      if (listFetchController === controller) listFetchController = null;
+      if (result.reason === "aborted") return;
+      if (!isBiliListPage() || listMid() !== mid) return;
+      if (!result.complete) {
+        toast(result.reason === "limit"
+          ? "视频列表超过读取上限，未启用随机播放"
+          : "视频列表读取未完成，请稍后重试");
+        return;
+      }
+      if (!result.items || result.items.length < 2) {
+        toast("没有读到可播放的列表，请稍后重试");
+        return;
+      }
+      saveListCache(mid, result.items);
+      startListShuffle(result.items, mid, listActiveBvid());
     });
   }
 
   // 打乱顺序里的下一集；未启用 / 当前集不在顺序里 / 已到边界都返回 null
   function listNeighbor(step) {
     if (!isModuleEnabledHere("biliRandom")) return null;
-    var st = loadListState();
-    if (!st || st.mid !== listMid()) return null;
+    var st = loadListState(listMid());
+    if (!st) return null;
     var i = st.order.indexOf(listActiveBvid());
     if (i === -1) return null;
     var n = i + step;
@@ -241,8 +371,7 @@
 
   function listButtonActive() {
     if (!isBiliListPage()) return false;
-    var st = loadListState();
-    return !!(st && st.mid === listMid());
+    return !!loadListState(listMid());
   }
 
   function updateListButton() {
@@ -290,7 +419,7 @@
     if (location.hash.indexOf("wb-shuffle") === -1) return;
     listHashHandled = true;
     try { history.replaceState(null, "", location.pathname + location.search); } catch (e) { /* ignore */ }
-    if (loadListState()) { updateListButton(); return; }
+    if (loadListState(listMid())) { updateListButton(); return; }
     listShuffleAct();
   }
 

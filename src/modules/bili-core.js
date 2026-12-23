@@ -154,18 +154,13 @@
   // 观察器），页面静止时零唤醒。视频页的弹幕 / 评论会让 body 持续变更，因此
   // 补挂最短间隔与原先的 1s 轮询持平：成批变更合并成一次，成本不会高于轮询。
   var BILI_TICK_GAP_MS = 1000;
-  var biliTickAt = 0;
-  var biliTickTimer = null;
+  var biliTickThrottled = wbThrottle(function () {
+    if (!document.getElementById(HOST_ID)) return;
+    biliDispatch("tick");
+  }, BILI_TICK_GAP_MS);
 
   function scheduleBiliTick() {
-    if (biliTickTimer !== null) return;
-    var wait = BILI_TICK_GAP_MS - (Date.now() - biliTickAt);
-    biliTickTimer = setTimeout(function () {
-      biliTickTimer = null;
-      biliTickAt = Date.now();
-      if (!document.getElementById(HOST_ID)) return;
-      biliDispatch("tick");
-    }, wait > 0 ? wait : 0);
+    biliTickThrottled();
   }
 
   // 只看会改变布局的元素增删：脚本 / 样式标签与纯文本改动不触发补挂
@@ -185,16 +180,16 @@
 
     return function () {
       for (var i = cleanups.length - 1; i >= 0; i--) {
-        try { cleanups[i](); } catch (e) { /* ignore */ }
+        wbSafeRun("biliRandom", cleanups[i]);
       }
-      if (biliTickTimer !== null) {
-        clearTimeout(biliTickTimer);
-        biliTickTimer = null;
+      biliTickThrottled.cancel();
+      if (typeof cancelBiliListFetch === "function") {
+        wbSafeRun("biliRandom", cancelBiliListFetch);
       }
-      try {
+      wbSafeRun("biliRandom", function () {
         unpatchAllPlayerNav();
         removeBiliButtons();
-      } catch (e) { /* ignore */ }
+      });
     };
   }
 

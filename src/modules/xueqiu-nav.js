@@ -35,7 +35,12 @@
   var XQNAV_MAX_TEXT_NODES = 20000; // 单次扫描的文本节点上限，防异常长页面拖死
 
   var xqnavBox = null;      // 最近一次确认的导航列（站点重渲染会换节点，用 isConnected 判活）
-  var xqnavTimer = null;    // DOM 变更合并定时的句柄（停用时取消）
+  var xqnavFrame = wbRafThrottle(function () {
+    wbSafeRun("xueqiuWide", function () { xqnavApply(true); });
+  });
+  var xqnavDebounced = wbDebounce(function () {
+    xqnavFrame();
+  }, 400);
   var xqnavFindMiss = 0;    // 连续没找到导航列的次数（用于退避）
   var xqnavNextFindAt = 0;  // 下一次允许整页查找的时间点
 
@@ -84,9 +89,9 @@
     return hits;
   }
 
-  function xqnavLeaves(root, label) {
+  function xqnavLeavesFrom(all) {
     // 只保留最内层：外层包装的文字和子孙相同，隐藏它等于隐藏整个导航列
-    var all = xqnavScanText(root, [label])[label];
+    all = all || [];
     var out = [];
     for (var i = 0; i < all.length; i++) {
       var hasInner = false;
@@ -113,16 +118,8 @@
     var leaves = [];
     for (var k = 0; k < XQNAV_ANCHOR.length; k++) {
       var label = XQNAV_ANCHOR[k];
-      var list = hits[label];
       // 同一段文字会命中外层包装，取最内层那个（不包含其他同标签命中项）
-      var pick = null;
-      for (var a = 0; a < list.length; a++) {
-        var hasInner = false;
-        for (var b = 0; b < list.length; b++) {
-          if (list[b] !== list[a] && list[a].contains(list[b])) { hasInner = true; break; }
-        }
-        if (!hasInner && xqnavInnermost(list[a])) { pick = list[a]; break; }
-      }
+      var pick = xqnavLeavesFrom(hits[label])[0] || null;
       if (pick) leaves.push(pick);
     }
     // 至少两个不同锚点才认：单个锚点无从判断「公共祖先」是不是导航列
@@ -191,9 +188,11 @@
       xqnavFindMiss = 0;
       xqnavNextFindAt = 0;
     }
+    // 一次 TreeWalker 同时收集全部隐藏标签，避免每个标签各遍历整棵导航子树
+    var hits = xqnavScanText(xqnavBox, XQNAV_HIDE);
     for (var i = 0; i < XQNAV_HIDE.length; i++) {
       var label = XQNAV_HIDE[i];
-      var leaves = xqnavLeaves(xqnavBox, label);
+      var leaves = xqnavLeavesFrom(hits[label]);
       for (var j = 0; j < leaves.length; j++) {
         var row = xqnavRow(leaves[j], xqnavBox, label);
         if (row && row.getAttribute("data-wb-xqnav") !== "1") {
@@ -215,19 +214,12 @@
   }
 
   function xqnavCancelSchedule() {
-    if (xqnavTimer) { clearTimeout(xqnavTimer); xqnavTimer = null; }
+    xqnavDebounced.cancel();
+    xqnavFrame.cancel();
   }
 
   function xqnavSchedule() {
-    if (xqnavTimer) return;
-    xqnavTimer = setTimeout(function () {
-      xqnavTimer = null;
-      if (typeof requestAnimationFrame === "function") {
-        requestAnimationFrame(function () { try { xqnavApply(true); } catch (e) { /* ignore */ } });
-      } else {
-        try { xqnavApply(true); } catch (e) { /* ignore */ }
-      }
-    }, 400);
+    xqnavDebounced();
   }
 
   // 变更相关性：导航列已定位且仍在文档中时，只有列内部的元素增删可能改变
@@ -256,17 +248,17 @@
     // 明显 DOM 变动信号」的补渲染
     var offTask = everyTask(function () {
       if (!document.getElementById(HOST_ID)) return;
-      try { xqnavApply(); } catch (e) { /* ignore */ }
+      wbSafeRun("xueqiuWide", function () { xqnavApply(); });
     }, 6000);
     var offResize = observeLayoutResize(function () { xqnavSchedule(); });
     var offMutation = onBodyMutation(function () { xqnavSchedule(); }, xqnavMutationsRelevant);
-    try { xqnavApply(true); } catch (e) { /* ignore */ }
+    wbSafeRun("xueqiuWide", function () { xqnavApply(true); });
     return function () {
       offResize();
       offTask();
       offMutation();
       xqnavCancelSchedule();
-      try { xqnavRestore(); } catch (e) { /* ignore */ }
+      wbSafeRun("xueqiuWide", xqnavRestore);
     };
   }
 

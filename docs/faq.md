@@ -8,7 +8,9 @@
 | Chrome / Edge + Violentmonkey 等其它管理器 | 未验证；脚本只使用 `GM_getValue` / `GM_setValue` / `GM_registerMenuCommand`（B 站与知乎相关另需 `unsafeWindow`） |
 | Firefox / Safari | 未验证 |
 
-脚本不发起网络请求、不加载远程代码、`@run-at document-start`、`@noframes`；页面样式位于 Shadow DOM 或独立 `<style>`，不会与站点全局样式互相污染。
+浏览器能力基线：脚本按现代浏览器编写，`ES2022` 语法、`AbortController`、`ResizeObserver` 等 API 在不支持时会静默降级或失去对应增强；X / 雪球 / 知乎大量使用 CSS `:has()`，B 站视频比例使用 `aspect-ratio`。建议使用 Chrome / Edge 105+、Firefox 121+、Safari 15.4+；更旧浏览器会丢弃 `:has()` 规则（部分新版布局收口、居中与侧栏隐藏规则可能失效），但仍保留不依赖这些规则的旧版布局/几何兜底。
+
+脚本不加载远程代码、不发送遥测或上传数据，使用 `@run-at document-start` 与 `@noframes`；唯一主动网络请求是 B 站视频列表页随机播放读取完整列表时调用 B 站接口 `api.bilibili.com/x/v1/medialist/resource/list`。页面样式位于 Shadow DOM 或独立 `<style>`，不会与站点全局样式互相污染。
 
 ## 已知限制
 

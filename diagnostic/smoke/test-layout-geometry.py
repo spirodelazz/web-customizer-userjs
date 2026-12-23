@@ -1585,6 +1585,23 @@ with sync_playwright() as p:
             check("S2 同一配置在未命中的首页路径：雪球优化照常生效",
                   on["side"] == "none" and on["sideMark"] == "1", on)
             ctx.close()
+
+            cfg = copy.deepcopy(DEFAULT_CONFIG)
+            cfg["modules"]["zhihuWide"]["excludePaths"] = ["/question/*"]
+            ctx, pg = open_page(browser, "www.zhihu.com", "/question/19550225", ZH_HTML, cfg)
+            pg.wait_for_timeout(250)
+            zh_off = pg.evaluate("""() => ({
+              base: !!document.getElementById('wb-zh-wide-style'),
+              dyn: !!document.getElementById('wb-zh-wide-dyn'),
+              card: document.documentElement.getAttribute('data-wb-zh-card'),
+              nav: document.documentElement.getAttribute('data-wb-zh-nav'),
+              q: document.documentElement.getAttribute('data-wb-zh-q')
+            })""")
+            check("S3 知乎路径排除在当前页面不产生早期样式与标记",
+                  not zh_off["base"] and not zh_off["dyn"]
+                  and zh_off["card"] is None and zh_off["nav"] is None and zh_off["q"] is None,
+                  zh_off)
+            ctx.close()
         except Exception as e:  # noqa: BLE001
             check("S 路径级细粒度排除", False, repr(e))
 

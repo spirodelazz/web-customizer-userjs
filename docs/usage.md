@@ -51,7 +51,7 @@
 
 ## 隐私与权限
 
-- **零网络请求**：脚本不发起网络请求、不加载远程代码、不采集或上传任何数据，所有逻辑都在页面本地运行。
+- **网络行为**：除 B 站视频列表页随机播放需要向 B 站接口 `api.bilibili.com/x/v1/medialist/resource/list` 发起带当前站点 Cookie 的分页请求以读取完整列表外，脚本不发起其他网络请求、不加载远程代码、不采集或上传任何数据，其余逻辑均在页面本地运行。
 - **本地存储**：设置保存在 Tampermonkey 的脚本存储（`GM_getValue` / `GM_setValue`）；B 站随机播放顺序与列表缓存使用浏览器 `sessionStorage` / `localStorage`（仅本机，关闭标签页或清理浏览器数据即清除）。
 - **权限最小化**：基础权限为 `GM_getValue`、`GM_setValue`、`GM_registerMenuCommand`；`unsafeWindow` 仅在聚合版、B站专版与知乎专版申请（B 站用于接管 `window.player` 与读取 `__INITIAL_STATE__`，知乎用于页面世界的路由 `history` 钩子），雪球 / X 专版不申请。
 - **本机地址禁用**：`localhost`、内网 IP、`*.local` 等地址上所有功能自动禁用。

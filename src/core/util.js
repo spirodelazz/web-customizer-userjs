@@ -57,22 +57,73 @@
     return p === pat || p.indexOf(pat + "/") === 0;
   }
 
+  function isLocalIpv4(h) {
+    var m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (!m) return false;
+    var parts = [+m[1], +m[2], +m[3], +m[4]];
+    for (var i = 0; i < parts.length; i++) {
+      if (!isFinite(parts[i]) || parts[i] < 0 || parts[i] > 255) return false;
+    }
+    var a = parts[0], b = parts[1];
+    return a === 127 || a === 10 || a === 0 ||
+      (a === 192 && b === 168) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 169 && b === 254);
+  }
+
+  function isLocalIpv6(raw) {
+    var s = raw.replace(/^\[|\]$/g, "").toLowerCase();
+    var zone = s.indexOf("%");
+    if (zone >= 0) s = s.slice(0, zone);
+    if (!s || s.indexOf(":") < 0) return false;
+    var mapped4 = s.match(/^::(?:ffff:)?(\d{1,3}(?:\.\d{1,3}){3})$/);
+    if (mapped4) return isLocalIpv4(mapped4[1]);
+    var halves = s.split("::");
+    if (halves.length > 2) return false;
+    var left = halves[0] ? halves[0].split(":") : [];
+    var right = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+    if (halves.length === 1 && left.length !== 8) return false;
+    if (left.length + right.length > 8) return false;
+    var groups = left.concat(new Array(8 - left.length - right.length).fill("0"), right);
+    var nums = [];
+    for (var i = 0; i < groups.length; i++) {
+      if (!/^[0-9a-f]{1,4}$/.test(groups[i])) return false;
+      nums.push(parseInt(groups[i], 16));
+    }
+    var allZero = true, loopback = true;
+    for (var j = 0; j < 8; j++) {
+      if (nums[j] !== 0) allZero = false;
+      if (nums[j] !== (j === 7 ? 1 : 0)) loopback = false;
+    }
+    if (allZero || loopback) return true;
+    // IPv4-mapped ::ffff:a.b.c.d 的十六进制形式
+    if (nums[0] === 0 && nums[1] === 0 && nums[2] === 0 && nums[3] === 0 &&
+        nums[4] === 0 && nums[5] === 0xffff) {
+      var ipv4 = [(nums[6] >> 8) & 255, nums[6] & 255, (nums[7] >> 8) & 255, nums[7] & 255].join(".");
+      return isLocalIpv4(ipv4);
+    }
+    return (nums[0] & 0xfe00) === 0xfc00 || (nums[0] & 0xffc0) === 0xfe80;
+  }
+
   // 本机 / 内网地址：所有功能一律禁用（本地开发页面不受脚本干扰）
   function isLocalHostname(host) {
-    var h = String(host || "").toLowerCase();
+    var h = String(host || "").trim().toLowerCase();
+    h = h.replace(/\.+$/, "");
     if (!h) return false;
-    if (h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]" ||
-        h.slice(-6) === ".local" || h.slice(-4) === ".lan" || h.slice(-5) === ".home" ||
+    if (h === "localhost" || h.slice(-10) === ".localhost") return true;
+    if (h.slice(-6) === ".local" || h.slice(-4) === ".lan" || h.slice(-5) === ".home" ||
         h.slice(-5) === ".arpa") return true;
-    var m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-    if (m) {
-      var a = +m[1], b = +m[2];
-      if (a === 127 || a === 10 || a === 0 ||
-          (a === 192 && b === 168) ||
-          (a === 172 && b >= 16 && b <= 31) ||
-          (a === 169 && b === 254)) return true;
+    if (isLocalIpv4(h)) return true;
+    return isLocalIpv6(h);
+  }
+
+  function parseFiniteNumber(raw) {
+    if (typeof raw === "number") return isFinite(raw) ? raw : null;
+    if (typeof raw === "string" && raw.trim() !== "") {
+      var n = Number(raw);
+      return isFinite(n) ? n : null;
     }
-    return false;
+    return null;
   }
 
   /* ---------------- 列表 / 文本归一 ---------------- */
@@ -214,8 +265,8 @@
       }
       return { value: fallback, fixed: true };
     }
-    var v = (typeof raw === "number") ? raw : parseFloat(raw);
-    if (typeof v !== "number" || !isFinite(v)) return { value: fallback, fixed: true };
+    var v = parseFiniteNumber(raw);
+    if (v === null) return { value: fallback, fixed: true };
     var fixed = false;
     if (spec) {
       if (typeof spec.min === "number" && v < spec.min) { v = spec.min; fixed = true; }
@@ -350,6 +401,7 @@
       sanitizeList: sanitizeList,
       parseLines: parseLines,
       clamp: clamp,
+      parseFiniteNumber: parseFiniteNumber,
       hostListHitsPatterns: hostListHitsPatterns,
       parseBoolCompat: parseBoolCompat,
       sanitizeBallPos: sanitizeBallPos,

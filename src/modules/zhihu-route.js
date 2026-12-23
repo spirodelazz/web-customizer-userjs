@@ -22,28 +22,31 @@
   // （负外边距补偿），仅靠 50% 居中会偏右半个滚动条宽；写入 --wb-zh-sbw 供 CSS
   // 公式兜底（首帧 / SSR 阶段即可精确居中），并用 --wb-zh-qhead-left 实测对齐回答
   // 主列左边界（语义类名未出现时回退到 CSS 公式）
-  function zhSyncSbwVar() {
+  function zhMeasureLayout(force) {
     var root = document.documentElement;
     if (!root || !root.style) return;
-    var row = null;
+    var row = null, head = null, main = null;
     try { row = document.querySelector("header.LeanAppHeaderBar > div"); } catch (e) { row = null; }
-    if (!row) return;
-    var r = row.getBoundingClientRect();
-    var cw = root.clientWidth || 0;
-    var sbw = r.width - cw;
-    if (!(sbw > 0) || sbw > 80) sbw = 0;
-    var val = sbw.toFixed(1) + "px";
-    if (root.style.getPropertyValue("--wb-zh-sbw") !== val) {
-      root.style.setProperty("--wb-zh-sbw", val);
-    }
-  }
-
-  function zhSyncQuestionHeadOffset() {
-    var root = document.documentElement;
-    if (!root || !root.style) return;
-    zhSyncSbwVar();
-    var head = null;
     try { head = document.querySelector("header.LeanAppHeaderBar .PageHeader"); } catch (e) { head = null; }
+    try { main = document.querySelector(".Question-mainColumn"); } catch (e) { main = null; }
+    if (!force && !zhMeasureDirty &&
+        row === zhMeasuredRow && head === zhMeasuredHead && main === zhMeasuredMain) return;
+    zhMeasuredRow = row;
+    zhMeasuredHead = head;
+    zhMeasuredMain = main;
+    zhMeasureDirty = false;
+    if (row) {
+      var r = row.getBoundingClientRect();
+      var cw = root.clientWidth || 0;
+      var sbw = r.width - cw;
+      if (!(sbw > 0) || sbw > 80) sbw = 0;
+      var val = sbw.toFixed(1) + "px";
+      if (root.style.getPropertyValue("--wb-zh-sbw") !== val) {
+        root.style.setProperty("--wb-zh-sbw", val);
+      }
+    } else if (root.style.getPropertyValue("--wb-zh-sbw")) {
+      root.style.removeProperty("--wb-zh-sbw");
+    }
     var wrap = head && head.parentElement && head.parentElement.parentElement;
     var parent = wrap && wrap.parentElement;
     if (!parent) {
@@ -54,7 +57,6 @@
     }
     var pr = parent.getBoundingClientRect();
     var leftVal = "";
-    var main = document.querySelector(".Question-mainColumn");
     if (main) {
       var mr = main.getBoundingClientRect();
       if (mr.width > 0 && pr.width > 0) {
@@ -71,6 +73,14 @@
     }
   }
 
+  function zhSyncSbwVar(force) {
+    zhMeasureLayout(!!force);
+  }
+
+  function zhSyncQuestionHeadOffset(force) {
+    zhMeasureLayout(!!force);
+  }
+
   // 站内链接是否指向问题页（供共享 wbWatchLinks 判定）
   function zhIsQuestionUrl(url) {
     return /^\/question(?:\/|$)/.test((url && url.pathname) || "");
@@ -84,7 +94,7 @@
     var root = document.documentElement;
     if (root && root.getAttribute("data-wb-zh-q") !== "1") root.setAttribute("data-wb-zh-q", "1");
     // 预置滚动条补偿变量，新页面首帧的头部 CSS 公式即可对准回答列
-    try { zhSyncSbwVar(); } catch (err) { /* ignore */ }
+    wbSafeRun("xueqiuWide", function () { zhSyncSbwVar(true); });
     if (zhAnticipateTimer) clearTimeout(zhAnticipateTimer);
     zhAnticipateTimer = setTimeout(function () {
       zhAnticipateTimer = null;
@@ -216,12 +226,6 @@
   }
 
   /* ---------------- document-start 早期预注入 ---------------- */
-  // 早期配置解析与 defineModule 的 defaults / settings 共用同一份元数据（ZH_WIDE_*），
-  // 由核心 readEarlyModuleConfig 完成读取与校验，不再另写一份字段解析 / 范围夹取
-  function zhEarlyModuleConfig() {
-    return readEarlyModuleConfig("zhihuWide", ZH_WIDE_DEFAULTS, ZH_WIDE_SETTINGS);
-  }
-
   function zhTryEarlyCss(w) {
     if (!document.head) return false;
     zhEnsureBaseCss();
@@ -229,32 +233,30 @@
     return !!(document.getElementById(ZH_STYLE_ID) && document.getElementById(ZH_DYN_ID));
   }
 
-  // @run-at document-start：首帧前就写入关键样式（宽度变量 / 左导航隐藏 /
-  // 问题页与热榜铺满 / 卡片规则），并预置 html 标记，避免从热榜等页面进入
-  // 问题页时先闪现一帧原生布局
-  function zhEarlyBoot() {
-    if (!hostIs("zhihu.com")) return;
-    var m = zhEarlyModuleConfig();
-    if (!m) return;
+  function zhApplyEarly(m) {
     var root = document.documentElement;
-    if (!root) return;
+    if (!root) return false;
     if (m.hideSideNav) zhNavAttr("hide");
     if (m.cardStyle && !root.hasAttribute("data-wb-zh-card")) {
       root.setAttribute("data-wb-zh-card", "1");
     }
     zhSyncQuestionFlag(); // 首屏 SSR 阶段语义类名未出现，宽度 / 头部规则挂在路由标记上
-    try { zhSyncSbwVar(); } catch (e) { /* ignore */ }
+    wbSafeRun("xueqiuWide", function () { zhSyncSbwVar(); });
     zhLastRoute = wbRouteKey();
-    if (zhTryEarlyCss(m.contentWidth)) return;
-    var tries = 0;
-    var timer = setInterval(function () {
-      tries++;
-      if (zhTryEarlyCss(m.contentWidth) || tries > 300) clearInterval(timer);
-    }, 10);
-    document.addEventListener("DOMContentLoaded", function () {
-      clearInterval(timer);
-      zhTryEarlyCss(m.contentWidth);
-    }, { once: true });
+    return zhTryEarlyCss(m.contentWidth);
+  }
+
+  // @run-at document-start：首帧前就写入关键样式（宽度变量 / 左导航隐藏 /
+  // 问题页与热榜铺满 / 卡片规则），并预置 html 标记，避免从热榜等页面进入
+  // 问题页时先闪现一帧原生布局。路径排除 / 根节点尚未创建时的重试统一交给
+  // 核心早期启动器，避免各模块重复维护一套时序逻辑
+  function zhEarlyBoot() {
+    bootEarlyModule("zhihuWide", {
+      defaults: ZH_WIDE_DEFAULTS,
+      settings: ZH_WIDE_SETTINGS,
+      hostOk: function () { return hostIs("zhihu.com"); },
+      apply: zhApplyEarly
+    });
   }
 
   zhEarlyBoot();

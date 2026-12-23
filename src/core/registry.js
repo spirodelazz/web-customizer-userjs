@@ -10,6 +10,7 @@
    * 模块之间不互相引用状态，仅共享框架提供的基础设施。
    * ========================================================== */
   var MODULE_DEFS = [];
+  var WB_MENU_ITEMS = []; // 模块可声明的油猴菜单项，避免平台专版引用未打入的符号
 
   /**
    * @typedef {Object} ModuleDef
@@ -46,87 +47,6 @@
   var scrollSeq = 0; // 页面滚动序号：拖拽层用它判定「这次按下与抬起之间是否夹着滚动」
   var lastScrollAt = 0; // 最近一次滚动时间戳：布局改写类模块用它避开用户滚动中的页面
   var guardSelfAt = 0; // 最近一次由我们自己发起的回顶（防跳顶模块据此放行）
-
-  // 调试日志：仅在配置 debug=true 时输出到 Console，默认完全静默。
-  // tag 用模块 id 或 "lifecycle" / "ui"，便于在 Console 里按前缀过滤。
-  function wbDebug(tag, msg, data) {
-    if (!config || !config.debug) return;
-    try {
-      if (data === undefined) console.debug("[网页助手][" + tag + "] " + msg);
-      else console.debug("[网页助手][" + tag + "] " + msg, data);
-    } catch (e) { /* 无 console 时忽略 */ }
-  }
-
-  // 异常缓冲：关键路径的 catch 不再静默吞掉，记录最近 30 条供通用诊断导出；
-  // 仍只在 debug=true 时输出 Console，不影响普通用户。
-  var wbErrorLog = [];
-  function wbReportError(tag, e) {
-    var msg = (e && e.message) ? e.message : String(e);
-    var t = 0;
-    try { t = Math.round((typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now()); } catch (e2) { t = Date.now(); }
-    wbErrorLog.push({ t: t, tag: String(tag || ""), message: msg });
-    if (wbErrorLog.length > 30) wbErrorLog.shift();
-    wbDebug(tag, "执行异常：" + msg);
-  }
-
-  function wbVersion() {
-    try {
-      return (typeof GM_info === "object" && GM_info && GM_info.script && GM_info.script.version) || "?";
-    } catch (e) { return "?"; }
-  }
-
-  // 通用诊断快照：站点、版本、模块启用 / 激活状态、样式表 id、最近异常。
-  // 面板「导出诊断信息」与页面世界 __wbDiag() 共用；各站点模块可按需扩展专属诊断。
-  function wbCollectDiagnostic() {
-    var root = document.documentElement;
-    var styleIds = [];
-    var styleNodes = document.querySelectorAll('style[id^="wb-"]');
-    for (var i = 0; i < styleNodes.length; i++) styleIds.push(styleNodes[i].id);
-    var modules = MODULE_DEFS.map(function (def) {
-      var m = (config && config.modules && config.modules[def.id]) || {};
-      var st = moduleStates[def.id];
-      var settings = {};
-      for (var k in m) {
-        if (Object.prototype.hasOwnProperty.call(m, k)) settings[k] = m[k];
-      }
-      return {
-        id: def.id,
-        enabled: !!m.enabled,
-        active: !!(st && st.active),
-        enabledHere: isModuleEnabledHere(def.id),
-        status: moduleStatusHere(def.id),
-        settings: settings
-      };
-    });
-    return {
-      time: new Date().toISOString(),
-      url: location.href,
-      version: wbVersion(),
-      viewport: {
-        innerWidth: window.innerWidth || 0,
-        clientWidth: root ? root.clientWidth : 0,
-        devicePixelRatio: window.devicePixelRatio || 1
-      },
-      debug: !!(config && config.debug),
-      theme: (config && config.theme) || "auto",
-      modules: modules,
-      styles: styleIds,
-      errors: wbErrorLog.slice(-15)
-    };
-  }
-
-  function wbLogDiagnostic() {
-    var snap = wbCollectDiagnostic();
-    var txt = JSON.stringify(snap, null, 1);
-    try { console.log("[网页助手][诊断]\n" + txt); } catch (e) { /* ignore */ }
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        var p = navigator.clipboard.writeText(txt);
-        if (p && p.catch) p.catch(function () { /* ignore */ });
-      }
-    } catch (e) { /* ignore */ }
-    return snap;
-  }
 
   // 旧版兼容：站点专属模块没有模块黑名单，旧配置里对作用域站点的拉黑按「关闭该模块」回收
   function legacyHostsDisabled(def, patterns) {
@@ -196,8 +116,8 @@
         } else if (typeof d[mk] === "number") {
           // 未在面板声明的数字字段（如 showThreshold）：同样归一到有限数字，
           // 旧版存的字符串数字、null 或非法值不会在运行时退化
-          var nv = (typeof s[mk] === "number") ? s[mk] : parseFloat(s[mk]);
-          m[mk] = (typeof nv === "number" && isFinite(nv)) ? nv : d[mk];
+          var nv = parseFiniteNumber(s[mk]);
+          m[mk] = nv === null ? d[mk] : nv;
         } else {
           m[mk] = (s[mk] !== undefined) ? s[mk] : d[mk];
         }
@@ -215,8 +135,8 @@
     var thRaw = o.showThreshold;
     var th = 200;
     if (thRaw !== undefined && thRaw !== null && thRaw !== "") {
-      var n = (typeof thRaw === "number") ? thRaw : parseFloat(thRaw);
-      if (typeof n === "number" && isFinite(n)) th = n;
+      var n = parseFiniteNumber(thRaw);
+      if (n !== null) th = n;
     }
     // v1 开关兼容 0/1 / 字符串布尔；缺失或其他值默认启用
     function feat(v) {
@@ -288,88 +208,6 @@
     return (v && typeof v === "object" && !Array.isArray(v)) ? v : null;
   }
 
-  // document-start 阶段 MODULE_DEFS 尚未注册，不能走 loadConfig()（其归一化会把
-  // 未注册模块的命名空间丢弃并写回存储）；这里按模块的 defaults / settings 元数据
-  // 直接从原始存储解析该模块配置，类型 / 范围校验与后续 normalizeConfig 共用同一套
-  // normalizeSettingValue，避免两端各自硬编码默认值与边界
-  function readEarlyModuleConfig(moduleId, defaults, settings) {
-    var saved = null;
-    try { saved = readStoredConfig(STORAGE_KEY); } catch (e) { saved = null; }
-    var raw = (saved && saved.modules && saved.modules[moduleId] &&
-      typeof saved.modules[moduleId] === "object") ? saved.modules[moduleId] : {};
-    var enabled = parseBoolCompat(raw.enabled);
-    if (enabled === false) return null;
-    var def = { settings: settings || [] };
-    var out = {};
-    var keys = Object.keys(defaults || {});
-    for (var i = 0; i < keys.length; i++) {
-      var key = keys[i];
-      var spec = findSettingSpec(def, key);
-      var fallback = defaults[key];
-      out[key] = spec ? normalizeSettingValue(spec, raw[key], fallback).value : fallback;
-    }
-    return out;
-  }
-
-  /* ---------------- 页面级样式表（首屏预注入与运行期共用） ---------------- */
-  // 写入 / 更新指定 id 的 <style>；head 尚未创建时返回 false，由调用方稍后重试
-  function setPageStyle(styleId, css) {
-    if (!document.head) return false;
-    var el = document.getElementById(styleId);
-    if (!el) {
-      el = document.createElement("style");
-      el.id = styleId;
-      document.head.appendChild(el);
-    }
-    if (el.textContent !== css) el.textContent = css;
-    return true;
-  }
-
-  function removePageStyle(styleId) {
-    var el = document.getElementById(styleId);
-    if (el && el.parentNode) el.parentNode.removeChild(el);
-  }
-
-  // document-start 阶段 MODULE_DEFS 还没注册，isModuleEnabledHere 不可用；
-  // 早期预注入只能按原始存储里的 excludePaths 判断当前路径是否被排除
-  function earlyModuleExcluded(moduleId) {
-    try {
-      var saved = readStoredConfig(STORAGE_KEY);
-      var raw = saved && saved.modules && saved.modules[moduleId];
-      if (!raw || !Array.isArray(raw.excludePaths)) return false;
-      for (var i = 0; i < raw.excludePaths.length; i++) {
-        if (pathMatchesPattern(location.pathname, raw.excludePaths[i])) return true;
-      }
-    } catch (e) { /* ignore */ }
-    return false;
-  }
-
-  // 站点模块的 document-start 早期样式预注入：首帧前写入最终样式，避免从其它页面
-  // 进入时先闪一帧原生布局。head 未就绪时 10ms 轮询补写（最多 3 秒），
-  // DOMContentLoaded 再兜底一次。spec = { styleId, defaults, settings, css(m), hostOk() }
-  function bootEarlyPageStyle(moduleId, spec) {
-    if (typeof spec.hostOk === "function" && !spec.hostOk()) return;
-    var m = null;
-    try {
-      m = readEarlyModuleConfig(moduleId, spec.defaults, spec.settings);
-    } catch (e) {
-      m = null;
-    }
-    if (!m || earlyModuleExcluded(moduleId)) return;
-    var css = spec.css(m);
-    var write = function () { return setPageStyle(spec.styleId, css); };
-    if (write()) return;
-    var tries = 0;
-    var timer = setInterval(function () {
-      tries++;
-      if (write() || tries > 300) clearInterval(timer);
-    }, 10);
-    document.addEventListener("DOMContentLoaded", function () {
-      clearInterval(timer);
-      write();
-    }, { once: true });
-  }
-
   function loadConfig() {
     try {
       var saved = readStoredConfig(STORAGE_KEY);
@@ -398,7 +236,7 @@
         var out = normalizeConfig(configIn);
         // 迁移 / 旧字段回收 / 结构修订后写回 v2 键（保留旧键），后续加载直接命中 v2
         if (migrated || configIn.schema !== CONFIG_SCHEMA || hasLegacyConfigFields(configIn)) {
-          try { GM_setValue(STORAGE_KEY, out); } catch (e) { /* 写回失败不影响本次加载 */ }
+          try { GM_setValue(STORAGE_KEY, out); } catch (e) { wbReportError("config", e); }
         }
         return out;
       }
@@ -408,7 +246,13 @@
 
   function saveConfig() {
     invalidateEnabledCache(); // 配置变了，生效判定的缓存立刻作废
-    try { GM_setValue(STORAGE_KEY, config); } catch (e) { /* 写入异常忽略 */ }
+    try {
+      GM_setValue(STORAGE_KEY, config);
+      return true;
+    } catch (e) {
+      wbReportError("config", e);
+      return false;
+    }
   }
 
   /* ---------------- 站点判定 ---------------- */

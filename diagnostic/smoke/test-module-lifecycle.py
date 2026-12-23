@@ -96,6 +96,9 @@ window.MutationObserver = function (cb) {
         // 忽略浏览器调试注入脚本自己创建的观察器（栈来自 InjectedScript）
         var st = (new Error()).stack || "";
         counted = st.indexOf("InjectedScript") < 0 && st.indexOf("setupGlobalListeners") < 0;
+        var opts = arguments[1] || {};
+        // 只统计模块共享的 childList/subtree 观察器；主题监听只观察属性，不计入资源数
+        counted = counted && opts.childList === true && opts.subtree === true;
         if (counted) window.__obsCount++;
       }
       return mo.observe.apply(mo, arguments);
@@ -352,6 +355,32 @@ with sync_playwright() as p:
             })""")
             check("C8 重新开启精简左侧导航：导航入口再次隐藏",
                   st == {"side": "none", "navMark": "1", "navDisplay": "none"}, st)
+
+            pg.wait_for_timeout(900)  # 越过默认 800ms 用户交互静默窗口，允许防跳顶触发
+            pg.evaluate("""() => {
+              document.documentElement.style.minHeight = '5000px';
+              document.body.style.minHeight = '5000px';
+              window.__scrollCalls = 0;
+              const orig = window.scrollTo;
+              window.scrollTo = function () {
+                window.__scrollCalls++;
+                return orig.apply(window, arguments);
+              };
+              window.scrollTo(0, 1500);
+              window.dispatchEvent(new Event('scroll'));
+            }""")
+            pg.wait_for_timeout(60)
+            pg.evaluate("""() => {
+              document.documentElement.style.minHeight = '200px';
+              document.body.style.minHeight = '200px';
+              window.scrollTo(0, 0);
+              window.__guardBaseCalls = window.__scrollCalls;
+              window.dispatchEvent(new Event('scroll'));
+            }""")
+            set_module(pg, "xueqiuWide", False)
+            late_calls = pg.evaluate("() => window.__scrollCalls - window.__guardBaseCalls")
+            check("C9 停用雪球优化会取消进行中的防跳顶还原定时器",
+                  late_calls == 1, {"lateCalls": late_calls})
             ctx.close()
         except Exception as e:
             check("C 雪球生命周期", False, repr(e))
@@ -363,10 +392,31 @@ with sync_playwright() as p:
             pg.wait_for_timeout(250)
             vis = pg.evaluate("""() => !!document.querySelector('#wb-customizer-shadow-host').shadowRoot.querySelector('#wb-ball.visible')""")
             check("D1 滚动后悬浮球显示", vis, vis)
+            a11y = pg.evaluate("""() => {
+              const root = document.querySelector('#wb-customizer-shadow-host').shadowRoot;
+              const ball = root.querySelector('#wb-ball');
+              const toast = root.querySelector('.wb-toast');
+              return {
+                role: ball.getAttribute('role'),
+                tabIndex: ball.tabIndex,
+                hidden: ball.getAttribute('aria-hidden'),
+                toastRole: toast.getAttribute('role'),
+                toastLive: toast.getAttribute('aria-live')
+              };
+            }""")
+            check("D1b 悬浮球与 Toast 具备键盘 / 读屏语义",
+                  a11y == {"role": "button", "tabIndex": 0, "hidden": "false",
+                           "toastRole": "status", "toastLive": "polite"}, a11y)
 
             set_module(pg, "backToTop", False)
             vis = pg.evaluate("""() => !!document.querySelector('#wb-customizer-shadow-host').shadowRoot.querySelector('#wb-ball.visible')""")
             check("D2 停用回到顶部：悬浮球立即隐藏", not vis, vis)
+            hidden_attrs = pg.evaluate("""() => {
+              const ball = document.querySelector('#wb-customizer-shadow-host').shadowRoot.querySelector('#wb-ball');
+              return {tabIndex: ball.tabIndex, hidden: ball.getAttribute('aria-hidden')};
+            }""")
+            check("D2b 停用后悬浮球移出 Tab 顺序并从读屏隐藏",
+                  hidden_attrs == {"tabIndex": -1, "hidden": "true"}, hidden_attrs)
             pg.evaluate("window.scrollTo(0, 900)")
             pg.wait_for_timeout(250)
             vis = pg.evaluate("""() => !!document.querySelector('#wb-customizer-shadow-host').shadowRoot.querySelector('#wb-ball.visible')""")

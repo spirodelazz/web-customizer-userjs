@@ -112,7 +112,11 @@ main{width:100%;max-width:var(--x-main-column-width);min-height:600px;background
 
 INSTRUMENT = r"""
 window.__gmMenu = {};
-window.GM_registerMenuCommand = function (n, fn) { window.__gmMenu[n] = fn; };
+window.__gmMenuCalls = [];
+window.GM_registerMenuCommand = function (n, fn) {
+  window.__gmMenuCalls.push(n);
+  window.__gmMenu[n] = fn;
+};
 """
 
 results, check = make_checker()
@@ -302,6 +306,18 @@ with sync_playwright() as p:
             check("D1 X 专版：面板只含 xSidebarHide 区块", mods == ["xSidebarHide"], mods)
             disp = pg.evaluate("getComputedStyle(document.getElementById('xside')).display")
             check("D2 X 专版：右侧栏被隐藏", disp == "none", disp)
+            pg.evaluate("""() => {
+              document.body.style.minHeight = '4000px';
+              const host = document.getElementById('wb-customizer-shadow-host');
+              window.__wbOldStyle = host.shadowRoot.querySelector('style');
+              window.scrollTo(0, 600);
+            }""")
+            pg.wait_for_timeout(150)
+            same_style = pg.evaluate("""() => {
+              const host = document.getElementById('wb-customizer-shadow-host');
+              return host.shadowRoot.querySelector('style') === window.__wbOldStyle;
+            }""")
+            check("D2b X 专版：滚动时不重建 Shadow UI / 不重复激活模块", same_style)
             ctx.close()
 
             ctx, pg = open_page(browser, "x.com", X_NEW_HTML, X)
@@ -413,6 +429,46 @@ with sync_playwright() as p:
             ctx.close()
         except Exception as e:
             check("F1 互斥流程", False, str(e))
+
+        # ---------- F2: 真 document-start 并发注入（两者都在宿主创建前求值）----------
+        try:
+            ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+            ctx.add_init_script(GM_STUBS)
+            ctx.add_init_script(INSTRUMENT)
+            ctx.add_init_script(AGG)
+            ctx.add_init_script(ZH)
+
+            def handle_doc(route):
+                if route.request.resource_type == "document":
+                    route.fulfill(status=200, content_type="text/html; charset=utf-8", body=ZH_HTML)
+                else:
+                    route.fulfill(status=204, body="")
+
+            ctx.route("https://www.zhihu.com/**", handle_doc)
+            pg = ctx.new_page()
+            pg.goto("https://www.zhihu.com/", wait_until="load")
+            pg.wait_for_function("() => !!document.getElementById('wb-customizer-shadow-host')")
+            pg.wait_for_timeout(200)
+            concurrent = pg.evaluate("""() => {
+              const host = document.getElementById('wb-customizer-shadow-host');
+              return {
+                calls: window.__gmMenuCalls,
+                unique: Object.keys(window.__gmMenu),
+                hosts: document.querySelectorAll('#wb-customizer-shadow-host').length,
+                styles: host.shadowRoot.querySelectorAll('style').length,
+                toasts: host.shadowRoot.querySelectorAll('.wb-toast').length
+              };
+            }""")
+            check("F2 document-start 并发加载聚合版 + 知乎专版：只有一个变体取得所有权",
+                  len(concurrent["calls"]) == len(concurrent["unique"])
+                  and len(concurrent["unique"]) in (1, 2)
+                  and concurrent["hosts"] == 1
+                  and concurrent["styles"] == 1
+                  and concurrent["toasts"] == 1,
+                  concurrent)
+            ctx.close()
+        except Exception as e:
+            check("F2 document-start 并发互斥", False, str(e))
 
         ctx, pg = open_page(browser, "x.com", X_NEW_HTML, X)
         diag = pg.evaluate("""() => {

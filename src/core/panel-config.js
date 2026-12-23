@@ -5,16 +5,17 @@
   // 应用一份新的完整配置（导入 / 恢复默认共用）：归一化 → 写回存储 → 主题 / 模块生命周期刷新
   function applyReplacedConfig(next, okMsg) {
     config = normalizeConfig(next);
-    saveConfig();
+    var persisted = saveConfig();
     wbApplyUiTheme();
     syncModuleLifecycle();
     MODULE_DEFS.forEach(function (def) {
       if (!isModuleActive(def.id)) return;
-      try { if (def.refresh) def.refresh(); } catch (e) { wbReportError("panel", e); }
+      if (def.refresh) wbSafeRun("panel", def.refresh);
     });
     panelExpand = Object.create(null);
     openPanel();
-    toast(okMsg);
+    if (!persisted) setDirtyHint(true);
+    toast(persisted ? okMsg : "配置已应用，但写入存储失败，刷新后可能丢失");
   }
 
   function exportConfigFile() {

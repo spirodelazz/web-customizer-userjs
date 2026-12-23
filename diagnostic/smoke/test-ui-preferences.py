@@ -135,6 +135,15 @@ with sync_playwright() as p:
             check("A1 浅色页面 auto 解析为浅色并写到宿主",
                   st["theme"] == "light" and st["colorScheme"] == "light", st)
 
+            pg.evaluate("() => { document.body.style.background = '#111111'; document.body.style.color = '#eeeeee'; }")
+            pg.wait_for_timeout(150)
+            manual_dark = pg.evaluate("() => document.getElementById('wb-customizer-shadow-host').getAttribute('data-wb-theme')")
+            check("A1b 站点动态切深色：auto 主题随页面背景同步", manual_dark == "dark", manual_dark)
+            pg.evaluate("() => { document.body.style.background = '#ffffff'; document.body.style.color = '#111111'; }")
+            pg.wait_for_timeout(150)
+            manual_light = pg.evaluate("() => document.getElementById('wb-customizer-shadow-host').getAttribute('data-wb-theme')")
+            check("A1c 站点动态切回浅色：auto 主题同步恢复", manual_light == "light", manual_light)
+
             open_panel(pg)
             st = panel_state(pg)
             check("A2 面板显示 auto 主题 / 调试未勾选 / 浅色背景",
@@ -373,6 +382,21 @@ with sync_playwright() as p:
               return !!overlay && overlay.classList.contains('open');
             }""")
             check("E6 Esc 可关闭设置面板", opened is False, opened)
+
+            pg.evaluate("() => { window.GM_setValue = function () { throw new Error('quota full'); }; }")
+            open_panel(pg)
+            set_panel_and_save(pg, theme="dark")
+            st = pg.evaluate("""() => {
+              const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
+              const t = root.querySelector('.wb-toast');
+              const hint = root.querySelector('[data-role="foot-hint"]');
+              return {
+                toast: t ? t.textContent : '',
+                dirty: !!(hint && hint.classList.contains('dirty'))
+              };
+            }""")
+            check("E7 配置写入失败：提示用户且保持未保存状态",
+                  "写入存储失败" in st["toast"] and st["dirty"], st)
             ctx.close()
         except Exception as e:  # noqa: BLE001
             check("E 配置备份与重置", False, repr(e))

@@ -57,9 +57,21 @@ test("isLocalHostname 覆盖本机与内网段", () => {
   const f = util.isLocalHostname;
   for (const h of [
     "localhost",
+    "localhost.",
+    "dev.localhost",
+    "dev.localhost.",
     "127.0.0.1",
     "::1",
     "[::1]",
+    "::",
+    "fc00::1",
+    "fd12:3456:789a::1",
+    "fe80::1",
+    "[fe80::1]",
+    "fe80::1%eth0",
+    "::ffff:127.0.0.1",
+    "::ffff:192.168.1.10",
+    "::ffff:c0a8:010a",
     "10.1.2.3",
     "192.168.1.1",
     "172.16.0.1",
@@ -84,6 +96,10 @@ test("isLocalHostname 不误伤公网段", () => {
     "193.168.1.1",
     "192.169.1.1",
     "11.0.0.1",
+    "localhost.evil.com",
+    "notlocalhost",
+    "2001:4860:4860::8888",
+    "fec0::1",
     "8.8.8.8",
     ""
   ]) {
@@ -102,6 +118,17 @@ test("clamp 夹取", () => {
   assert.equal(util.clamp(5, 0, 10), 5);
   assert.equal(util.clamp(-1, 0, 10), 0);
   assert.equal(util.clamp(99, 0, 10), 10);
+});
+
+test("parseFiniteNumber：严格解析，不接受数字前缀", () => {
+  assert.equal(util.parseFiniteNumber(42), 42);
+  assert.equal(util.parseFiniteNumber(" 1200 "), 1200);
+  assert.equal(util.parseFiniteNumber("1e3"), 1000);
+  assert.equal(util.parseFiniteNumber("100abc"), null);
+  assert.equal(util.parseFiniteNumber(""), null);
+  assert.equal(util.parseFiniteNumber(null), null);
+  assert.equal(util.parseFiniteNumber(true), null);
+  assert.equal(util.parseFiniteNumber(Infinity), null);
 });
 
 test("parseBoolCompat：布尔 / 0/1 / 字符串兼容解析", () => {
@@ -217,6 +244,7 @@ test("normalizeSettingValue：缺省值 / 非法输入回退", () => {
   assert.deepEqual(util.normalizeSettingValue(spec, "", 900), { value: 900, fixed: true });
   assert.deepEqual(util.normalizeSettingValue(spec, "   ", 900), { value: 900, fixed: true });
   assert.deepEqual(util.normalizeSettingValue(spec, "abc", 900), { value: 900, fixed: true });
+  assert.deepEqual(util.normalizeSettingValue(spec, "100abc", 900), { value: 900, fixed: true });
   assert.deepEqual(util.normalizeSettingValue(spec, NaN, 900), { value: 900, fixed: true });
   assert.deepEqual(util.normalizeSettingValue(spec, Infinity, 900), { value: 900, fixed: true });
   assert.deepEqual(util.normalizeSettingValue(spec, true, 900), { value: 900, fixed: true });

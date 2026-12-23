@@ -8,8 +8,36 @@ permissions:
   contents: write
 
 jobs:
+  browser:
+    name: Browser smoke tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install Playwright, browsers and ruff
+        run: |
+          npm ci
+          python -m pip install playwright ruff
+          python -m playwright install --with-deps chromium firefox webkit
+      - name: Python diagnostics lint (ruff)
+        run: ruff check diagnostic
+      - name: Python syntax check
+        run: python -m compileall -q diagnostic
+      - name: Run browser smoke tests (Chromium)
+        run: npm run test:browser
+      - name: Run browser smoke tests (Firefox)
+        run: WB_SMOKE_BROWSER=firefox npm run test:browser
+      - name: Run browser smoke tests (WebKit)
+        run: WB_SMOKE_BROWSER=webkit npm run test:browser
+
   release:
     name: Verify and publish release
+    needs: browser
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

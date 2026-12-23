@@ -161,6 +161,10 @@ test("配置归一：旧版 0/1 模块开关与字符串数字阈值归一", () 
     200
   );
   assert.equal(
+    norm({ modules: { backToTop: { showThreshold: "100abc" } } }).modules.backToTop.showThreshold,
+    200
+  );
+  assert.equal(
     norm({ modules: { backToTop: { showThreshold: 0 } } }).modules.backToTop.showThreshold,
     0
   );
@@ -343,6 +347,10 @@ test("旧版配置迁移：默认宽度 800 按 schema 一次性升级到 850", 
     norm({ schema: SCHEMA, modules: { zhihuWide: { contentWidth: 800 } } }).modules.zhihuWide
       .contentWidth,
     800
+  );
+  assert.equal(
+    norm({ modules: { zhihuWide: { contentWidth: "100abc" } } }).modules.zhihuWide.contentWidth,
+    850
   );
 });
 
@@ -603,4 +611,27 @@ test("biliWide CSS：隐藏规则恒定，自适应与固定宽度互斥", () =>
   const fixed = css({ videoWidth: 800 });
   assert.ok(fixed.includes("width:800px!important"), "固定宽度模式应写入配置值");
   assert.ok(!fixed.includes("clamp(560px,77vw,100%)"), "固定宽度模式不叠加视口百分比宽度");
+});
+
+test("头部元数据：知乎默认宽度描述与模块 defaults 一致", () => {
+  const defs = loadModuleDefs();
+  const zh = defs.find((d) => d.id === "zhihuWide");
+  const header = fs.readFileSync(path.join(__dirname, "..", "src", "header-zhihu.user.js"), "utf8");
+  const m = header.match(/默认\s*(\d+)\s*px/);
+  assert.ok(m, "知乎专版描述应写明默认宽度");
+  assert.equal(Number(m[1]), zh.defaults.contentWidth);
+});
+
+test("头部元数据：各变体 @grant 与页面世界权限需求一致", () => {
+  const expected = {
+    "src/header.user.js": true,
+    "src/header-zhihu.user.js": true,
+    "src/header-bilibili.user.js": true,
+    "src/header-xueqiu.user.js": false,
+    "src/header-x.user.js": false
+  };
+  for (const [file, needUnsafe] of Object.entries(expected)) {
+    const src = fs.readFileSync(path.join(__dirname, "..", file), "utf8");
+    assert.equal(/^\/\/ @grant\s+unsafeWindow\s*$/m.test(src), needUnsafe, file);
+  }
 });

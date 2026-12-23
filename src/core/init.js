@@ -1,12 +1,29 @@
   /* ==========================================================
    * 十七、初始化
    * ========================================================== */
-  // 同一页面已有其它「网页助手」变体（聚合版 / 平台专版）在运行时整体让位：
-  // 各变体共用宿主 id 与页面标记，重复初始化会互相覆盖样式、面板与监听
-  var WB_BOOT_TAKEN = !!document.getElementById(HOST_ID);
+  // 站点动态切换深浅色（class / data-theme / style 变化）时同步自动主题；
+  // 手动 light / dark 不受影响，rAF 合并避免页面批量改属性时重复计算。
+  function wbWatchPageTheme() {
+    if (typeof MutationObserver !== "function" || !document.documentElement) return;
+    var scheduleTheme = wbRafThrottle(function () {
+      if (config && config.theme === "auto") wbApplyUiTheme();
+    });
+    var observer = new MutationObserver(function () { scheduleTheme(); });
+    var opts = {
+      attributes: true,
+      attributeFilter: ["class", "style", "data-theme", "data-color-scheme", "data-color-mode", "data-mode"]
+    };
+    try {
+      observer.observe(document.documentElement, opts);
+      if (document.body) observer.observe(document.body, opts);
+    } catch (e) { /* ignore */ }
+  }
 
   function init() {
-    if (WB_BOOT_TAKEN) return;
+    // 同一页面已有其它「网页助手」变体在运行时整体让位。检查必须放在真正初始化
+    // 时而不是脚本求值时：所有变体都声明 @run-at document-start，此时宿主尚未创建，
+    // 只在求值阶段检查会让先/后加载的两个变体同时通过并重复挂载模块与菜单。
+    if (document.getElementById(HOST_ID)) return;
     var ver = "?";
     try {
       ver = (typeof GM_info === "object" && GM_info && GM_info.script) ? GM_info.script.version : "?";
@@ -19,7 +36,11 @@
       }
     } catch (e) { /* ignore */ }
     ensureShadowRoot();
+    if (!shadow) return;
     mountAll();
+    // 菜单在确认取得宿主所有权后注册，避免互斥失败的变体仍留下菜单项
+    WB_MENU_ITEMS.forEach(function (item) { GM_registerMenuCommand(item.label, item.run); });
+    GM_registerMenuCommand("⚙️ 设置 / 管理黑名单", function () { openPanel(); });
 
     // 系统配色变化时重算自动主题（手动 light / dark 不受影响）
     try {
@@ -32,6 +53,7 @@
         }
       }
     } catch (e) { /* ignore */ }
+    wbWatchPageTheme();
 
     // 只保留声明了对应钩子的模块，且只在模块处于激活状态时派发
     var scrollHooks = MODULE_DEFS.filter(function (def) { return typeof def.onScroll === "function"; });
@@ -43,7 +65,7 @@
       if (uiCheckRaf) return;
       uiCheckRaf = requestAnimationFrame(function () {
         uiCheckRaf = 0;
-        try { ensureUI(); } catch (e) { /* ignore */ }
+        wbSafeRun("ui", ensureUI);
       });
     }
     window.addEventListener("scroll", function () {
@@ -53,28 +75,20 @@
       for (var i = 0; i < scrollHooks.length; i++) {
         var def = scrollHooks[i];
         if (!isModuleActive(def.id)) continue;
-        try { def.onScroll(); } catch (e) { /* ignore */ }
+        wbSafeRun("scroll:" + def.id, def.onScroll);
       }
     }, { passive: true });
     window.addEventListener("resize", function () {
       for (var i = 0; i < resizeHooks.length; i++) {
         var def = resizeHooks[i];
         if (!isModuleActive(def.id)) continue;
-        try { def.onResize(); } catch (e) { /* ignore */ }
+        wbSafeRun("resize:" + def.id, def.onResize);
       }
     });
     document.addEventListener("keydown", function (e) {
       if (e.key === "Escape" && panel && panel.classList.contains("open")) closePanel();
     });
     wbDebug("init", "初始化完成", { version: ver, host: location.hostname });
-  }
-
-  if (!WB_BOOT_TAKEN) {
-    // 平台专版不包含回到顶部模块，不注册对应菜单项
-    if (typeof scrollToTop === "function") {
-      GM_registerMenuCommand("↑️ 回到顶部", function () { scrollToTop(); });
-    }
-    GM_registerMenuCommand("⚙️ 设置 / 管理黑名单", function () { openPanel(); });
   }
 
   if (document.readyState === "loading") {

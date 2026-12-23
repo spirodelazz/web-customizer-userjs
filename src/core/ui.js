@@ -38,8 +38,11 @@
   function ensureUI() {
     var hostEl = document.getElementById(HOST_ID);
     // 面板是懒构建的：从未打开过时 panel 为 null 属正常状态，不触发重建
+    // 回到顶部悬浮球也是可选的：平台专版不包含该模块，不能把它当成固定 UI 节点
+    var needsBall = !!moduleDef("backToTop");
     var intact = !!(hostEl && hostEl.shadowRoot && shadow &&
-      ball && ball.isConnected && (!panel || panel.isConnected));
+      (!needsBall || (ball && ball.isConnected)) &&
+      (!panel || panel.isConnected));
     if (intact) return;
     if (!hostEl) {
       deactivateAllModules(); // 旧 DOM 已不在文档中，先撤销各模块任务与监听
@@ -182,6 +185,9 @@
   /* ---------------- Toast ---------------- */
   function buildToast(root) {
     toastEl = el("div", "wb-toast");
+    toastEl.setAttribute("role", "status");
+    toastEl.setAttribute("aria-live", "polite");
+    toastEl.setAttribute("aria-atomic", "true");
     root.appendChild(toastEl);
   }
 

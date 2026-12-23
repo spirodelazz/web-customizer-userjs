@@ -20,7 +20,12 @@
   var XQ_DYN_ID = "wb-xq-wide-dyn";
 
   var xqWideCssDone = false;
-  var xqWideTimer = null;    // DOM 变更合并定时的句柄（停用时取消）
+  var xqWideFrame = wbRafThrottle(function () {
+    wbSafeRun("xueqiuWide", applyXqWide);
+  });
+  var xqWideDebounced = wbDebounce(function () {
+    xqWideFrame();
+  }, 500);
   var xqCheckAt = 0;         // 上次复检时间（便宜，独立节流）
   var xqScanAt = 0;          // 上次全量扫描时间（贵，按是否命中降频）
   var xqScanHit = false;     // 上次扫描是否命中（未命中则降频，避免持续整页读布局）
@@ -288,19 +293,12 @@
   }
 
   function cancelXqWideSchedule() {
-    if (xqWideTimer) { clearTimeout(xqWideTimer); xqWideTimer = null; }
+    xqWideDebounced.cancel();
+    xqWideFrame.cancel();
   }
 
   function scheduleXqWide() {
-    if (xqWideTimer) return;
-    xqWideTimer = setTimeout(function () {
-      xqWideTimer = null;
-      var run = function () { try { applyXqWide(); } catch (e) { /* ignore */ } };
-      // DOM 仍在持续变动时立刻改写布局会与站点自身渲染互相拖累：
-      // 等这一批变更落定，在下一帧执行
-      if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
-      else run();
-    }, 500);
+    xqWideDebounced();
   }
 
   // 变更相关性：信息流 / 正文 / 弹窗内部的更新不触发重排；作用域容器被换掉时
@@ -325,7 +323,7 @@
     guardLastHref = location.href;
     guardLastY = window.pageYOffset || document.documentElement.scrollTop || 0;
     guardLastH = document.documentElement.scrollHeight || 0;
-    guardBusy = false;
+    cancelGuardRestore();
     document.addEventListener("click", guardMarkUserAct, true);
     document.addEventListener("keydown", guardMarkUserAct, true);
     // 左侧导航精简属于同一模块能力，随模块一起注册周期任务 / 变更订阅
@@ -336,21 +334,21 @@
     });
     var offTask = everyTask(function () {
       if (!document.getElementById(HOST_ID)) return;
-      try { applyXqWide(); } catch (e) { /* ignore */ }
+      wbSafeRun("xueqiuWide", applyXqWide);
     }, 3000);
     var offMutation = onBodyMutation(function () {
       // 重渲染把布局容器换掉时 data-wb-xq-scope 会跟着消失，类名规则随即失效，
       // 右栏会露出来直到下一轮防抖（500ms）才补回来——这正是「偶尔闪一下」的来源。
       // isConnected 是 O(1)，发现旧容器已脱离文档就当场补标记，不等防抖。
       if (xqScopeEl && !xqScopeEl.isConnected) {
-        try {
+        wbSafeRun("xueqiuWide", function () {
           ensureXqWideCss();
           xqEnsureScope();
-        } catch (e) { /* ignore */ }
+        });
       }
       scheduleXqWide();
     }, xqWideMutationsRelevant);
-    try { applyXqWide(); } catch (e) { /* ignore */ }
+    wbSafeRun("xueqiuWide", applyXqWide);
     return function () {
       if (typeof offNav === "function") offNav();
       offResize();
@@ -359,11 +357,11 @@
       document.removeEventListener("click", guardMarkUserAct, true);
       document.removeEventListener("keydown", guardMarkUserAct, true);
       cancelXqWideSchedule();
-      guardBusy = false;
-      try {
+      cancelGuardRestore();
+      wbSafeRun("xueqiuWide", function () {
         xqMarkCleanup();
         xqRemoveWideCss();
-      } catch (e) { /* ignore */ }
+      });
     };
   }
 
@@ -389,17 +387,40 @@
   var guardLastHref = "";   // 最近一次已知地址
   var guardBusy = false;    // 正在还原，期间不处理自身产生的滚动
   var guardTripped = 0;     // 命中次数（仅用于首次提示）
+  var guardRestoreTimer = null;
+
+  function guardScheduleRestore(fn, ms) {
+    if (guardRestoreTimer) clearTimeout(guardRestoreTimer);
+    guardRestoreTimer = setTimeout(function () {
+      guardRestoreTimer = null;
+      fn();
+    }, ms);
+  }
+
+  function cancelGuardRestore() {
+    if (guardRestoreTimer) {
+      clearTimeout(guardRestoreTimer);
+      guardRestoreTimer = null;
+    }
+    guardBusy = false;
+  }
 
   function guardRestore(targetY) {
     guardBusy = true;
     var tries = 0;
+    var href = location.href;
     (function restore() {
+      if (!isModuleEnabledHere("xueqiuWide") || location.href !== href) {
+        guardBusy = false;
+        return;
+      }
       tries++;
       window.scrollTo(0, targetY);
       var y = window.pageYOffset || document.documentElement.scrollTop || 0;
-      if (Math.abs(y - targetY) > 8 && tries < 12) { setTimeout(restore, 100); return; }
-      setTimeout(function () {
+      if (Math.abs(y - targetY) > 8 && tries < 12) { guardScheduleRestore(restore, 100); return; }
+      guardScheduleRestore(function () {
         guardBusy = false;
+        if (location.href !== href) return;
         guardLastY = window.pageYOffset || document.documentElement.scrollTop || 0;
         guardLastH = document.documentElement.scrollHeight || 0;
       }, 200);

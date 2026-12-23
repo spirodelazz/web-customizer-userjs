@@ -10,6 +10,7 @@
     zhScanAt = 0;
     zhScanHit = false;
     zhDisplayDirty = true;
+    zhMeasureDirty = true;
     zhLastRoute = location.pathname + location.search;
     var zhOffRoutes = wbWatchRoutes(function (source) { zhOnRouteChange(source); });
     var zhOffLinks = wbWatchLinks(zhIsQuestionUrl, zhOnQuestionLinkClick);
@@ -17,13 +18,14 @@
     zhPublishDiag(true);
     var offResize = observeLayoutResize(function () {
       zhDisplayDirty = true;
+      zhMeasureDirty = true;
       zhSchedule();
     });
     var offTask = everyTask(function () {
-      try { zhWatchdog(); } catch (e) { /* ignore */ }
+      wbSafeRun("xueqiuWide", zhWatchdog);
     }, 4000);
     var offMutation = onBodyMutation(function () { zhSchedule(); }, zhMutationsRelevant);
-    try { zhApply(); } catch (e) { /* ignore */ }
+    wbSafeRun("xueqiuWide", zhApply);
     return function () {
       offResize();
       offTask();
@@ -37,7 +39,7 @@
       zhOffLinks();
       zhOffRoutes();
       zhPublishDiag(false);
-      try { zhRemoveAll(); } catch (e) { /* ignore */ }
+      wbSafeRun("xueqiuWide", zhRemoveAll);
     };
   }
 
@@ -50,7 +52,7 @@
     defaults: ZH_WIDE_DEFAULTS,
     // 旧版默认宽度 800 一次性迁移到新默认 850（升级后再手动设 800 保持不变）
     migrate: function (m, ctx) {
-      var w = (typeof m.contentWidth === "number") ? m.contentWidth : parseFloat(m.contentWidth);
+      var w = parseFiniteNumber(m.contentWidth);
       if (ctx.upgrading && w === 800) m.contentWidth = 850;
       return m;
     },
@@ -61,12 +63,14 @@
     activate: activateZhihuWide,
     refresh: function () {
       zhDisplayDirty = true;
+      zhMeasureDirty = true;
       zhCheckAt = 0;
       zhScanAt = 0;
       zhApply();
     },
     onResize: function () {
       zhDisplayDirty = true;
+      zhMeasureDirty = true;
       zhSchedule();
     }
   });

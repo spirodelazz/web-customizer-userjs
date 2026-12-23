@@ -11,6 +11,10 @@
       "</svg>" +
       '<div class="arrow">↑</div>' +
       '<div class="gear" title="设置（或右键悬浮球）">⚙</div>';
+    ball.setAttribute("role", "button");
+    ball.setAttribute("aria-label", "回到顶部；右键或点击齿轮打开设置");
+    ball.setAttribute("aria-hidden", "true");
+    ball.tabIndex = -1;
     ringBar = ball.querySelector(".ring-bar");
     ringBar.style.strokeDasharray = String(RING_LEN);
     ringBar.style.strokeDashoffset = String(RING_LEN);
@@ -19,9 +23,14 @@
     var gear = ball.querySelector(".gear");
     gear.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
     gear.addEventListener("click", function (e) { e.stopPropagation(); openPanel(); });
+    ball.addEventListener("keydown", function (e) {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      scrollToTop();
+    });
     makeDraggable(ball, scrollToTop, function (left, top) {
       config.modules.backToTop.btnPos = { left: left, top: top };
-      saveConfig();
+      if (!saveConfig()) toast("位置未能写入存储，刷新后可能恢复默认");
     });
   }
 
@@ -65,16 +74,19 @@
     var m = (config && config.modules && config.modules.backToTop) || {};
     // 用显式数值判断而不是 `|| 200`：阈值 0（始终显示）是合法配置，不能被当成空值
     var th = (typeof m.showThreshold === "number" && isFinite(m.showThreshold)) ? m.showThreshold : 200;
-    ball.classList.toggle("visible", isModuleEnabledHere("backToTop") && y > th);
+    var visible = isModuleEnabledHere("backToTop") && y > th;
+    ball.classList.toggle("visible", visible);
+    ball.tabIndex = visible ? 0 : -1;
+    ball.setAttribute("aria-hidden", visible ? "false" : "true");
   }
 
   // 模块动作：面板只按声明渲染按钮，重置逻辑留在本模块内（面板不感知具体模块）
   function resetBallPos() {
     config.modules.backToTop.btnPos = null;
-    saveConfig();
+    var persisted = saveConfig();
     applyBallPos();
     updateBallState();
-    toast("已重置悬浮球位置");
+    toast(persisted ? "已重置悬浮球位置" : "已重置悬浮球位置，但写入存储失败");
   }
 
   // 激活：按当前滚动位置显示并同步进度环；停用/拉黑时隐藏悬浮球并停止派发滚动钩子
@@ -82,7 +94,11 @@
     applyBallPos();
     updateBallState();
     return function () {
-      if (ball) ball.classList.remove("visible");
+      if (ball) {
+        ball.classList.remove("visible");
+        ball.tabIndex = -1;
+        ball.setAttribute("aria-hidden", "true");
+      }
     };
   }
 
@@ -104,5 +120,10 @@
     actions: [
       { id: "resetPos", label: "重置悬浮球位置", run: resetBallPos }
     ]
+  });
+
+  WB_MENU_ITEMS.push({
+    label: "↑️ 回到顶部",
+    run: function () { scrollToTop(); }
   });
 

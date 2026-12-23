@@ -51,6 +51,13 @@
     });
   }
 
+  var zhApplyFrame = wbRafThrottle(function () {
+    wbSafeRun("xueqiuWide", zhApply);
+  });
+  var zhApplyDebounced = wbDebounce(function () {
+    zhApplyFrame();
+  }, 500);
+
   function zhRemoveAll() {
     zhGeo.clearAll();
     zhClearShellMarks();
@@ -80,6 +87,10 @@
     zhScanAt = 0;
     zhScanHit = false;
     zhDisplayDirty = true;
+    zhMeasureDirty = true;
+    zhMeasuredRow = null;
+    zhMeasuredHead = null;
+    zhMeasuredMain = null;
     zhDiagEvents = [];
     zhDiagLastKey = "";
   }
@@ -94,6 +105,7 @@
     if (route !== zhLastRoute) {
       zhLastRoute = route;
       zhDisplayDirty = true;
+      zhMeasureDirty = true;
       zhCheckAt = 0;
       zhScanAt = 0;
     }
@@ -103,7 +115,7 @@
     zhSyncNavMode();
     zhSyncCardMode();
     zhSyncQuestionFlag();
-    zhSyncQuestionHeadOffset();
+    zhSyncQuestionHeadOffset(false);
     zhRecordDiagEvent("apply");
     // 用户滚动 / 触底加载期间不改写布局，停手 0.5s 后再补做；路由切换（displayDirty）
     // 时不等滚动停止，立即收口外壳，避免新页面首帧闪现原生布局
@@ -132,7 +144,8 @@
   }
 
   function zhCancelSchedule() {
-    if (zhScheduleTimer) { clearTimeout(zhScheduleTimer); zhScheduleTimer = null; }
+    zhApplyDebounced.cancel();
+    zhApplyFrame.cancel();
   }
 
   // 周期兜底看门狗：稳定页面不再重复执行完整 zhApply（多次 querySelectorAll +
@@ -156,22 +169,17 @@
     var path = wbRouteKey();
     if (path !== zhLastRoute) {
       // 路由刚切换：跳过防抖立即应用，新页面首帧即套用宽度 / 外壳收口
+      zhCancelSchedule();
       zhOnRouteChange();
       zhRouteGraceUntil = Date.now() + 1200;
       return;
     }
     if (Date.now() < zhRouteGraceUntil) {
-      zhCancelSchedule();
-      try { zhApply(); } catch (e) { /* ignore */ }
+      zhApplyDebounced.cancel();
+      zhApplyFrame();
       return;
     }
-    if (zhScheduleTimer) return;
-    zhScheduleTimer = setTimeout(function () {
-      zhScheduleTimer = null;
-      var run = function () { try { zhApply(); } catch (e) { /* ignore */ } };
-      if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
-      else run();
-    }, 500);
+    zhApplyDebounced();
   }
 
   function zhOnRouteChange(source) {
@@ -182,11 +190,12 @@
     // 同页 Tab 切换（关注 ↔ 推荐 ↔ 热榜、用户主页 / 搜索分类 Tab 等）站点不会
     // 重置滚动位置，切过去后主动回到顶部；前进 / 后退（popstate）保留原行为
     if (source !== "popstate" && zhIsTabSwitchRoute(prevRoute, path)) {
-      try { zhScrollToTop(); } catch (e) { /* ignore */ }
+      wbSafeRun("xueqiuWide", zhScrollToTop);
     }
     zhDisplayDirty = true;
+    zhMeasureDirty = true;
     zhCheckAt = 0;
     zhScanAt = 0;
     zhRecordDiagEvent("route");
-    try { zhApply(); } catch (e) { /* ignore */ }
+    wbSafeRun("xueqiuWide", zhApply);
   }

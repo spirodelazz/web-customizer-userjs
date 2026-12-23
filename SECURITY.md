@@ -22,8 +22,8 @@
 
 ## 权限与数据边界
 
-- 脚本只使用 Tampermonkey 的 `GM_getValue` / `GM_setValue` / `GM_registerMenuCommand` 做本地配置读写与菜单注册；**不发起任何网络请求**，不加载远程代码。
-- `unsafeWindow` 仅在聚合版与 B 站专版中申请，用于接管 B 站页面的 `window.player.next/prev` 与读取 `__INITIAL_STATE__`；其余平台专版不申请该权限。
+- 脚本使用 Tampermonkey 的 `GM_getValue` / `GM_setValue` / `GM_registerMenuCommand` 做本地配置读写与菜单注册；不加载远程代码、不发送遥测或上传数据。唯一主动网络请求是 B 站视频列表页随机播放读取完整列表时调用 B 站接口 `api.bilibili.com/x/v1/medialist/resource/list`（携带当前站点 Cookie）。
+- `unsafeWindow` 仅在聚合版、B 站专版与知乎专版中申请：B 站用于接管 `window.player.next/prev` 与读取 `__INITIAL_STATE__`，知乎用于挂接页面世界的 `history.pushState` / `replaceState`；雪球 / X 专版不申请该权限。
 - B 站列表随机播放会在本地 `localStorage` / `sessionStorage` 缓存列表顺序与数据（仅本机、随浏览器清理），不上传。
 - 本机 / 内网地址页面上所有功能默认禁用。
 

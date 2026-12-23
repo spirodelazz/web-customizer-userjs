@@ -209,7 +209,6 @@
     tag: "zhihuWide"
   });
 
-  var zhScheduleTimer = null; // DOM 变更合并定时的句柄（停用时取消）
   var zhCheckAt = 0;        // 上次标记复检时间
   var zhScanAt = 0;         // 上次几何扫描时间
   var zhScanHit = false;    // 上次扫描是否命中（未命中降频）
@@ -219,5 +218,9 @@
   var zhLastRoute = null;   // 最近一次应用样式时的路由（pathname + search）
   var zhAnticipateTimer = null; // 点击问题链接预置路由标记后的校验定时器
   var zhRouteGraceUntil = 0; // 路由切换后的宽限期：期间 DOM 变更立即应用，不等防抖
+  var zhMeasureDirty = true; // 尺寸 / 路由变化后需要重新测量头部与主列
+  var zhMeasuredRow = null;
+  var zhMeasuredHead = null;
+  var zhMeasuredMain = null;
   var zhDiagEvents = [];    // 诊断事件环形缓冲（路由 / 应用状态变化各记一条）
   var zhDiagLastKey = "";   // 上一条诊断事件的去重 key

@@ -8,7 +8,7 @@
 flowchart LR
   P["package.json version"] --> B["build.js"]
   H["src/header*.user.js"] --> B
-  C["src/core/*.js<br/>util / registry / scheduler<br/>layout-geometry / styles / ui / panel / init"] --> B
+  C["src/core/*.js<br/>util / registry / diagnostics / early-boot / timing / scheduler<br/>layout-geometry / styles / ui / panel / init"] --> B
   M["目标模块分片<br/>src/modules/*.js"] --> B
   B --> A1["web-customizer.user.js<br/>聚合版 · 6 模块"]
   B --> A2["platform 专版 ×4<br/>zhihu / xueqiu / bilibili / x"]
@@ -44,7 +44,7 @@ flowchart TD
 - **DOM 变更过滤**：`mutationRelevant(records, opts)` 支持 `ignoreTargetSel`（变更发生在其内部时忽略）、`ignoreNodeSel`（增删命中节点时忽略）、`onlyInside`（只看某元素内部）与 `force`（优先强制判定相关）；模块把它作为 `onBodyMutation` 的 `filter`，跳过正文 / 评论 / 卡片内容 / 弹窗等无关更新，减少防抖调度。
 - **共享路由能力**：`route-watch.js` 提供 `wbRouteKey()`、`wbWatchRoutes(onChange)` 与 `wbWatchLinks(matcher, onMatch)`——同时挂钩页面世界与本世界 `history.pushState` / `replaceState` 并监听 `popstate`，以及在捕获阶段预判站内链接点击（隔离沙箱拦不到主世界 history 时仍可提前预置目标路由状态）。`wbWatchRoutes` 是共享订阅：首个订阅者挂钩、最后一个注销时还原，多个模块（如知乎与 B 站视频页）同时启用只存在一层 history 补丁，避免各自的 wrapper 互相嵌套、先注销的一方拿不回原方法。
 - **页面级样式表**：`setPageStyle(styleId, css)` / `removePageStyle(styleId)` 统一按 id 写入、更新与移除页面 `<style>`（内容未变不重写，避免无意义回流），首屏预注入与运行期应用共用同一入口。
-- **异常与诊断**：关键路径 catch 通过 `wbReportError(tag, e)` 记录最近 30 条异常（debug 开启时同时输出 Console）；`wbCollectDiagnostic()`（页面世界 `__wbDiag()`）汇总版本、站点、模块启用 / 激活状态、样式表 id 与异常缓冲，面板「配置管理 → 导出诊断信息」调用 `wbLogDiagnostic()` 输出到 Console 并尝试写入剪贴板；知乎另有结构契约专属诊断 `__wbZhDiag()`。
+- **异常与诊断**：关键路径通过 `wbSafeRun(tag, fn)` / `wbReportError(tag, e)` 记录最近 30 条异常（包含错误名、消息与截断 stack；debug 开启时同时输出 Console）；`wbCollectDiagnostic()`（页面世界 `__wbDiag()`）汇总版本、站点、模块启用 / 激活状态、样式表 id 与异常缓冲，面板「配置管理 → 导出诊断信息」调用 `wbLogDiagnostic()` 输出到 Console 并尝试写入剪贴板；知乎另有结构契约专属诊断 `__wbZhDiag()`。
 
 - **首帧预注入与路由即时应用**：脚本以 `@run-at document-start` 运行；X 隐藏右侧栏与 B 站视频页优化复用公共 `bootEarlyPageStyle(moduleId, { styleId, defaults, settings, css, hostOk })`——按模块 `defaults` / `settings` 读取早期配置、尊重 `excludePaths`，在首帧前写入最终样式，head 未就绪时 10ms 轮询补写并在 `DOMContentLoaded` 兜底；样式写入统一走 `setPageStyle` / `removePageStyle`。知乎优化在该阶段通过 `readEarlyModuleConfig(moduleId, defaults, settings)` 按模块的 `defaults` / `settings` 元数据直接读取原始存储（不触发配置归一写回，避免丢失未注册模块命名空间；类型与范围校验复用 `normalizeSettingValue`，与 `defineModule` 共用同一份声明），预先写入宽度 CSS 变量、左导航隐藏、问题页 / 热榜铺满与卡片规则，并预置 `data-wb-zh-nav` / `data-wb-zh-card` 标记。激活后用共享 `wbWatchRoutes` 监听页面世界与本世界 `history` 及 `popstate`、用 `wbWatchLinks` 在捕获阶段识别指向 `/question/` 的站内链接并预置 `data-wb-zh-q`（未实际跳转时按真实路径纠正），覆盖站点先提交 DOM 再更新 URL 的时序；变更过滤在地址已切换时强制派发，路由变化与宽限期内的 DOM 变更跳过 500ms 防抖立即应用，消除热榜 → 问题页跳转时的原生布局闪烁。
 

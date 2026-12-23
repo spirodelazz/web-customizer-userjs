@@ -23,18 +23,7 @@
     if (schedTimer) { clearInterval(schedTimer); schedTimer = null; }
   }
 
-  function startSchedTick() {
-    if (schedTimer || document.hidden) return;
-    schedTimer = setInterval(function () {
-      if (document.hidden) return; // 后台标签不跑任何周期任务
-      var now = Date.now();
-      for (var i = 0; i < schedTasks.length; i++) {
-        var t = schedTasks[i];
-        if (now - t.lastAt < t.every) continue;
-        t.lastAt = now;
-        try { t.fn(); } catch (e) { /* 单个任务异常不影响其它任务 */ }
-      }
-    }, SCHED_TICK_MS);
+  function ensureSchedVisibilityHook() {
     if (!schedVisHooked) {
       schedVisHooked = true;
       document.addEventListener("visibilitychange", function () {
@@ -46,6 +35,23 @@
         if (schedTasks.length) startSchedTick();
       });
     }
+  }
+
+  function startSchedTick() {
+    // 先挂可见性监听再判断 hidden：页面若在后台标签加载，此时不能直接返回，
+    // 否则监听永远不会安装，切回前台后周期任务也无法恢复
+    ensureSchedVisibilityHook();
+    if (schedTimer || document.hidden) return;
+    schedTimer = setInterval(function () {
+      if (document.hidden) return; // 后台标签不跑任何周期任务
+      var now = Date.now();
+      for (var i = 0; i < schedTasks.length; i++) {
+        var t = schedTasks[i];
+        if (now - t.lastAt < t.every) continue;
+        t.lastAt = now;
+        wbSafeRun("scheduler", t.fn);
+      }
+    }, SCHED_TICK_MS);
   }
 
   // 注册周期任务：同一函数只注册一次（激活可能被 ensureUI 重复触发）；
@@ -105,7 +111,7 @@
         layoutResizeWidth = w;
         var subs = layoutResizeSubs.slice();
         for (var j = 0; j < subs.length; j++) {
-          try { subs[j](); } catch (e) { /* ignore */ }
+          wbSafeRun("resize", subs[j]);
         }
       });
       layoutResizeObs.observe(document.documentElement);
@@ -150,7 +156,7 @@
     if (!records || !records.length) return false;
     opts = opts || {};
     if (typeof opts.force === "function") {
-      try { if (opts.force(records)) return true; } catch (e) { /* ignore */ }
+      if (wbSafeRun("mutation", function () { return opts.force(records); }, false)) return true;
     }
     var ignoreTarget = opts.ignoreTargetSel || "";
     var onlyInside = opts.onlyInside || null;
@@ -189,10 +195,13 @@
         if (sub.filter) {
           // 过滤函数异常时宁可派发也不能漏掉布局更新
           var pass = true;
-          try { pass = !!sub.filter(records); } catch (e) { pass = true; }
+          try { pass = !!sub.filter(records); } catch (e) {
+            wbReportError("mutation", e);
+            pass = true;
+          }
           if (!pass) continue;
         }
-        try { sub.fn(records); } catch (e) { /* ignore */ }
+        wbSafeRun("mutation", function () { sub.fn(records); });
       }
     });
     var obs = bodyObs;

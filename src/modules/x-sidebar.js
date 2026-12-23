@@ -77,8 +77,8 @@
     // 旧版默认 0（X 原生 600px）一次性迁移到 720，升级后再手动设 0 保持不变
     migrate: function (m, ctx) {
       if (ctx && ctx.upgrading) {
-        var w = parseFloat(m.mainWidth);
-        if (!isFinite(w) || w === 0) m.mainWidth = 720;
+        var w = parseFiniteNumber(m.mainWidth);
+        if (w === null || w === 0) m.mainWidth = 720;
       }
       return m;
     },

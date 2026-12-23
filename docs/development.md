@@ -28,7 +28,7 @@ CI 会重新构建并校验产物与仓库中的一致（`git diff --exit-code`�
 - **单 IIFE 共享作用域**：`build.js` 按分片顺序把 `src/` 文件拼接进同一个 IIFE（无模块系统、无运行时依赖、无编译步骤）。源码分片按 **ES5** 编写，顶层 `function` / `var` 统一两空格缩进且不得重名；构建会对重名、样式表 id、hosts 形态、模块声明（含 label / hosts / defaults / 生命周期钩子 / actions 类型校验）、未接入任何构建目标的分片、产物语法与文档模块表做断言。
 - **跨模块共享**：需要被多个模块复用的常量放在独立分片（如雪球模块共用的 `src/modules/xueqiu-common.js`）并加入对应构建目标的 `parts` 清单，不要依赖模块文件之间的拼接顺序。
 - **CSS 分片**：`src/core` / `src/modules` 下的 `*.css` 会由 `build.js` 编译为 `var WB_CSS_<文件名>` 字符串常量（如 `zhihu-base.css` → `WB_CSS_ZHIHU_BASE`），与 JS 分片共享 IIFE 作用域并参与顶层重名 / 语法检查；ESLint 自动把这些常量登记为跨分片只读全局。CSS 内可用 `__ZH_xxx__` 占位符，由对应样式模块展开为 JS 选择器 / 宽度表达式。
-- **头部元数据门禁**：`build.js` 校验每个产物的 `@name` / `@match` / 更新地址，并要求 `@run-at document-start`、`@noframes`、`@license MIT`；`@grant` 只允许 `GM_getValue` / `GM_setValue` / `GM_registerMenuCommand` / `unsafeWindow`（前三项必填、不得重复）。新增平台专版时如需额外权限必须先更新白名单并说明理由。
+- **头部元数据门禁**：`build.js` 校验每个产物的 `@name` / `@match` / 更新地址，并要求 `@run-at document-start`、`@noframes`、`@license MIT`；`@grant` 只允许 `GM_getValue` / `GM_setValue` / `GM_registerMenuCommand` / `unsafeWindow`（前三项必填、不得重复），并按目标的 `needsUnsafeWindow` 精确校验是否申请页面世界权限。构建还会针对每个产物独立运行 `no-undef` 检查，拦截专版引用未打入该目标的符号。新增平台专版时如需额外权限必须先更新白名单并说明理由。
 - **样式隔离**：界面样式在 Shadow DOM 内、页面级样式使用独立 `<style>`；样式表 id 不得重复，且模块停用 / 关闭时必须移除（配合清理函数还原标记与属性）。
 - **作者署名**：代码若携带 `@author` 等字段，统一为 `spirodelazz`。
 - **文档规范**：文档只描述当前最终状态，不写「原先 / 改为 / 新增了」之类的变更过程；历史变更只记录在 [CHANGELOG.md](../CHANGELOG.md)。
@@ -96,9 +96,11 @@ defineModule({
   - `util.test.js`：纯函数（域名匹配、本机判定、列表归一、设置校验、雪球导航文本匹配等）；
   - `modules.test.js`：构建产物中的模块声明、配置迁移矩阵（v1 扁平 / v2 无 schema / 当前 schema / 幂等）、迁移钩子归属、旧字段回收、平台专版清单与独立配置读写；
   - `scheduler.test.js`：`everyTask` 去重与停表、`onBodyMutation` 单观察器 / 过滤 / 异常兜底 / 注销断开；
+  - `bili-list.test.js`：列表随机播放的完整分页、失败不落状态、取消中止与离开路由后不写入；
+  - `timing.test.js`：`wbDebounce` / `wbThrottle` / `wbRafThrottle` 的合并语义与取消；
   - `version.test.js`：`set-version.js` 纯函数与版本单一来源一致性。
 - **浏览器冒烟**（`diagnostic/smoke/`）：共享几何识别（含知乎新版 UI 问题页 / 用户主页与旧版问题页）、模块生命周期、DOM 变更过滤、界面偏好（主题 / 焦点 / 调试 / 面板保存越界修正）、平台专版与同页互斥、雪球内容偏移修复、真实 DOM 快照回归（`diagnostic/snapshots/*.json`，用 `diagnostic/live/capture-dom-snapshot.js` 在登录态页面脱敏采集）；需要 Python 3 + `pip install playwright`，本地有 Chrome / Edge 时复用，否则回退 Playwright 自带 Chromium，可用 `WB_SMOKE_BROWSER=firefox|webkit` 切换内核。断言收集 / 汇总 / `wait_for` 等公共逻辑统一在 `diagnostic/_harness.py`（`make_checker` / `summary` / `wait_for`）。脚本清单与说明见 [diagnostic/README.md](../diagnostic/README.md)。
-- **质量门禁**：`npm run lint`（ESLint，按分片自动收集跨分片声明与 CSS 常量）、`npm run lint:py`（ruff，配置见 `pyproject.toml`，历史 `diagnostic/archive/` 不纳入）、`npm run test:coverage`（Node 内置覆盖率，行覆盖率阈值 80%）；CI 在浏览器冒烟 job 额外执行 `python -m compileall -q diagnostic`。
+- **质量门禁**：`npm run lint`（ESLint，按分片自动收集跨分片声明与 CSS 常量）、`npm run lint:py`（ruff，配置见 `pyproject.toml`，历史 `diagnostic/archive/` 不纳入）、`npm run test:coverage`（Node 内置覆盖率，行覆盖率阈值 80%）；覆盖率只统计能被 Node 直接 `require` 的纯模块（`util.js` / `timing.js` / `set-version.js`），VM 中运行的构建产物由浏览器冒烟回归覆盖，二者不可互相替代。CI 在浏览器冒烟 job 额外执行 `python -m compileall -q diagnostic`。
 - 修改页面选择器或模块行为时，优先在对应冒烟脚本补一条本地夹具断言，避免依赖线上页面（真实站点脚本放在 `diagnostic/live/`，一次性排查脚本放在 `diagnostic/archive/`）。
 
 ## 项目结构
@@ -114,7 +116,10 @@ web-customizer-userjs/
 │   ├── footer.user.js               扩展点说明 + IIFE 结尾
 │   ├── core/
 │   │   ├── util.js                  纯函数工具（域名匹配 / 设置校验 / 模块声明检查 / 集数标识等，可被单测直接 require）
-│   │   ├── registry.js              模块注册表、配置存储与迁移、黑名单与站点判定、生命周期调度、页面级样式写入与首屏预注入
+│   │   ├── registry.js              模块注册表、配置存储与迁移、黑名单与站点判定、生命周期调度
+│   │   ├── diagnostics.js           调试日志、异常缓冲、wbSafeRun 与通用诊断快照
+│   │   ├── early-boot.js            页面级样式表写入与 document-start 首屏预注入
+│   │   ├── timing.js                可 require 的 wbDebounce / wbThrottle / wbRafThrottle
 │   │   ├── scheduler.js             统一调度：单定时器 + 单 body 观察器 + 可见性暂停 + 变更相关性过滤
 │   │   ├── route-watch.js           共享路由监听：单层 history 订阅（首个挂钩 / 最后一个还原）/ popstate / 站内链接点击预判
 │   │   ├── layout-geometry.js       共享几何识别：主栏 + 侧栏扫描 / 配对 / 复检 / 清理
@@ -178,7 +183,7 @@ web-customizer-userjs/
 ├── README.md / CONTRIBUTING.md / SECURITY.md / CODE_OF_CONDUCT.md / CHANGELOG.md / LICENSE
 └── .github/
     ├── workflows/ci.yml             CI：构建一致性 + lint / 格式 / 文档表检查 + 单测 + 浏览器冒烟
-    ├── workflows/release.yml        标签发布：校验 → 提取 CHANGELOG → GitHub Release
+    ├── workflows/release.yml        标签发布：浏览器回归 + 构建/lint/单测 → 提取 CHANGELOG → GitHub Release
     ├── dependabot.yml               npm 与 GitHub Actions 依赖周更
     ├── ISSUE_TEMPLATE/              问题反馈 / 功能建议表单
     └── PULL_REQUEST_TEMPLATE.md

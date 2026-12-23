@@ -17,6 +17,7 @@ function loadScheduler() {
       "    everyTask: everyTask,",
       "    onBodyMutation: onBodyMutation,",
       "    observeLayoutResize: observeLayoutResize,",
+      "    errors: function () { return wbErrorLog.slice(); },",
       "    state: function () {",
       "      return { tasks: schedTasks.length, timer: schedTimer !== null,",
       "        subs: bodySubs.length, obs: bodyObs !== null };",
@@ -28,6 +29,8 @@ function loadScheduler() {
   );
   assert.notEqual(probe, src, "产物应以 IIFE 收尾");
   const timers = { intervals: [], cleared: [] };
+  const timeouts = [];
+  const rafs = [];
   const observers = [];
   const resizeObservers = [];
   const visListeners = [];
@@ -86,15 +89,35 @@ function loadScheduler() {
     clearInterval(id) {
       timers.cleared.push(id);
     },
-    setTimeout() {
-      return 0;
+    setTimeout(fn, ms) {
+      const id = timeouts.length + 1;
+      timeouts.push({ fn, ms, cleared: false });
+      return id;
     },
-    clearTimeout() {},
-    requestAnimationFrame() {}
+    clearTimeout(id) {
+      if (timeouts[id - 1]) timeouts[id - 1].cleared = true;
+    },
+    requestAnimationFrame(fn) {
+      const id = rafs.length + 1;
+      rafs.push({ fn, cleared: false });
+      return id;
+    },
+    cancelAnimationFrame(id) {
+      if (rafs[id - 1]) rafs[id - 1].cleared = true;
+    }
   };
   sandbox.window = sandbox;
   vm.runInNewContext(probe, sandbox, { filename: "web-customizer.user.js" });
-  return { sched: sandbox.__wbSched, timers, observers, resizeObservers, doc, visListeners };
+  return {
+    sched: sandbox.__wbSched,
+    timers,
+    timeouts,
+    rafs,
+    observers,
+    resizeObservers,
+    doc,
+    visListeners
+  };
 }
 
 test("everyTask：同函数注册去重并更新周期，无任务时停表", () => {
@@ -151,6 +174,44 @@ test("everyTask：标签页隐藏时停表，回前台重置周期并恢复", ()
   fireVis();
   off();
   assert.deepEqual(sched.state(), { tasks: 0, timer: false, subs: 0, obs: false });
+});
+
+test("everyTask：初始处于后台标签时仍安装可见性监听，回前台恢复调度", () => {
+  const { sched, timers, doc, visListeners } = loadScheduler();
+  let calls = 0;
+  function a() {
+    calls++;
+  }
+  doc.hidden = true;
+  const off = sched.everyTask(a, 1000);
+  assert.deepEqual(sched.state(), { tasks: 1, timer: false, subs: 0, obs: false });
+  assert.equal(visListeners.length, 1, "后台启动时也必须安装 visibilitychange 监听");
+  assert.equal(timers.intervals.length, 0, "后台期间不创建定时器");
+
+  const fireVis = () => visListeners.slice().forEach((fn) => fn());
+  doc.hidden = false;
+  fireVis();
+  assert.deepEqual(sched.state(), { tasks: 1, timer: true, subs: 0, obs: false });
+  assert.equal(timers.intervals.length, 1, "回前台后启动共享定时器");
+  timers.intervals[0]();
+  assert.equal(calls, 1, "回前台后任务立即补跑");
+  off();
+  assert.deepEqual(sched.state(), { tasks: 0, timer: false, subs: 0, obs: false });
+});
+
+test("everyTask：任务异常写入诊断缓冲并包含错误名与堆栈", () => {
+  const { sched, timers } = loadScheduler();
+  const off = sched.everyTask(function brokenTask() {
+    throw new TypeError("scheduled boom");
+  }, 1000);
+  timers.intervals[0]();
+  const errors = sched.errors();
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].tag, "scheduler");
+  assert.equal(errors[0].name, "TypeError");
+  assert.equal(errors[0].message, "scheduled boom");
+  assert.match(errors[0].stack, /scheduled boom/);
+  off();
 });
 
 test("observeLayoutResize：单观察器、仅宽度变化派发、隐藏跳过与注销断开", () => {

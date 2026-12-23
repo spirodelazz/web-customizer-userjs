@@ -81,22 +81,73 @@
     return p === pat || p.indexOf(pat + "/") === 0;
   }
 
+  function isLocalIpv4(h) {
+    var m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (!m) return false;
+    var parts = [+m[1], +m[2], +m[3], +m[4]];
+    for (var i = 0; i < parts.length; i++) {
+      if (!isFinite(parts[i]) || parts[i] < 0 || parts[i] > 255) return false;
+    }
+    var a = parts[0], b = parts[1];
+    return a === 127 || a === 10 || a === 0 ||
+      (a === 192 && b === 168) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 169 && b === 254);
+  }
+
+  function isLocalIpv6(raw) {
+    var s = raw.replace(/^\[|\]$/g, "").toLowerCase();
+    var zone = s.indexOf("%");
+    if (zone >= 0) s = s.slice(0, zone);
+    if (!s || s.indexOf(":") < 0) return false;
+    var mapped4 = s.match(/^::(?:ffff:)?(\d{1,3}(?:\.\d{1,3}){3})$/);
+    if (mapped4) return isLocalIpv4(mapped4[1]);
+    var halves = s.split("::");
+    if (halves.length > 2) return false;
+    var left = halves[0] ? halves[0].split(":") : [];
+    var right = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+    if (halves.length === 1 && left.length !== 8) return false;
+    if (left.length + right.length > 8) return false;
+    var groups = left.concat(new Array(8 - left.length - right.length).fill("0"), right);
+    var nums = [];
+    for (var i = 0; i < groups.length; i++) {
+      if (!/^[0-9a-f]{1,4}$/.test(groups[i])) return false;
+      nums.push(parseInt(groups[i], 16));
+    }
+    var allZero = true, loopback = true;
+    for (var j = 0; j < 8; j++) {
+      if (nums[j] !== 0) allZero = false;
+      if (nums[j] !== (j === 7 ? 1 : 0)) loopback = false;
+    }
+    if (allZero || loopback) return true;
+    // IPv4-mapped ::ffff:a.b.c.d 的十六进制形式
+    if (nums[0] === 0 && nums[1] === 0 && nums[2] === 0 && nums[3] === 0 &&
+        nums[4] === 0 && nums[5] === 0xffff) {
+      var ipv4 = [(nums[6] >> 8) & 255, nums[6] & 255, (nums[7] >> 8) & 255, nums[7] & 255].join(".");
+      return isLocalIpv4(ipv4);
+    }
+    return (nums[0] & 0xfe00) === 0xfc00 || (nums[0] & 0xffc0) === 0xfe80;
+  }
+
   // 本机 / 内网地址：所有功能一律禁用（本地开发页面不受脚本干扰）
   function isLocalHostname(host) {
-    var h = String(host || "").toLowerCase();
+    var h = String(host || "").trim().toLowerCase();
+    h = h.replace(/\.+$/, "");
     if (!h) return false;
-    if (h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]" ||
-        h.slice(-6) === ".local" || h.slice(-4) === ".lan" || h.slice(-5) === ".home" ||
+    if (h === "localhost" || h.slice(-10) === ".localhost") return true;
+    if (h.slice(-6) === ".local" || h.slice(-4) === ".lan" || h.slice(-5) === ".home" ||
         h.slice(-5) === ".arpa") return true;
-    var m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-    if (m) {
-      var a = +m[1], b = +m[2];
-      if (a === 127 || a === 10 || a === 0 ||
-          (a === 192 && b === 168) ||
-          (a === 172 && b >= 16 && b <= 31) ||
-          (a === 169 && b === 254)) return true;
+    if (isLocalIpv4(h)) return true;
+    return isLocalIpv6(h);
+  }
+
+  function parseFiniteNumber(raw) {
+    if (typeof raw === "number") return isFinite(raw) ? raw : null;
+    if (typeof raw === "string" && raw.trim() !== "") {
+      var n = Number(raw);
+      return isFinite(n) ? n : null;
     }
-    return false;
+    return null;
   }
 
   /* ---------------- 列表 / 文本归一 ---------------- */
@@ -238,8 +289,8 @@
       }
       return { value: fallback, fixed: true };
     }
-    var v = (typeof raw === "number") ? raw : parseFloat(raw);
-    if (typeof v !== "number" || !isFinite(v)) return { value: fallback, fixed: true };
+    var v = parseFiniteNumber(raw);
+    if (v === null) return { value: fallback, fixed: true };
     var fixed = false;
     if (spec) {
       if (typeof spec.min === "number" && v < spec.min) { v = spec.min; fixed = true; }
@@ -374,6 +425,7 @@
       sanitizeList: sanitizeList,
       parseLines: parseLines,
       clamp: clamp,
+      parseFiniteNumber: parseFiniteNumber,
       hostListHitsPatterns: hostListHitsPatterns,
       parseBoolCompat: parseBoolCompat,
       sanitizeBallPos: sanitizeBallPos,
@@ -401,6 +453,7 @@
    * 模块之间不互相引用状态，仅共享框架提供的基础设施。
    * ========================================================== */
   var MODULE_DEFS = [];
+  var WB_MENU_ITEMS = []; // 模块可声明的油猴菜单项，避免平台专版引用未打入的符号
 
   /**
    * @typedef {Object} ModuleDef
@@ -437,87 +490,6 @@
   var scrollSeq = 0; // 页面滚动序号：拖拽层用它判定「这次按下与抬起之间是否夹着滚动」
   var lastScrollAt = 0; // 最近一次滚动时间戳：布局改写类模块用它避开用户滚动中的页面
   var guardSelfAt = 0; // 最近一次由我们自己发起的回顶（防跳顶模块据此放行）
-
-  // 调试日志：仅在配置 debug=true 时输出到 Console，默认完全静默。
-  // tag 用模块 id 或 "lifecycle" / "ui"，便于在 Console 里按前缀过滤。
-  function wbDebug(tag, msg, data) {
-    if (!config || !config.debug) return;
-    try {
-      if (data === undefined) console.debug("[网页助手][" + tag + "] " + msg);
-      else console.debug("[网页助手][" + tag + "] " + msg, data);
-    } catch (e) { /* 无 console 时忽略 */ }
-  }
-
-  // 异常缓冲：关键路径的 catch 不再静默吞掉，记录最近 30 条供通用诊断导出；
-  // 仍只在 debug=true 时输出 Console，不影响普通用户。
-  var wbErrorLog = [];
-  function wbReportError(tag, e) {
-    var msg = (e && e.message) ? e.message : String(e);
-    var t = 0;
-    try { t = Math.round((typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now()); } catch (e2) { t = Date.now(); }
-    wbErrorLog.push({ t: t, tag: String(tag || ""), message: msg });
-    if (wbErrorLog.length > 30) wbErrorLog.shift();
-    wbDebug(tag, "执行异常：" + msg);
-  }
-
-  function wbVersion() {
-    try {
-      return (typeof GM_info === "object" && GM_info && GM_info.script && GM_info.script.version) || "?";
-    } catch (e) { return "?"; }
-  }
-
-  // 通用诊断快照：站点、版本、模块启用 / 激活状态、样式表 id、最近异常。
-  // 面板「导出诊断信息」与页面世界 __wbDiag() 共用；各站点模块可按需扩展专属诊断。
-  function wbCollectDiagnostic() {
-    var root = document.documentElement;
-    var styleIds = [];
-    var styleNodes = document.querySelectorAll('style[id^="wb-"]');
-    for (var i = 0; i < styleNodes.length; i++) styleIds.push(styleNodes[i].id);
-    var modules = MODULE_DEFS.map(function (def) {
-      var m = (config && config.modules && config.modules[def.id]) || {};
-      var st = moduleStates[def.id];
-      var settings = {};
-      for (var k in m) {
-        if (Object.prototype.hasOwnProperty.call(m, k)) settings[k] = m[k];
-      }
-      return {
-        id: def.id,
-        enabled: !!m.enabled,
-        active: !!(st && st.active),
-        enabledHere: isModuleEnabledHere(def.id),
-        status: moduleStatusHere(def.id),
-        settings: settings
-      };
-    });
-    return {
-      time: new Date().toISOString(),
-      url: location.href,
-      version: wbVersion(),
-      viewport: {
-        innerWidth: window.innerWidth || 0,
-        clientWidth: root ? root.clientWidth : 0,
-        devicePixelRatio: window.devicePixelRatio || 1
-      },
-      debug: !!(config && config.debug),
-      theme: (config && config.theme) || "auto",
-      modules: modules,
-      styles: styleIds,
-      errors: wbErrorLog.slice(-15)
-    };
-  }
-
-  function wbLogDiagnostic() {
-    var snap = wbCollectDiagnostic();
-    var txt = JSON.stringify(snap, null, 1);
-    try { console.log("[网页助手][诊断]\n" + txt); } catch (e) { /* ignore */ }
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        var p = navigator.clipboard.writeText(txt);
-        if (p && p.catch) p.catch(function () { /* ignore */ });
-      }
-    } catch (e) { /* ignore */ }
-    return snap;
-  }
 
   // 旧版兼容：站点专属模块没有模块黑名单，旧配置里对作用域站点的拉黑按「关闭该模块」回收
   function legacyHostsDisabled(def, patterns) {
@@ -587,8 +559,8 @@
         } else if (typeof d[mk] === "number") {
           // 未在面板声明的数字字段（如 showThreshold）：同样归一到有限数字，
           // 旧版存的字符串数字、null 或非法值不会在运行时退化
-          var nv = (typeof s[mk] === "number") ? s[mk] : parseFloat(s[mk]);
-          m[mk] = (typeof nv === "number" && isFinite(nv)) ? nv : d[mk];
+          var nv = parseFiniteNumber(s[mk]);
+          m[mk] = nv === null ? d[mk] : nv;
         } else {
           m[mk] = (s[mk] !== undefined) ? s[mk] : d[mk];
         }
@@ -606,8 +578,8 @@
     var thRaw = o.showThreshold;
     var th = 200;
     if (thRaw !== undefined && thRaw !== null && thRaw !== "") {
-      var n = (typeof thRaw === "number") ? thRaw : parseFloat(thRaw);
-      if (typeof n === "number" && isFinite(n)) th = n;
+      var n = parseFiniteNumber(thRaw);
+      if (n !== null) th = n;
     }
     // v1 开关兼容 0/1 / 字符串布尔；缺失或其他值默认启用
     function feat(v) {
@@ -679,88 +651,6 @@
     return (v && typeof v === "object" && !Array.isArray(v)) ? v : null;
   }
 
-  // document-start 阶段 MODULE_DEFS 尚未注册，不能走 loadConfig()（其归一化会把
-  // 未注册模块的命名空间丢弃并写回存储）；这里按模块的 defaults / settings 元数据
-  // 直接从原始存储解析该模块配置，类型 / 范围校验与后续 normalizeConfig 共用同一套
-  // normalizeSettingValue，避免两端各自硬编码默认值与边界
-  function readEarlyModuleConfig(moduleId, defaults, settings) {
-    var saved = null;
-    try { saved = readStoredConfig(STORAGE_KEY); } catch (e) { saved = null; }
-    var raw = (saved && saved.modules && saved.modules[moduleId] &&
-      typeof saved.modules[moduleId] === "object") ? saved.modules[moduleId] : {};
-    var enabled = parseBoolCompat(raw.enabled);
-    if (enabled === false) return null;
-    var def = { settings: settings || [] };
-    var out = {};
-    var keys = Object.keys(defaults || {});
-    for (var i = 0; i < keys.length; i++) {
-      var key = keys[i];
-      var spec = findSettingSpec(def, key);
-      var fallback = defaults[key];
-      out[key] = spec ? normalizeSettingValue(spec, raw[key], fallback).value : fallback;
-    }
-    return out;
-  }
-
-  /* ---------------- 页面级样式表（首屏预注入与运行期共用） ---------------- */
-  // 写入 / 更新指定 id 的 <style>；head 尚未创建时返回 false，由调用方稍后重试
-  function setPageStyle(styleId, css) {
-    if (!document.head) return false;
-    var el = document.getElementById(styleId);
-    if (!el) {
-      el = document.createElement("style");
-      el.id = styleId;
-      document.head.appendChild(el);
-    }
-    if (el.textContent !== css) el.textContent = css;
-    return true;
-  }
-
-  function removePageStyle(styleId) {
-    var el = document.getElementById(styleId);
-    if (el && el.parentNode) el.parentNode.removeChild(el);
-  }
-
-  // document-start 阶段 MODULE_DEFS 还没注册，isModuleEnabledHere 不可用；
-  // 早期预注入只能按原始存储里的 excludePaths 判断当前路径是否被排除
-  function earlyModuleExcluded(moduleId) {
-    try {
-      var saved = readStoredConfig(STORAGE_KEY);
-      var raw = saved && saved.modules && saved.modules[moduleId];
-      if (!raw || !Array.isArray(raw.excludePaths)) return false;
-      for (var i = 0; i < raw.excludePaths.length; i++) {
-        if (pathMatchesPattern(location.pathname, raw.excludePaths[i])) return true;
-      }
-    } catch (e) { /* ignore */ }
-    return false;
-  }
-
-  // 站点模块的 document-start 早期样式预注入：首帧前写入最终样式，避免从其它页面
-  // 进入时先闪一帧原生布局。head 未就绪时 10ms 轮询补写（最多 3 秒），
-  // DOMContentLoaded 再兜底一次。spec = { styleId, defaults, settings, css(m), hostOk() }
-  function bootEarlyPageStyle(moduleId, spec) {
-    if (typeof spec.hostOk === "function" && !spec.hostOk()) return;
-    var m = null;
-    try {
-      m = readEarlyModuleConfig(moduleId, spec.defaults, spec.settings);
-    } catch (e) {
-      m = null;
-    }
-    if (!m || earlyModuleExcluded(moduleId)) return;
-    var css = spec.css(m);
-    var write = function () { return setPageStyle(spec.styleId, css); };
-    if (write()) return;
-    var tries = 0;
-    var timer = setInterval(function () {
-      tries++;
-      if (write() || tries > 300) clearInterval(timer);
-    }, 10);
-    document.addEventListener("DOMContentLoaded", function () {
-      clearInterval(timer);
-      write();
-    }, { once: true });
-  }
-
   function loadConfig() {
     try {
       var saved = readStoredConfig(STORAGE_KEY);
@@ -789,7 +679,7 @@
         var out = normalizeConfig(configIn);
         // 迁移 / 旧字段回收 / 结构修订后写回 v2 键（保留旧键），后续加载直接命中 v2
         if (migrated || configIn.schema !== CONFIG_SCHEMA || hasLegacyConfigFields(configIn)) {
-          try { GM_setValue(STORAGE_KEY, out); } catch (e) { /* 写回失败不影响本次加载 */ }
+          try { GM_setValue(STORAGE_KEY, out); } catch (e) { wbReportError("config", e); }
         }
         return out;
       }
@@ -799,7 +689,13 @@
 
   function saveConfig() {
     invalidateEnabledCache(); // 配置变了，生效判定的缓存立刻作废
-    try { GM_setValue(STORAGE_KEY, config); } catch (e) { /* 写入异常忽略 */ }
+    try {
+      GM_setValue(STORAGE_KEY, config);
+      return true;
+    } catch (e) {
+      wbReportError("config", e);
+      return false;
+    }
   }
 
   /* ---------------- 站点判定 ---------------- */
@@ -962,6 +858,301 @@
     return { on: true, text: "已启用", tone: "on" };
   }
   /* ==========================================================
+   * 二（续）、调试日志、异常缓冲与通用诊断
+   * ----------------------------------------------------------
+   * 与模块注册 / 生命周期分离，统一供调度器、路由、面板和站点模块使用。
+   * ========================================================== */
+
+  // 调试日志：仅在配置 debug=true 时输出到 Console，默认完全静默。
+  // tag 用模块 id 或 "lifecycle" / "ui"，便于在 Console 里按前缀过滤。
+  function wbDebug(tag, msg, data) {
+    if (!config || !config.debug) return;
+    try {
+      if (data === undefined) console.debug("[网页助手][" + tag + "] " + msg);
+      else console.debug("[网页助手][" + tag + "] " + msg, data);
+    } catch (e) { /* 无 console 时忽略 */ }
+  }
+
+  // 异常缓冲：关键路径的 catch 不再静默吞掉，记录最近 30 条供通用诊断导出；
+  // 仍只在 debug=true 时输出 Console，不影响普通用户。
+  var wbErrorLog = [];
+  function wbReportError(tag, e) {
+    var msg = (e && e.message) ? e.message : String(e);
+    var name = (e && e.name) ? String(e.name) : "Error";
+    var stack = "";
+    try { stack = (e && e.stack) ? String(e.stack).slice(0, 600) : ""; } catch (e2) { stack = ""; }
+    var t = 0;
+    try { t = Math.round((typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now()); } catch (e2) { t = Date.now(); }
+    wbErrorLog.push({ t: t, tag: String(tag || ""), name: name, message: msg, stack: stack });
+    if (wbErrorLog.length > 30) wbErrorLog.shift();
+    wbDebug(tag, "执行异常：" + msg);
+  }
+
+  function wbSafeRun(tag, fn, fallback) {
+    try {
+      return fn();
+    } catch (e) {
+      wbReportError(tag, e);
+      return fallback;
+    }
+  }
+
+  function wbVersion() {
+    try {
+      return (typeof GM_info === "object" && GM_info && GM_info.script && GM_info.script.version) || "?";
+    } catch (e) { return "?"; }
+  }
+
+  // 通用诊断快照：站点、版本、模块启用 / 激活状态、样式表 id、最近异常。
+  // 面板「导出诊断信息」与页面世界 __wbDiag() 共用；各站点模块可按需扩展专属诊断。
+  function wbCollectDiagnostic() {
+    var root = document.documentElement;
+    var styleIds = [];
+    var styleNodes = document.querySelectorAll('style[id^="wb-"]');
+    for (var i = 0; i < styleNodes.length; i++) styleIds.push(styleNodes[i].id);
+    var modules = MODULE_DEFS.map(function (def) {
+      var m = (config && config.modules && config.modules[def.id]) || {};
+      var st = moduleStates[def.id];
+      var settings = {};
+      for (var k in m) {
+        if (Object.prototype.hasOwnProperty.call(m, k)) settings[k] = m[k];
+      }
+      return {
+        id: def.id,
+        enabled: !!m.enabled,
+        active: !!(st && st.active),
+        enabledHere: isModuleEnabledHere(def.id),
+        status: moduleStatusHere(def.id),
+        settings: settings
+      };
+    });
+    return {
+      time: new Date().toISOString(),
+      url: location.href,
+      version: wbVersion(),
+      viewport: {
+        innerWidth: window.innerWidth || 0,
+        clientWidth: root ? root.clientWidth : 0,
+        devicePixelRatio: window.devicePixelRatio || 1
+      },
+      debug: !!(config && config.debug),
+      theme: (config && config.theme) || "auto",
+      modules: modules,
+      styles: styleIds,
+      errors: wbErrorLog.slice(-15)
+    };
+  }
+
+  function wbLogDiagnostic() {
+    var snap = wbCollectDiagnostic();
+    var txt = JSON.stringify(snap, null, 1);
+    try { console.log("[网页助手][诊断]\n" + txt); } catch (e) { /* ignore */ }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        var p = navigator.clipboard.writeText(txt);
+        if (p && p.catch) p.catch(function () { /* ignore */ });
+      }
+    } catch (e) { /* ignore */ }
+    return snap;
+  }
+  /* ==========================================================
+   * 二（续）、首屏早期预注入与页面级样式表
+   * ----------------------------------------------------------
+   * document-start 阶段 MODULE_DEFS 尚未注册，只能按原始存储和模块声明读取配置。
+   * ========================================================== */
+
+  // document-start 阶段 MODULE_DEFS 尚未注册，不能走 loadConfig()（其归一化会把
+  // 未注册模块的命名空间丢弃并写回存储）；这里按模块的 defaults / settings 元数据
+  // 直接从原始存储解析该模块配置，类型 / 范围校验与后续 normalizeConfig 共用同一套
+  // normalizeSettingValue，避免两端各自硬编码默认值与边界
+  function readEarlyModuleConfig(moduleId, defaults, settings) {
+    var saved = null;
+    try { saved = readStoredConfig(STORAGE_KEY); } catch (e) { saved = null; }
+    var raw = (saved && saved.modules && saved.modules[moduleId] &&
+      typeof saved.modules[moduleId] === "object") ? saved.modules[moduleId] : {};
+    var enabled = parseBoolCompat(raw.enabled);
+    if (enabled === false) return null;
+    var def = { settings: settings || [] };
+    var out = {};
+    var keys = Object.keys(defaults || {});
+    for (var i = 0; i < keys.length; i++) {
+      var key = keys[i];
+      var spec = findSettingSpec(def, key);
+      var fallback = defaults[key];
+      out[key] = spec ? normalizeSettingValue(spec, raw[key], fallback).value : fallback;
+    }
+    return out;
+  }
+
+  /* ---------------- 页面级样式表（首屏预注入与运行期共用） ---------------- */
+  // 写入 / 更新指定 id 的 <style>；head 尚未创建时返回 false，由调用方稍后重试
+  function setPageStyle(styleId, css) {
+    if (!document.head) return false;
+    var el = document.getElementById(styleId);
+    if (!el) {
+      el = document.createElement("style");
+      el.id = styleId;
+      document.head.appendChild(el);
+    }
+    if (el.textContent !== css) el.textContent = css;
+    return true;
+  }
+
+  function removePageStyle(styleId) {
+    var el = document.getElementById(styleId);
+    if (el && el.parentNode) el.parentNode.removeChild(el);
+  }
+
+  // document-start 阶段 MODULE_DEFS 还没注册，isModuleEnabledHere 不可用；
+  // 早期预注入只能按原始存储里的 excludePaths 判断当前路径是否被排除
+  function earlyModuleExcluded(moduleId) {
+    try {
+      var saved = readStoredConfig(STORAGE_KEY);
+      var raw = saved && saved.modules && saved.modules[moduleId];
+      if (!raw || !Array.isArray(raw.excludePaths)) return false;
+      for (var i = 0; i < raw.excludePaths.length; i++) {
+        if (pathMatchesPattern(location.pathname, raw.excludePaths[i])) return true;
+      }
+    } catch (e) { /* ignore */ }
+    return false;
+  }
+
+  // 站点模块的 document-start 早期预注入通用流程：作用域 / 路径排除校验、按模块
+  // 声明读取并校验配置，以及 documentElement / head 未就绪时的 10ms 轮询补做
+  // （最多 3 秒）与 DOMContentLoaded 兜底。spec = { defaults, settings, hostOk(), apply(m) }
+  function bootEarlyModule(moduleId, spec) {
+    if (typeof spec.hostOk === "function" && !spec.hostOk()) return;
+    if (earlyModuleExcluded(moduleId)) return;
+    var m = null;
+    try {
+      m = readEarlyModuleConfig(moduleId, spec.defaults, spec.settings);
+    } catch (e) {
+      m = null;
+    }
+    if (!m) return;
+    var apply = function () {
+      try { return spec.apply(m) !== false; } catch (e) { return false; }
+    };
+    if (apply()) return;
+    var tries = 0;
+    var timer = setInterval(function () {
+      tries++;
+      if (apply() || tries > 300) clearInterval(timer);
+    }, 10);
+    var onReady = function () {
+      clearInterval(timer);
+      apply();
+    };
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", onReady, { once: true });
+    }
+  }
+
+  // 站点模块的 document-start 早期样式预注入：首帧前写入最终样式，避免从其它页面
+  // 进入时先闪一帧原生布局。spec = { styleId, defaults, settings, css(m), hostOk() }
+  function bootEarlyPageStyle(moduleId, spec) {
+    bootEarlyModule(moduleId, {
+      defaults: spec.defaults,
+      settings: spec.settings,
+      hostOk: spec.hostOk,
+      apply: function (m) { return setPageStyle(spec.styleId, spec.css(m)); }
+    });
+  }
+  /* ==========================================================
+   * 二（续）、统一延时调度句柄
+   * ----------------------------------------------------------
+   * 返回可调用的 schedule 函数，并带 cancel()；由模块生命周期统一取消。
+   * 纯定时器逻辑，可直接 require 做单测。
+   * ========================================================== */
+  function wbDebounce(fn, ms) {
+    var timer = null, lastArgs = null;
+    function run() {
+      timer = null;
+      var args = lastArgs;
+      lastArgs = null;
+      fn.apply(null, args || []);
+    }
+    function schedule() {
+      lastArgs = arguments;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(run, ms);
+    }
+    schedule.cancel = function () {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      lastArgs = null;
+    };
+    return schedule;
+  }
+
+  function wbThrottle(fn, ms) {
+    var timer = null, lastArgs = null, lastAt = 0;
+    function run() {
+      timer = null;
+      lastAt = Date.now();
+      var args = lastArgs;
+      lastArgs = null;
+      fn.apply(null, args || []);
+    }
+    function schedule() {
+      lastArgs = arguments;
+      if (timer) return;
+      var wait = ms - (Date.now() - lastAt);
+      if (wait <= 0) run();
+      else timer = setTimeout(run, wait);
+    }
+    schedule.cancel = function () {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      lastArgs = null;
+    };
+    return schedule;
+  }
+
+  function wbRafThrottle(fn) {
+    var pending = false, id = 0, isRaf = false, lastArgs = null;
+    function run() {
+      pending = false;
+      id = 0;
+      var args = lastArgs;
+      lastArgs = null;
+      fn.apply(null, args || []);
+    }
+    function schedule() {
+      lastArgs = arguments;
+      if (pending) return;
+      pending = true;
+      if (typeof requestAnimationFrame === "function") {
+        isRaf = true;
+        id = requestAnimationFrame(run);
+      } else {
+        isRaf = false;
+        id = setTimeout(run, 0);
+      }
+    }
+    schedule.cancel = function () {
+      if (!pending) return;
+      if (isRaf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(id);
+      else clearTimeout(id);
+      pending = false;
+      id = 0;
+      lastArgs = null;
+    };
+    return schedule;
+  }
+
+  if (typeof module === "object" && module.exports) {
+    module.exports = {
+      wbDebounce: wbDebounce,
+      wbThrottle: wbThrottle,
+      wbRafThrottle: wbRafThrottle
+    };
+  }
+  /* ==========================================================
    * 三、统一调度：一个定时器 + 一个 DOM 观察器（供各模块注册）
    * ----------------------------------------------------------
    * 站点专属模块原先各自 setInterval + new MutationObserver 观察 body：
@@ -986,18 +1177,7 @@
     if (schedTimer) { clearInterval(schedTimer); schedTimer = null; }
   }
 
-  function startSchedTick() {
-    if (schedTimer || document.hidden) return;
-    schedTimer = setInterval(function () {
-      if (document.hidden) return; // 后台标签不跑任何周期任务
-      var now = Date.now();
-      for (var i = 0; i < schedTasks.length; i++) {
-        var t = schedTasks[i];
-        if (now - t.lastAt < t.every) continue;
-        t.lastAt = now;
-        try { t.fn(); } catch (e) { /* 单个任务异常不影响其它任务 */ }
-      }
-    }, SCHED_TICK_MS);
+  function ensureSchedVisibilityHook() {
     if (!schedVisHooked) {
       schedVisHooked = true;
       document.addEventListener("visibilitychange", function () {
@@ -1009,6 +1189,23 @@
         if (schedTasks.length) startSchedTick();
       });
     }
+  }
+
+  function startSchedTick() {
+    // 先挂可见性监听再判断 hidden：页面若在后台标签加载，此时不能直接返回，
+    // 否则监听永远不会安装，切回前台后周期任务也无法恢复
+    ensureSchedVisibilityHook();
+    if (schedTimer || document.hidden) return;
+    schedTimer = setInterval(function () {
+      if (document.hidden) return; // 后台标签不跑任何周期任务
+      var now = Date.now();
+      for (var i = 0; i < schedTasks.length; i++) {
+        var t = schedTasks[i];
+        if (now - t.lastAt < t.every) continue;
+        t.lastAt = now;
+        wbSafeRun("scheduler", t.fn);
+      }
+    }, SCHED_TICK_MS);
   }
 
   // 注册周期任务：同一函数只注册一次（激活可能被 ensureUI 重复触发）；
@@ -1068,7 +1265,7 @@
         layoutResizeWidth = w;
         var subs = layoutResizeSubs.slice();
         for (var j = 0; j < subs.length; j++) {
-          try { subs[j](); } catch (e) { /* ignore */ }
+          wbSafeRun("resize", subs[j]);
         }
       });
       layoutResizeObs.observe(document.documentElement);
@@ -1113,7 +1310,7 @@
     if (!records || !records.length) return false;
     opts = opts || {};
     if (typeof opts.force === "function") {
-      try { if (opts.force(records)) return true; } catch (e) { /* ignore */ }
+      if (wbSafeRun("mutation", function () { return opts.force(records); }, false)) return true;
     }
     var ignoreTarget = opts.ignoreTargetSel || "";
     var onlyInside = opts.onlyInside || null;
@@ -1152,10 +1349,13 @@
         if (sub.filter) {
           // 过滤函数异常时宁可派发也不能漏掉布局更新
           var pass = true;
-          try { pass = !!sub.filter(records); } catch (e) { pass = true; }
+          try { pass = !!sub.filter(records); } catch (e) {
+            wbReportError("mutation", e);
+            pass = true;
+          }
           if (!pass) continue;
         }
-        try { sub.fn(records); } catch (e) { /* ignore */ }
+        wbSafeRun("mutation", function () { sub.fn(records); });
       }
     });
     var obs = bodyObs;
@@ -1197,7 +1397,7 @@
         // 保留 function 以便透传 this / arguments 给页面原本的 history 方法
         const patched = function () {
           const ret = orig.apply(this, arguments);
-          try { onChange(); } catch (e) { /* ignore */ }
+          wbSafeRun("route", onChange);
           return ret;
         };
         try {
@@ -1228,7 +1428,7 @@
   const wbEmitRoute = (source) => {
     const subs = wbRouteListeners.slice();
     for (let i = 0; i < subs.length; i++) {
-      try { subs[i](source); } catch (e) { /* ignore */ }
+      wbSafeRun("route", () => subs[i](source));
     }
   };
 
@@ -1267,9 +1467,9 @@
       try { url = new URL(a.href, location.href); } catch (err) { return; }
       if (url.origin !== location.origin) return;
       let hit = false;
-      try { hit = !!matcher(url); } catch (err2) { hit = false; }
+      hit = !!wbSafeRun("link", () => matcher(url), false);
       if (!hit) return;
-      try { onMatch(url, a, e); } catch (err3) { /* ignore */ }
+      wbSafeRun("link", () => onMatch(url, a, e));
     };
     document.addEventListener("click", handler, true);
     return () => {
@@ -1590,6 +1790,7 @@
       "#wb-ball.visible{opacity:.88;transform:translateY(0) scale(1);pointer-events:auto;}",
       "#wb-ball.visible:hover{opacity:1;transform:scale(1.06);}",
       "#wb-ball.dragging{transition:none;opacity:1;transform:scale(1.08);cursor:grabbing;}",
+      "#wb-ball:focus-visible{outline:2px solid var(--wb-focus);outline-offset:2px;}",
       "#wb-ball svg{position:absolute;inset:0;width:100%;height:100%;}",
       "#wb-ball .ring-track{fill:none;stroke:var(--wb-ring-track);stroke-width:3;}",
       "#wb-ball .ring-bar{fill:none;stroke:var(--wb-accent);stroke-width:3;stroke-linecap:round;}",
@@ -1737,7 +1938,7 @@
       "@media (max-width:600px){.wb-panel{width:calc(100vw - 16px);max-height:92vh;border-radius:12px;}",
       ".wb-header{padding:12px 14px;}.wb-toolbar{padding:8px 14px;}.wb-body{padding:8px 10px;}",
       ".wb-footer{padding:10px 14px;}}",
-      "@media (prefers-reduced-motion:reduce){.wb-switch i,.wb-switch i::after,.wb-btn,.wb-toast{transition:none;}}"
+      "@media (prefers-reduced-motion:reduce){#wb-ball,#wb-ball.visible,#wb-ball.visible:hover,#wb-ball.dragging,.wb-switch i,.wb-switch i::after,.wb-btn,.wb-toast{transition:none;}#wb-ball.visible,#wb-ball.visible:hover,#wb-ball.dragging{transform:none;}}"
     ].join("\n");
   }
   /* ==========================================================
@@ -1780,8 +1981,11 @@
   function ensureUI() {
     var hostEl = document.getElementById(HOST_ID);
     // 面板是懒构建的：从未打开过时 panel 为 null 属正常状态，不触发重建
+    // 回到顶部悬浮球也是可选的：平台专版不包含该模块，不能把它当成固定 UI 节点
+    var needsBall = !!moduleDef("backToTop");
     var intact = !!(hostEl && hostEl.shadowRoot && shadow &&
-      ball && ball.isConnected && (!panel || panel.isConnected));
+      (!needsBall || (ball && ball.isConnected)) &&
+      (!panel || panel.isConnected));
     if (intact) return;
     if (!hostEl) {
       deactivateAllModules(); // 旧 DOM 已不在文档中，先撤销各模块任务与监听
@@ -1924,6 +2128,9 @@
   /* ---------------- Toast ---------------- */
   function buildToast(root) {
     toastEl = el("div", "wb-toast");
+    toastEl.setAttribute("role", "status");
+    toastEl.setAttribute("aria-live", "polite");
+    toastEl.setAttribute("aria-atomic", "true");
     root.appendChild(toastEl);
   }
 
@@ -1948,6 +2155,10 @@
       "</svg>" +
       '<div class="arrow">↑</div>' +
       '<div class="gear" title="设置（或右键悬浮球）">⚙</div>';
+    ball.setAttribute("role", "button");
+    ball.setAttribute("aria-label", "回到顶部；右键或点击齿轮打开设置");
+    ball.setAttribute("aria-hidden", "true");
+    ball.tabIndex = -1;
     ringBar = ball.querySelector(".ring-bar");
     ringBar.style.strokeDasharray = String(RING_LEN);
     ringBar.style.strokeDashoffset = String(RING_LEN);
@@ -1956,9 +2167,14 @@
     var gear = ball.querySelector(".gear");
     gear.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
     gear.addEventListener("click", function (e) { e.stopPropagation(); openPanel(); });
+    ball.addEventListener("keydown", function (e) {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      scrollToTop();
+    });
     makeDraggable(ball, scrollToTop, function (left, top) {
       config.modules.backToTop.btnPos = { left: left, top: top };
-      saveConfig();
+      if (!saveConfig()) toast("位置未能写入存储，刷新后可能恢复默认");
     });
   }
 
@@ -2002,16 +2218,19 @@
     var m = (config && config.modules && config.modules.backToTop) || {};
     // 用显式数值判断而不是 `|| 200`：阈值 0（始终显示）是合法配置，不能被当成空值
     var th = (typeof m.showThreshold === "number" && isFinite(m.showThreshold)) ? m.showThreshold : 200;
-    ball.classList.toggle("visible", isModuleEnabledHere("backToTop") && y > th);
+    var visible = isModuleEnabledHere("backToTop") && y > th;
+    ball.classList.toggle("visible", visible);
+    ball.tabIndex = visible ? 0 : -1;
+    ball.setAttribute("aria-hidden", visible ? "false" : "true");
   }
 
   // 模块动作：面板只按声明渲染按钮，重置逻辑留在本模块内（面板不感知具体模块）
   function resetBallPos() {
     config.modules.backToTop.btnPos = null;
-    saveConfig();
+    var persisted = saveConfig();
     applyBallPos();
     updateBallState();
-    toast("已重置悬浮球位置");
+    toast(persisted ? "已重置悬浮球位置" : "已重置悬浮球位置，但写入存储失败");
   }
 
   // 激活：按当前滚动位置显示并同步进度环；停用/拉黑时隐藏悬浮球并停止派发滚动钩子
@@ -2019,7 +2238,11 @@
     applyBallPos();
     updateBallState();
     return function () {
-      if (ball) ball.classList.remove("visible");
+      if (ball) {
+        ball.classList.remove("visible");
+        ball.tabIndex = -1;
+        ball.setAttribute("aria-hidden", "true");
+      }
     };
   }
 
@@ -2041,6 +2264,11 @@
     actions: [
       { id: "resetPos", label: "重置悬浮球位置", run: resetBallPos }
     ]
+  });
+
+  WB_MENU_ITEMS.push({
+    label: "↑️ 回到顶部",
+    run: function () { scrollToTop(); }
   });
 
   /* ==========================================================
@@ -2199,18 +2427,13 @@
   // 观察器），页面静止时零唤醒。视频页的弹幕 / 评论会让 body 持续变更，因此
   // 补挂最短间隔与原先的 1s 轮询持平：成批变更合并成一次，成本不会高于轮询。
   var BILI_TICK_GAP_MS = 1000;
-  var biliTickAt = 0;
-  var biliTickTimer = null;
+  var biliTickThrottled = wbThrottle(function () {
+    if (!document.getElementById(HOST_ID)) return;
+    biliDispatch("tick");
+  }, BILI_TICK_GAP_MS);
 
   function scheduleBiliTick() {
-    if (biliTickTimer !== null) return;
-    var wait = BILI_TICK_GAP_MS - (Date.now() - biliTickAt);
-    biliTickTimer = setTimeout(function () {
-      biliTickTimer = null;
-      biliTickAt = Date.now();
-      if (!document.getElementById(HOST_ID)) return;
-      biliDispatch("tick");
-    }, wait > 0 ? wait : 0);
+    biliTickThrottled();
   }
 
   // 只看会改变布局的元素增删：脚本 / 样式标签与纯文本改动不触发补挂
@@ -2230,16 +2453,16 @@
 
     return function () {
       for (var i = cleanups.length - 1; i >= 0; i--) {
-        try { cleanups[i](); } catch (e) { /* ignore */ }
+        wbSafeRun("biliRandom", cleanups[i]);
       }
-      if (biliTickTimer !== null) {
-        clearTimeout(biliTickTimer);
-        biliTickTimer = null;
+      biliTickThrottled.cancel();
+      if (typeof cancelBiliListFetch === "function") {
+        wbSafeRun("biliRandom", cancelBiliListFetch);
       }
-      try {
+      wbSafeRun("biliRandom", function () {
         unpatchAllPlayerNav();
         removeBiliButtons();
-      } catch (e) { /* ignore */ }
+      });
     };
   }
 
@@ -2723,6 +2946,7 @@
   var BILI_LIST_PS = 40;          // 接口单页上限（>40 报 -400）
   var BILI_LIST_MAX_PAGES = 120;  // 最多 4800 条，防异常接口把循环拖死
   var BILI_LIST_GAP_MS = 40;      // 翻页间隔，避免高频请求触发风控
+  var BILI_LIST_FETCH_TIMEOUT_MS = 15000;
 
   function isBiliListPage() {
     return location.hostname === "www.bilibili.com" && /^\/list\/\d+/.test(location.pathname);
@@ -2744,10 +2968,12 @@
     return m ? parseInt(m[1], 10) : 0;
   }
 
-  function loadListState() {
+  function loadListState(mid) {
     try {
       var st = JSON.parse(sessionStorage.getItem(BILI_LIST_STATE_KEY) || "null");
-      return (st && st.active && Array.isArray(st.order) && st.order.length) ? st : null;
+      if (!(st && st.active && Array.isArray(st.order) && st.order.length)) return null;
+      if (mid && st.mid !== mid) return null;
+      return st;
     } catch (e) { return null; }
   }
 
@@ -2811,24 +3037,101 @@
     } catch (e2) { /* 仍然失败只影响下次读取速度，不影响播放 */ }
   }
 
-  // 拉一页列表：返回 { mediaList, hasMore, nextOffset }
-  function fetchListChunk(mid, offset) {
+  function listAbortError() {
+    var e = new Error("aborted");
+    e.name = "AbortError";
+    return e;
+  }
+
+  function listDelay(ms, signal) {
+    return new Promise(function (resolve) {
+      if (signal && signal.aborted) { resolve(false); return; }
+      var settled = false, timer = null;
+      function finish(ok) {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        if (signal) signal.removeEventListener("abort", onAbort);
+        resolve(ok);
+      }
+      function onAbort() { finish(false); }
+      if (signal) signal.addEventListener("abort", onAbort, { once: true });
+      timer = setTimeout(function () { finish(true); }, ms);
+    });
+  }
+
+  // 拉一页列表：带超时与外层取消信号，返回接口 JSON
+  function fetchListChunk(mid, offset, signal) {
     var url = "https://api.bilibili.com/x/v1/medialist/resource/list?type=1&biz_id=" + mid +
       "&otype=2&ps=" + BILI_LIST_PS + "&direction=false&desc=true&sort_field=1&tid=0&with_current=true" +
       (offset === null || offset === undefined ? "" : "&offset=" + offset);
-    return fetch(url, { credentials: "include" }).then(function (r) { return r.json(); });
+    return new Promise(function (resolve, reject) {
+      var settled = false, controller = null, timer = null;
+      function cleanup() {
+        if (timer) { clearTimeout(timer); timer = null; }
+        if (signal) signal.removeEventListener("abort", onAbort);
+      }
+      function settle(fn, value) {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        fn(value);
+      }
+      function onAbort() {
+        if (controller) {
+          try { controller.abort(); } catch (e) { /* ignore */ }
+        }
+        settle(reject, listAbortError());
+      }
+      if (signal && signal.aborted) {
+        settle(reject, listAbortError());
+        return;
+      }
+      if (typeof AbortController === "function") controller = new AbortController();
+      if (signal) signal.addEventListener("abort", onAbort, { once: true });
+      timer = setTimeout(function () {
+        if (controller) {
+          try { controller.abort(); } catch (e) { /* ignore */ }
+        }
+        settle(reject, new Error("list fetch timeout"));
+      }, BILI_LIST_FETCH_TIMEOUT_MS);
+      var opts = { credentials: "include" };
+      if (controller) opts.signal = controller.signal;
+      fetch(url, opts).then(function (r) {
+        if (!r || !r.ok) throw new Error("HTTP " + (r && r.status));
+        return r.json();
+      }).then(function (j) {
+        settle(resolve, j);
+      }, function (e) {
+        settle(reject, e);
+      });
+    });
   }
 
-  // 按 cursor 逐页拉全量（接口只认 nextOffset，无法按页码并发）；
-  // 失败重试两次后带着已读到的部分返回，不阻塞用户
-  function fetchListAll(mid, onProgress) {
-    var items = [], seen = {}, offset = null, pages = 0, retry = 0;
+  // 按 cursor 逐页拉全量（接口只认 nextOffset，无法按页码并发）。
+  // 返回 { complete, reason, items }：只有完整读完才允许打乱，避免拿半截列表覆盖用户顺序。
+  function fetchListAll(mid, onProgress, signal) {
+    var items = [], seen = Object.create(null), offset = null, pages = 0, retry = 0;
     return new Promise(function (resolve) {
+      function finish(complete, reason) {
+        resolve({ complete: !!complete, reason: reason || "", items: items.slice() });
+      }
+      function aborted() {
+        return !!(signal && signal.aborted);
+      }
       function step() {
-        fetchListChunk(mid, offset).then(function (j) {
+        if (aborted()) { finish(false, "aborted"); return; }
+        fetchListChunk(mid, offset, signal).then(function (j) {
+          if (aborted()) { finish(false, "aborted"); return; }
           if (!j || j.code !== 0) {
-            if (retry++ < 2) { setTimeout(step, 600); return; }
-            resolve(items);
+            if (retry++ < 2) {
+              listDelay(600, signal).then(function (go) {
+                if (go) step();
+                else finish(false, "aborted");
+              });
+              return;
+            }
+            finish(false, "api");
             return;
           }
           retry = 0;
@@ -2840,13 +3143,27 @@
             seen[bv] = 1;
             items.push(bv);
           }
-          if (onProgress) onProgress(items.length);
-          if (!ml.length || !d.hasMore || pages >= BILI_LIST_MAX_PAGES) { resolve(items); return; }
+          if (onProgress) wbSafeRun("biliRandom", function () { onProgress(items.length); });
+          if (!ml.length || !d.hasMore) { finish(true); return; }
+          if (pages >= BILI_LIST_MAX_PAGES) { finish(false, "limit"); return; }
           offset = d.nextOffset;
-          setTimeout(step, BILI_LIST_GAP_MS);
-        }).catch(function () {
-          if (retry++ < 2) { setTimeout(step, 800); return; }
-          resolve(items);
+          listDelay(BILI_LIST_GAP_MS, signal).then(function (go) {
+            if (go) step();
+            else finish(false, "aborted");
+          });
+        }, function (e) {
+          if (aborted() || (e && e.name === "AbortError")) {
+            finish(false, "aborted");
+            return;
+          }
+          if (retry++ < 2) {
+            listDelay(800, signal).then(function (go) {
+              if (go) step();
+              else finish(false, "aborted");
+            });
+            return;
+          }
+          finish(false, "network");
         });
       }
       step();
@@ -2854,8 +3171,10 @@
   }
 
   // 打乱顺序：当前集置顶（不打断正在看的视频），其余用洗牌结果
-  function startListShuffle(items) {
-    var cur = listActiveBvid();
+  function startListShuffle(items, mid, currentBvid) {
+    var targetMid = mid || listMid();
+    if (!targetMid) return false;
+    var cur = currentBvid === undefined ? listActiveBvid() : currentBvid;
     var pool = items.slice();
     var head = null;
     for (var i = 0; i < pool.length; i++) {
@@ -2863,48 +3182,82 @@
     }
     pool = shuffleOf(pool);
     var order = (head ? [head] : []).concat(pool);
-    saveListState({ mid: listMid(), active: true, at: Date.now(), order: order });
+    saveListState({ mid: targetMid, active: true, at: Date.now(), order: order });
     updateListButton();
     toast("已随机打乱 " + order.length + " 集，本集播完按随机顺序继续");
+    return true;
   }
 
   var listFetching = false; // 读取中标记：避免连点触发多轮全量抓取
+  var listFetchToken = 0;
+  var listFetchController = null;
+
+  function cancelBiliListFetch() {
+    listFetchToken++;
+    if (listFetchController) {
+      try { listFetchController.abort(); } catch (e) { /* ignore */ }
+      listFetchController = null;
+    }
+    listFetching = false;
+  }
 
   function listShuffleAct() {
     if (!isBiliListPage() || listFetching) return;
     var mid = listMid();
     if (!mid) return;
-    if (loadListState()) {           // 已在随机中 → 再点一次关闭，恢复原生顺序
+    if (loadListState(mid)) {        // 已在随机中 → 再点一次关闭，恢复原生顺序
       clearListState();
       updateListButton();
       toast("已关闭随机播放，恢复 B 站顺序连播");
       return;
     }
+    if (loadListState()) clearListState(); // 清除其它列表遗留的会话状态
     var cached = loadListCache(mid);
-    if (cached) { startListShuffle(cached); return; }
+    if (cached) { startListShuffle(cached, mid, listActiveBvid()); return; }
 
     var total = listTotalCount();
     var lastAt = 0;
+    var token = ++listFetchToken;
+    var controller = typeof AbortController === "function" ? new AbortController() : null;
+    listFetchController = controller;
     listFetching = true;
     toast(total > 1 ? "正在读取列表 0/" + total + "…" : "正在读取视频列表…");
+    var signal = controller ? controller.signal : null;
     fetchListAll(mid, function (n) {
+      if (!isBiliListPage() || listMid() !== mid) {
+        cancelBiliListFetch();
+        return;
+      }
       var now = Date.now();
       if (now - lastAt < 500) return; // 节流：一次请求改一次文案就够
       lastAt = now;
       toast("正在读取列表 " + n + (total > n ? "/" + total : "") + "…");
-    }).then(function (items) {
+    }, signal).then(function (result) {
+      if (token !== listFetchToken) return; // 已取消或被新请求取代
       listFetching = false;
-      if (!items || items.length < 2) { toast("没有读到可播放的列表，请稍后重试"); return; }
-      saveListCache(mid, items);
-      startListShuffle(items);
+      if (listFetchController === controller) listFetchController = null;
+      if (result.reason === "aborted") return;
+      if (!isBiliListPage() || listMid() !== mid) return;
+      if (!result.complete) {
+        toast(result.reason === "limit"
+          ? "视频列表超过读取上限，未启用随机播放"
+          : "视频列表读取未完成，请稍后重试");
+        return;
+      }
+      if (!result.items || result.items.length < 2) {
+        toast("没有读到可播放的列表，请稍后重试");
+        return;
+      }
+      saveListCache(mid, result.items);
+      startListShuffle(result.items, mid, listActiveBvid());
     });
   }
 
   // 打乱顺序里的下一集；未启用 / 当前集不在顺序里 / 已到边界都返回 null
   function listNeighbor(step) {
     if (!isModuleEnabledHere("biliRandom")) return null;
-    var st = loadListState();
-    if (!st || st.mid !== listMid()) return null;
+    var st = loadListState(listMid());
+    if (!st) return null;
     var i = st.order.indexOf(listActiveBvid());
     if (i === -1) return null;
     var n = i + step;
@@ -2949,8 +3302,7 @@
 
   function listButtonActive() {
     if (!isBiliListPage()) return false;
-    var st = loadListState();
-    return !!(st && st.mid === listMid());
+    return !!loadListState(listMid());
   }
 
   function updateListButton() {
@@ -2998,7 +3350,7 @@
     if (location.hash.indexOf("wb-shuffle") === -1) return;
     listHashHandled = true;
     try { history.replaceState(null, "", location.pathname + location.search); } catch (e) { /* ignore */ }
-    if (loadListState()) { updateListButton(); return; }
+    if (loadListState(listMid())) { updateListButton(); return; }
     listShuffleAct();
   }
 
@@ -3311,7 +3663,12 @@
   var XQ_DYN_ID = "wb-xq-wide-dyn";
 
   var xqWideCssDone = false;
-  var xqWideTimer = null;    // DOM 变更合并定时的句柄（停用时取消）
+  var xqWideFrame = wbRafThrottle(function () {
+    wbSafeRun("xueqiuWide", applyXqWide);
+  });
+  var xqWideDebounced = wbDebounce(function () {
+    xqWideFrame();
+  }, 500);
   var xqCheckAt = 0;         // 上次复检时间（便宜，独立节流）
   var xqScanAt = 0;          // 上次全量扫描时间（贵，按是否命中降频）
   var xqScanHit = false;     // 上次扫描是否命中（未命中则降频，避免持续整页读布局）
@@ -3579,19 +3936,12 @@
   }
 
   function cancelXqWideSchedule() {
-    if (xqWideTimer) { clearTimeout(xqWideTimer); xqWideTimer = null; }
+    xqWideDebounced.cancel();
+    xqWideFrame.cancel();
   }
 
   function scheduleXqWide() {
-    if (xqWideTimer) return;
-    xqWideTimer = setTimeout(function () {
-      xqWideTimer = null;
-      var run = function () { try { applyXqWide(); } catch (e) { /* ignore */ } };
-      // DOM 仍在持续变动时立刻改写布局会与站点自身渲染互相拖累：
-      // 等这一批变更落定，在下一帧执行
-      if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
-      else run();
-    }, 500);
+    xqWideDebounced();
   }
 
   // 变更相关性：信息流 / 正文 / 弹窗内部的更新不触发重排；作用域容器被换掉时
@@ -3616,7 +3966,7 @@
     guardLastHref = location.href;
     guardLastY = window.pageYOffset || document.documentElement.scrollTop || 0;
     guardLastH = document.documentElement.scrollHeight || 0;
-    guardBusy = false;
+    cancelGuardRestore();
     document.addEventListener("click", guardMarkUserAct, true);
     document.addEventListener("keydown", guardMarkUserAct, true);
     // 左侧导航精简属于同一模块能力，随模块一起注册周期任务 / 变更订阅
@@ -3627,21 +3977,21 @@
     });
     var offTask = everyTask(function () {
       if (!document.getElementById(HOST_ID)) return;
-      try { applyXqWide(); } catch (e) { /* ignore */ }
+      wbSafeRun("xueqiuWide", applyXqWide);
     }, 3000);
     var offMutation = onBodyMutation(function () {
       // 重渲染把布局容器换掉时 data-wb-xq-scope 会跟着消失，类名规则随即失效，
       // 右栏会露出来直到下一轮防抖（500ms）才补回来——这正是「偶尔闪一下」的来源。
       // isConnected 是 O(1)，发现旧容器已脱离文档就当场补标记，不等防抖。
       if (xqScopeEl && !xqScopeEl.isConnected) {
-        try {
+        wbSafeRun("xueqiuWide", function () {
           ensureXqWideCss();
           xqEnsureScope();
-        } catch (e) { /* ignore */ }
+        });
       }
       scheduleXqWide();
     }, xqWideMutationsRelevant);
-    try { applyXqWide(); } catch (e) { /* ignore */ }
+    wbSafeRun("xueqiuWide", applyXqWide);
     return function () {
       if (typeof offNav === "function") offNav();
       offResize();
@@ -3650,11 +4000,11 @@
       document.removeEventListener("click", guardMarkUserAct, true);
       document.removeEventListener("keydown", guardMarkUserAct, true);
       cancelXqWideSchedule();
-      guardBusy = false;
-      try {
+      cancelGuardRestore();
+      wbSafeRun("xueqiuWide", function () {
         xqMarkCleanup();
         xqRemoveWideCss();
-      } catch (e) { /* ignore */ }
+      });
     };
   }
 
@@ -3680,17 +4030,40 @@
   var guardLastHref = "";   // 最近一次已知地址
   var guardBusy = false;    // 正在还原，期间不处理自身产生的滚动
   var guardTripped = 0;     // 命中次数（仅用于首次提示）
+  var guardRestoreTimer = null;
+
+  function guardScheduleRestore(fn, ms) {
+    if (guardRestoreTimer) clearTimeout(guardRestoreTimer);
+    guardRestoreTimer = setTimeout(function () {
+      guardRestoreTimer = null;
+      fn();
+    }, ms);
+  }
+
+  function cancelGuardRestore() {
+    if (guardRestoreTimer) {
+      clearTimeout(guardRestoreTimer);
+      guardRestoreTimer = null;
+    }
+    guardBusy = false;
+  }
 
   function guardRestore(targetY) {
     guardBusy = true;
     var tries = 0;
+    var href = location.href;
     (function restore() {
+      if (!isModuleEnabledHere("xueqiuWide") || location.href !== href) {
+        guardBusy = false;
+        return;
+      }
       tries++;
       window.scrollTo(0, targetY);
       var y = window.pageYOffset || document.documentElement.scrollTop || 0;
-      if (Math.abs(y - targetY) > 8 && tries < 12) { setTimeout(restore, 100); return; }
-      setTimeout(function () {
+      if (Math.abs(y - targetY) > 8 && tries < 12) { guardScheduleRestore(restore, 100); return; }
+      guardScheduleRestore(function () {
         guardBusy = false;
+        if (location.href !== href) return;
         guardLastY = window.pageYOffset || document.documentElement.scrollTop || 0;
         guardLastH = document.documentElement.scrollHeight || 0;
       }, 200);
@@ -3821,7 +4194,12 @@
   var XQNAV_MAX_TEXT_NODES = 20000; // 单次扫描的文本节点上限，防异常长页面拖死
 
   var xqnavBox = null;      // 最近一次确认的导航列（站点重渲染会换节点，用 isConnected 判活）
-  var xqnavTimer = null;    // DOM 变更合并定时的句柄（停用时取消）
+  var xqnavFrame = wbRafThrottle(function () {
+    wbSafeRun("xueqiuWide", function () { xqnavApply(true); });
+  });
+  var xqnavDebounced = wbDebounce(function () {
+    xqnavFrame();
+  }, 400);
   var xqnavFindMiss = 0;    // 连续没找到导航列的次数（用于退避）
   var xqnavNextFindAt = 0;  // 下一次允许整页查找的时间点
 
@@ -3870,9 +4248,9 @@
     return hits;
   }
 
-  function xqnavLeaves(root, label) {
+  function xqnavLeavesFrom(all) {
     // 只保留最内层：外层包装的文字和子孙相同，隐藏它等于隐藏整个导航列
-    var all = xqnavScanText(root, [label])[label];
+    all = all || [];
     var out = [];
     for (var i = 0; i < all.length; i++) {
       var hasInner = false;
@@ -3899,16 +4277,8 @@
     var leaves = [];
     for (var k = 0; k < XQNAV_ANCHOR.length; k++) {
       var label = XQNAV_ANCHOR[k];
-      var list = hits[label];
       // 同一段文字会命中外层包装，取最内层那个（不包含其他同标签命中项）
-      var pick = null;
-      for (var a = 0; a < list.length; a++) {
-        var hasInner = false;
-        for (var b = 0; b < list.length; b++) {
-          if (list[b] !== list[a] && list[a].contains(list[b])) { hasInner = true; break; }
-        }
-        if (!hasInner && xqnavInnermost(list[a])) { pick = list[a]; break; }
-      }
+      var pick = xqnavLeavesFrom(hits[label])[0] || null;
       if (pick) leaves.push(pick);
     }
     // 至少两个不同锚点才认：单个锚点无从判断「公共祖先」是不是导航列
@@ -3977,9 +4347,11 @@
       xqnavFindMiss = 0;
       xqnavNextFindAt = 0;
     }
+    // 一次 TreeWalker 同时收集全部隐藏标签，避免每个标签各遍历整棵导航子树
+    var hits = xqnavScanText(xqnavBox, XQNAV_HIDE);
     for (var i = 0; i < XQNAV_HIDE.length; i++) {
       var label = XQNAV_HIDE[i];
-      var leaves = xqnavLeaves(xqnavBox, label);
+      var leaves = xqnavLeavesFrom(hits[label]);
       for (var j = 0; j < leaves.length; j++) {
         var row = xqnavRow(leaves[j], xqnavBox, label);
         if (row && row.getAttribute("data-wb-xqnav") !== "1") {
@@ -4001,19 +4373,12 @@
   }
 
   function xqnavCancelSchedule() {
-    if (xqnavTimer) { clearTimeout(xqnavTimer); xqnavTimer = null; }
+    xqnavDebounced.cancel();
+    xqnavFrame.cancel();
   }
 
   function xqnavSchedule() {
-    if (xqnavTimer) return;
-    xqnavTimer = setTimeout(function () {
-      xqnavTimer = null;
-      if (typeof requestAnimationFrame === "function") {
-        requestAnimationFrame(function () { try { xqnavApply(true); } catch (e) { /* ignore */ } });
-      } else {
-        try { xqnavApply(true); } catch (e) { /* ignore */ }
-      }
-    }, 400);
+    xqnavDebounced();
   }
 
   // 变更相关性：导航列已定位且仍在文档中时，只有列内部的元素增删可能改变
@@ -4042,17 +4407,17 @@
     // 明显 DOM 变动信号」的补渲染
     var offTask = everyTask(function () {
       if (!document.getElementById(HOST_ID)) return;
-      try { xqnavApply(); } catch (e) { /* ignore */ }
+      wbSafeRun("xueqiuWide", function () { xqnavApply(); });
     }, 6000);
     var offResize = observeLayoutResize(function () { xqnavSchedule(); });
     var offMutation = onBodyMutation(function () { xqnavSchedule(); }, xqnavMutationsRelevant);
-    try { xqnavApply(true); } catch (e) { /* ignore */ }
+    wbSafeRun("xueqiuWide", function () { xqnavApply(true); });
     return function () {
       offResize();
       offTask();
       offMutation();
       xqnavCancelSchedule();
-      try { xqnavRestore(); } catch (e) { /* ignore */ }
+      wbSafeRun("xueqiuWide", xqnavRestore);
     };
   }
 
@@ -4141,8 +4506,8 @@
     // 旧版默认 0（X 原生 600px）一次性迁移到 720，升级后再手动设 0 保持不变
     migrate: function (m, ctx) {
       if (ctx && ctx.upgrading) {
-        var w = parseFloat(m.mainWidth);
-        if (!isFinite(w) || w === 0) m.mainWidth = 720;
+        var w = parseFiniteNumber(m.mainWidth);
+        if (w === null || w === 0) m.mainWidth = 720;
       }
       return m;
     },
@@ -4378,7 +4743,6 @@
     tag: "zhihuWide"
   });
 
-  var zhScheduleTimer = null; // DOM 变更合并定时的句柄（停用时取消）
   var zhCheckAt = 0;        // 上次标记复检时间
   var zhScanAt = 0;         // 上次几何扫描时间
   var zhScanHit = false;    // 上次扫描是否命中（未命中降频）
@@ -4388,6 +4752,10 @@
   var zhLastRoute = null;   // 最近一次应用样式时的路由（pathname + search）
   var zhAnticipateTimer = null; // 点击问题链接预置路由标记后的校验定时器
   var zhRouteGraceUntil = 0; // 路由切换后的宽限期：期间 DOM 变更立即应用，不等防抖
+  var zhMeasureDirty = true; // 尺寸 / 路由变化后需要重新测量头部与主列
+  var zhMeasuredRow = null;
+  var zhMeasuredHead = null;
+  var zhMeasuredMain = null;
   var zhDiagEvents = [];    // 诊断事件环形缓冲（路由 / 应用状态变化各记一条）
   var zhDiagLastKey = "";   // 上一条诊断事件的去重 key
   var WB_CSS_ZHIHU_BASE = "/* ==========================================================\n * 知乎模块基础样式（构建时编译为 WB_CSS_ZHIHU_BASE）\n * 占位符 __ZH_xxx__ 由 zhihu-style.js 的 zhBaseCssText() 按结构契约表替换\n * ========================================================== */\n\n/* 新版问题页顶栏内的 .PageHeader（滚动吸顶副本）：绝对定位容器原生从 Logo\n * 右侧（x=83）开始、父级顶栏内容行比可视版心多出滚动条宽（负外边距补偿）；\n * 宽度设为 --wb-zh-w，左边界优先用实测 --wb-zh-qhead-left 对齐回答主列，\n * 尚未测量时按「(父宽 - 滚动条补偿 - 配置宽) / 2」兜底。\n * 注意 .PageHeader 也是用户主页等页面吸顶头部的通用容器类名：这里的宽度 /\n * 居中规则仅适用于问题页，否则会把个人主页顶栏插槽压窄成内容宽导致操作按钮换行 */\nhtml[data-wb-zh-q=\"1\"] header.LeanAppHeaderBar > div > div:has(.PageHeader){left:var(--wb-zh-qhead-left,calc((100% - var(--wb-zh-sbw,0px) - var(--wb-zh-w)) / 2))!important;right:auto!important;width:var(--wb-zh-w)!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;transform:none!important;}\nhtml[data-wb-zh-q=\"1\"] header.LeanAppHeaderBar .PageHeader{left:0!important;right:0!important;width:auto!important;max-width:none!important;min-width:0!important;box-sizing:border-box!important;}\n/* 个人主页吸顶头部展开时（隐藏左导航后内容列会贴近左侧 Logo），与站点旧顶栏\n * 一致：隐藏站点 Logo，避免头像 / 头部背景与 Logo 重叠裁切 */\nheader.LeanAppHeaderBar > div:has(.PageHeader.is-shown .ProfileMain-header) > a[aria-label=\"知乎\"]{display:none!important;}\n/* 吸顶头部操作按钮不参与收缩，窄视口时让标签栏内部横向滚动，避免两个按钮被压成两行 */\nheader.LeanAppHeaderBar .PageHeader .ProfileMain-header .ProfileMain-contents{min-width:0!important;}\nheader.LeanAppHeaderBar .PageHeader .ProfileMain-header .ProfileMain-tabsWrapper{flex:0 1 656px!important;min-width:0!important;}\nheader.LeanAppHeaderBar .PageHeader .ProfileMain-header .ProfileMain-tabs{width:100%!important;max-width:656px!important;}\nheader.LeanAppHeaderBar .PageHeader .ProfileMain-header .ProfileMain-buttons{flex:0 0 auto!important;}\n/* 隐藏左侧导航后 --sidenav-width 归零，窄视口 / 内容接近视口宽时顶栏导航的 spacer 收成 0，\n * 「关注 / 热榜」等导航会顶到左侧 Logo 上；给顶栏内容行补足 Logo 右侧 8px 最小空隙，\n * 宽屏时此值为 0，不影响导航与正文列对齐 */\nhtml[data-wb-zh-new=\"1\"] header.LeanAppHeaderBar > div > div:first-of-type:not(:has(.PageHeader)){padding-left:max(0px,calc(72px - var(--sidenav-width) - var(--container-main-column-padding-x, 0px) - (100vw - 80px - var(--sidenav-width) - var(--container-width)) / 2))!important;}\n\n/* 精确类名隐藏右侧栏；几何兜底标记 [data-wb-zh-side] 同步隐藏 */\n__ZH_SIDE_SEL__{display:none!important;}\n[data-wb-zh-side]{display:none!important;}\n/* 兜底标记为原 display:block 的主栏改为 flow-root 重建 BFC */\n[data-wb-zh-main=\"block\"]{display:flow-root!important;}\n\n/* 左侧导航永久隐藏：旧版用 visibility 保留原生占位（--sidenav-width 参与版心计算），\n * 放开裁剪/层叠上下文便于内部创作按钮 fixed 到右下角 */\nhtml[data-wb-zh-nav=\"hide\"] aside:has(nav){visibility:hidden!important;pointer-events:none!important;overflow:visible!important;transform:none!important;filter:none!important;perspective:none!important;contain:none!important;will-change:auto!important;z-index:2147482000!important;}\nhtml[data-wb-zh-nav=\"hide\"] aside:has(nav) > div,\nhtml[data-wb-zh-nav=\"hide\"] aside:has(nav) nav{overflow:visible!important;transform:none!important;filter:none!important;perspective:none!important;contain:none!important;will-change:auto!important;}\n/* 新版 UI 左栏宽度由 --sidenav-width 参与布局，归零并收掉自身宽度（不依赖 data-wb-zh-new，预注入阶段即生效） */\nhtml[data-wb-zh-nav=\"hide\"]{--sidenav-width:0px!important;}\nhtml[data-wb-zh-nav=\"hide\"] aside:has(nav){width:0!important;min-width:0!important;max-width:0!important;flex:0 0 0!important;padding-left:0!important;padding-right:0!important;margin-left:0!important;margin-right:0!important;border-left:0!important;border-right:0!important;box-sizing:border-box!important;}\n\n/* 新版 UI 外壳（左侧导航 + 间隔 + 内容容器 + 右栏）：主内容区占满整行，左栏槽位零宽，其余占位项隐藏 */\nhtml[data-wb-zh-new=\"1\"] [data-wb-zh-shell=\"1\"]{display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;gap:0!important;column-gap:0!important;width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box!important;overflow-x:clip!important;}\nhtml[data-wb-zh-new=\"1\"] [data-wb-zh-shell=\"1\"] > [data-wb-zh-main-shell=\"1\"]{flex:1 1 100%!important;width:100%!important;min-width:0!important;max-width:100%!important;margin-left:0!important;margin-right:0!important;}\nhtml[data-wb-zh-new=\"1\"] [data-wb-zh-rail-slot=\"1\"]{flex:0 0 0!important;width:0!important;min-width:0!important;max-width:0!important;height:0!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;overflow:hidden!important;pointer-events:none!important;}\nhtml[data-wb-zh-new=\"1\"] [data-wb-zh-shell-extra=\"1\"]{display:none!important;}\n\n/* 左导航里的原生创作按钮：在 hidden 父级里重新可见，固定到右下角（原看山按钮位置） */\nhtml[data-wb-zh-nav=\"hide\"] aside:has(nav) [data-wb-zh-create=\"1\"]{visibility:visible!important;pointer-events:auto!important;position:fixed!important;right:24px!important;bottom:24px!important;left:auto!important;top:auto!important;margin:0!important;width:auto!important;min-width:0!important;max-width:none!important;height:auto!important;min-height:0!important;padding:10px 20px!important;border-radius:999px!important;box-sizing:border-box!important;z-index:2147483000!important;transform:none!important;opacity:1!important;box-shadow:0 6px 18px rgba(5,109,232,.32)!important;}\n/* 看山悬浮按钮隐藏，位置让给创作按钮（仅当已找到并标记原生创作按钮时才隐藏） */\nhtml[data-wb-zh-nav=\"hide\"]:has([data-wb-zh-create=\"1\"]) :is(__ZH_KANSHAN_SEL__){display:none!important;}\n\n/* 问题页内部仍按旧版心（约 694px）约束的子区块铺满所在容器 */\n__ZH_QUESTION_FILL_SEL__{width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;float:none!important;margin-left:0!important;margin-right:0!important;}\n/* 热榜列表 / 条目铺满内容宽度（原 .HotList-list / .HotItem 为定宽） */\n.HotList-list,.HotList .HotItem{width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;margin-left:0!important;margin-right:0!important;}\n\n/* 卡片式分隔：简约样式，每个回答 / 动态 / 热榜条目 / 搜索结果仅用圆角细边框与间距区分 */\nhtml[data-wb-zh-card=\"1\"] :is(.Topstory-mainColumn .TopstoryItem,.Question-mainColumn .List-item,.Question-mainColumn .AnswerCard,.QuestionPage .Card:has(.AnswerItem),[data-wb-zh-main] .List-item,[data-wb-zh-main] .AnswerCard,[data-wb-zh-main] .Card:has(.AnswerItem),.Profile-mainColumn .List-item,.ProfileMain .List-item,.SearchMain .SearchResult-Card,.HotList .HotItem,.HotList-list > section){border:1px solid rgba(128,128,128,.16)!important;border-radius:12px!important;margin-bottom:12px!important;padding:16px 18px!important;box-sizing:border-box!important;box-shadow:none!important;background-clip:padding-box!important;}\nhtml[data-wb-zh-card=\"1\"] .Topstory-mainColumn > .WriteArea{margin-bottom:12px!important;}\n";
@@ -4700,28 +5068,31 @@
   // （负外边距补偿），仅靠 50% 居中会偏右半个滚动条宽；写入 --wb-zh-sbw 供 CSS
   // 公式兜底（首帧 / SSR 阶段即可精确居中），并用 --wb-zh-qhead-left 实测对齐回答
   // 主列左边界（语义类名未出现时回退到 CSS 公式）
-  function zhSyncSbwVar() {
+  function zhMeasureLayout(force) {
     var root = document.documentElement;
     if (!root || !root.style) return;
-    var row = null;
+    var row = null, head = null, main = null;
     try { row = document.querySelector("header.LeanAppHeaderBar > div"); } catch (e) { row = null; }
-    if (!row) return;
-    var r = row.getBoundingClientRect();
-    var cw = root.clientWidth || 0;
-    var sbw = r.width - cw;
-    if (!(sbw > 0) || sbw > 80) sbw = 0;
-    var val = sbw.toFixed(1) + "px";
-    if (root.style.getPropertyValue("--wb-zh-sbw") !== val) {
-      root.style.setProperty("--wb-zh-sbw", val);
-    }
-  }
-
-  function zhSyncQuestionHeadOffset() {
-    var root = document.documentElement;
-    if (!root || !root.style) return;
-    zhSyncSbwVar();
-    var head = null;
     try { head = document.querySelector("header.LeanAppHeaderBar .PageHeader"); } catch (e) { head = null; }
+    try { main = document.querySelector(".Question-mainColumn"); } catch (e) { main = null; }
+    if (!force && !zhMeasureDirty &&
+        row === zhMeasuredRow && head === zhMeasuredHead && main === zhMeasuredMain) return;
+    zhMeasuredRow = row;
+    zhMeasuredHead = head;
+    zhMeasuredMain = main;
+    zhMeasureDirty = false;
+    if (row) {
+      var r = row.getBoundingClientRect();
+      var cw = root.clientWidth || 0;
+      var sbw = r.width - cw;
+      if (!(sbw > 0) || sbw > 80) sbw = 0;
+      var val = sbw.toFixed(1) + "px";
+      if (root.style.getPropertyValue("--wb-zh-sbw") !== val) {
+        root.style.setProperty("--wb-zh-sbw", val);
+      }
+    } else if (root.style.getPropertyValue("--wb-zh-sbw")) {
+      root.style.removeProperty("--wb-zh-sbw");
+    }
     var wrap = head && head.parentElement && head.parentElement.parentElement;
     var parent = wrap && wrap.parentElement;
     if (!parent) {
@@ -4732,7 +5103,6 @@
     }
     var pr = parent.getBoundingClientRect();
     var leftVal = "";
-    var main = document.querySelector(".Question-mainColumn");
     if (main) {
       var mr = main.getBoundingClientRect();
       if (mr.width > 0 && pr.width > 0) {
@@ -4749,6 +5119,14 @@
     }
   }
 
+  function zhSyncSbwVar(force) {
+    zhMeasureLayout(!!force);
+  }
+
+  function zhSyncQuestionHeadOffset(force) {
+    zhMeasureLayout(!!force);
+  }
+
   // 站内链接是否指向问题页（供共享 wbWatchLinks 判定）
   function zhIsQuestionUrl(url) {
     return /^\/question(?:\/|$)/.test((url && url.pathname) || "");
@@ -4762,7 +5140,7 @@
     var root = document.documentElement;
     if (root && root.getAttribute("data-wb-zh-q") !== "1") root.setAttribute("data-wb-zh-q", "1");
     // 预置滚动条补偿变量，新页面首帧的头部 CSS 公式即可对准回答列
-    try { zhSyncSbwVar(); } catch (err) { /* ignore */ }
+    wbSafeRun("xueqiuWide", function () { zhSyncSbwVar(true); });
     if (zhAnticipateTimer) clearTimeout(zhAnticipateTimer);
     zhAnticipateTimer = setTimeout(function () {
       zhAnticipateTimer = null;
@@ -4894,12 +5272,6 @@
   }
 
   /* ---------------- document-start 早期预注入 ---------------- */
-  // 早期配置解析与 defineModule 的 defaults / settings 共用同一份元数据（ZH_WIDE_*），
-  // 由核心 readEarlyModuleConfig 完成读取与校验，不再另写一份字段解析 / 范围夹取
-  function zhEarlyModuleConfig() {
-    return readEarlyModuleConfig("zhihuWide", ZH_WIDE_DEFAULTS, ZH_WIDE_SETTINGS);
-  }
-
   function zhTryEarlyCss(w) {
     if (!document.head) return false;
     zhEnsureBaseCss();
@@ -4907,32 +5279,30 @@
     return !!(document.getElementById(ZH_STYLE_ID) && document.getElementById(ZH_DYN_ID));
   }
 
-  // @run-at document-start：首帧前就写入关键样式（宽度变量 / 左导航隐藏 /
-  // 问题页与热榜铺满 / 卡片规则），并预置 html 标记，避免从热榜等页面进入
-  // 问题页时先闪现一帧原生布局
-  function zhEarlyBoot() {
-    if (!hostIs("zhihu.com")) return;
-    var m = zhEarlyModuleConfig();
-    if (!m) return;
+  function zhApplyEarly(m) {
     var root = document.documentElement;
-    if (!root) return;
+    if (!root) return false;
     if (m.hideSideNav) zhNavAttr("hide");
     if (m.cardStyle && !root.hasAttribute("data-wb-zh-card")) {
       root.setAttribute("data-wb-zh-card", "1");
     }
     zhSyncQuestionFlag(); // 首屏 SSR 阶段语义类名未出现，宽度 / 头部规则挂在路由标记上
-    try { zhSyncSbwVar(); } catch (e) { /* ignore */ }
+    wbSafeRun("xueqiuWide", function () { zhSyncSbwVar(); });
     zhLastRoute = wbRouteKey();
-    if (zhTryEarlyCss(m.contentWidth)) return;
-    var tries = 0;
-    var timer = setInterval(function () {
-      tries++;
-      if (zhTryEarlyCss(m.contentWidth) || tries > 300) clearInterval(timer);
-    }, 10);
-    document.addEventListener("DOMContentLoaded", function () {
-      clearInterval(timer);
-      zhTryEarlyCss(m.contentWidth);
-    }, { once: true });
+    return zhTryEarlyCss(m.contentWidth);
+  }
+
+  // @run-at document-start：首帧前就写入关键样式（宽度变量 / 左导航隐藏 /
+  // 问题页与热榜铺满 / 卡片规则），并预置 html 标记，避免从热榜等页面进入
+  // 问题页时先闪现一帧原生布局。路径排除 / 根节点尚未创建时的重试统一交给
+  // 核心早期启动器，避免各模块重复维护一套时序逻辑
+  function zhEarlyBoot() {
+    bootEarlyModule("zhihuWide", {
+      defaults: ZH_WIDE_DEFAULTS,
+      settings: ZH_WIDE_SETTINGS,
+      hostOk: function () { return hostIs("zhihu.com"); },
+      apply: zhApplyEarly
+    });
   }
 
   zhEarlyBoot();
@@ -4989,6 +5359,13 @@
     });
   }
 
+  var zhApplyFrame = wbRafThrottle(function () {
+    wbSafeRun("xueqiuWide", zhApply);
+  });
+  var zhApplyDebounced = wbDebounce(function () {
+    zhApplyFrame();
+  }, 500);
+
   function zhRemoveAll() {
     zhGeo.clearAll();
     zhClearShellMarks();
@@ -5018,6 +5395,10 @@
     zhScanAt = 0;
     zhScanHit = false;
     zhDisplayDirty = true;
+    zhMeasureDirty = true;
+    zhMeasuredRow = null;
+    zhMeasuredHead = null;
+    zhMeasuredMain = null;
     zhDiagEvents = [];
     zhDiagLastKey = "";
   }
@@ -5032,6 +5413,7 @@
     if (route !== zhLastRoute) {
       zhLastRoute = route;
       zhDisplayDirty = true;
+      zhMeasureDirty = true;
       zhCheckAt = 0;
       zhScanAt = 0;
     }
@@ -5041,7 +5423,7 @@
     zhSyncNavMode();
     zhSyncCardMode();
     zhSyncQuestionFlag();
-    zhSyncQuestionHeadOffset();
+    zhSyncQuestionHeadOffset(false);
     zhRecordDiagEvent("apply");
     // 用户滚动 / 触底加载期间不改写布局，停手 0.5s 后再补做；路由切换（displayDirty）
     // 时不等滚动停止，立即收口外壳，避免新页面首帧闪现原生布局
@@ -5070,7 +5452,8 @@
   }
 
   function zhCancelSchedule() {
-    if (zhScheduleTimer) { clearTimeout(zhScheduleTimer); zhScheduleTimer = null; }
+    zhApplyDebounced.cancel();
+    zhApplyFrame.cancel();
   }
 
   // 周期兜底看门狗：稳定页面不再重复执行完整 zhApply（多次 querySelectorAll +
@@ -5094,22 +5477,17 @@
     var path = wbRouteKey();
     if (path !== zhLastRoute) {
       // 路由刚切换：跳过防抖立即应用，新页面首帧即套用宽度 / 外壳收口
+      zhCancelSchedule();
       zhOnRouteChange();
       zhRouteGraceUntil = Date.now() + 1200;
       return;
     }
     if (Date.now() < zhRouteGraceUntil) {
-      zhCancelSchedule();
-      try { zhApply(); } catch (e) { /* ignore */ }
+      zhApplyDebounced.cancel();
+      zhApplyFrame();
       return;
     }
-    if (zhScheduleTimer) return;
-    zhScheduleTimer = setTimeout(function () {
-      zhScheduleTimer = null;
-      var run = function () { try { zhApply(); } catch (e) { /* ignore */ } };
-      if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
-      else run();
-    }, 500);
+    zhApplyDebounced();
   }
 
   function zhOnRouteChange(source) {
@@ -5120,13 +5498,14 @@
     // 同页 Tab 切换（关注 ↔ 推荐 ↔ 热榜、用户主页 / 搜索分类 Tab 等）站点不会
     // 重置滚动位置，切过去后主动回到顶部；前进 / 后退（popstate）保留原行为
     if (source !== "popstate" && zhIsTabSwitchRoute(prevRoute, path)) {
-      try { zhScrollToTop(); } catch (e) { /* ignore */ }
+      wbSafeRun("xueqiuWide", zhScrollToTop);
     }
     zhDisplayDirty = true;
+    zhMeasureDirty = true;
     zhCheckAt = 0;
     zhScanAt = 0;
     zhRecordDiagEvent("route");
-    try { zhApply(); } catch (e) { /* ignore */ }
+    wbSafeRun("xueqiuWide", zhApply);
   }
   /* ---------------- 结构契约自检与诊断快照 ---------------- */
   function zhRectBrief(el) {
@@ -5291,6 +5670,7 @@
     zhScanAt = 0;
     zhScanHit = false;
     zhDisplayDirty = true;
+    zhMeasureDirty = true;
     zhLastRoute = location.pathname + location.search;
     var zhOffRoutes = wbWatchRoutes(function (source) { zhOnRouteChange(source); });
     var zhOffLinks = wbWatchLinks(zhIsQuestionUrl, zhOnQuestionLinkClick);
@@ -5298,13 +5678,14 @@
     zhPublishDiag(true);
     var offResize = observeLayoutResize(function () {
       zhDisplayDirty = true;
+      zhMeasureDirty = true;
       zhSchedule();
     });
     var offTask = everyTask(function () {
-      try { zhWatchdog(); } catch (e) { /* ignore */ }
+      wbSafeRun("xueqiuWide", zhWatchdog);
     }, 4000);
     var offMutation = onBodyMutation(function () { zhSchedule(); }, zhMutationsRelevant);
-    try { zhApply(); } catch (e) { /* ignore */ }
+    wbSafeRun("xueqiuWide", zhApply);
     return function () {
       offResize();
       offTask();
@@ -5318,7 +5699,7 @@
       zhOffLinks();
       zhOffRoutes();
       zhPublishDiag(false);
-      try { zhRemoveAll(); } catch (e) { /* ignore */ }
+      wbSafeRun("xueqiuWide", zhRemoveAll);
     };
   }
 
@@ -5331,7 +5712,7 @@
     defaults: ZH_WIDE_DEFAULTS,
     // 旧版默认宽度 800 一次性迁移到新默认 850（升级后再手动设 800 保持不变）
     migrate: function (m, ctx) {
-      var w = (typeof m.contentWidth === "number") ? m.contentWidth : parseFloat(m.contentWidth);
+      var w = parseFiniteNumber(m.contentWidth);
       if (ctx.upgrading && w === 800) m.contentWidth = 850;
       return m;
     },
@@ -5342,12 +5723,14 @@
     activate: activateZhihuWide,
     refresh: function () {
       zhDisplayDirty = true;
+      zhMeasureDirty = true;
       zhCheckAt = 0;
       zhScanAt = 0;
       zhApply();
     },
     onResize: function () {
       zhDisplayDirty = true;
+      zhMeasureDirty = true;
       zhSchedule();
     }
   });
@@ -6269,17 +6652,20 @@
         }
       }
     });
-    saveConfig();
-    setDirtyHint(false);
+    var persisted = saveConfig();
+    setDirtyHint(!persisted);
     wbApplyUiTheme(); // 主题可能刚改：立即应用到已打开的界面
     syncModuleLifecycle(); // 新启用的模块开始激活，已关闭的模块撤销任务 / 监听 / 样式
     MODULE_DEFS.forEach(function (def) {
       if (!isModuleActive(def.id)) return;
-      try { if (def.refresh) def.refresh(); } catch (e) { /* ignore */ }
+      if (def.refresh) wbSafeRun("panel", def.refresh);
     });
     refreshSiteStatus();
-    wbDebug("ui", "设置已保存", { fixed: fixed, theme: config.theme, debug: config.debug });
-    toast(fixed ? "已按允许范围修正 " + fixed + " 项设置" : "设置已保存");
+    wbDebug("ui", persisted ? "设置已保存" : "设置写入失败", {
+      fixed: fixed, theme: config.theme, debug: config.debug
+    });
+    if (!persisted) toast("设置已应用，但写入存储失败，刷新后可能丢失");
+    else toast(fixed ? "已按允许范围修正 " + fixed + " 项设置" : "设置已保存");
   }
   /* ==========================================================
    * 十六（续）、设置面板 · 配置管理
@@ -6288,16 +6674,17 @@
   // 应用一份新的完整配置（导入 / 恢复默认共用）：归一化 → 写回存储 → 主题 / 模块生命周期刷新
   function applyReplacedConfig(next, okMsg) {
     config = normalizeConfig(next);
-    saveConfig();
+    var persisted = saveConfig();
     wbApplyUiTheme();
     syncModuleLifecycle();
     MODULE_DEFS.forEach(function (def) {
       if (!isModuleActive(def.id)) return;
-      try { if (def.refresh) def.refresh(); } catch (e) { wbReportError("panel", e); }
+      if (def.refresh) wbSafeRun("panel", def.refresh);
     });
     panelExpand = Object.create(null);
     openPanel();
-    toast(okMsg);
+    if (!persisted) setDirtyHint(true);
+    toast(persisted ? okMsg : "配置已应用，但写入存储失败，刷新后可能丢失");
   }
 
   function exportConfigFile() {
@@ -6381,12 +6768,29 @@
   /* ==========================================================
    * 十七、初始化
    * ========================================================== */
-  // 同一页面已有其它「网页助手」变体（聚合版 / 平台专版）在运行时整体让位：
-  // 各变体共用宿主 id 与页面标记，重复初始化会互相覆盖样式、面板与监听
-  var WB_BOOT_TAKEN = !!document.getElementById(HOST_ID);
+  // 站点动态切换深浅色（class / data-theme / style 变化）时同步自动主题；
+  // 手动 light / dark 不受影响，rAF 合并避免页面批量改属性时重复计算。
+  function wbWatchPageTheme() {
+    if (typeof MutationObserver !== "function" || !document.documentElement) return;
+    var scheduleTheme = wbRafThrottle(function () {
+      if (config && config.theme === "auto") wbApplyUiTheme();
+    });
+    var observer = new MutationObserver(function () { scheduleTheme(); });
+    var opts = {
+      attributes: true,
+      attributeFilter: ["class", "style", "data-theme", "data-color-scheme", "data-color-mode", "data-mode"]
+    };
+    try {
+      observer.observe(document.documentElement, opts);
+      if (document.body) observer.observe(document.body, opts);
+    } catch (e) { /* ignore */ }
+  }
 
   function init() {
-    if (WB_BOOT_TAKEN) return;
+    // 同一页面已有其它「网页助手」变体在运行时整体让位。检查必须放在真正初始化
+    // 时而不是脚本求值时：所有变体都声明 @run-at document-start，此时宿主尚未创建，
+    // 只在求值阶段检查会让先/后加载的两个变体同时通过并重复挂载模块与菜单。
+    if (document.getElementById(HOST_ID)) return;
     var ver = "?";
     try {
       ver = (typeof GM_info === "object" && GM_info && GM_info.script) ? GM_info.script.version : "?";
@@ -6399,7 +6803,11 @@
       }
     } catch (e) { /* ignore */ }
     ensureShadowRoot();
+    if (!shadow) return;
     mountAll();
+    // 菜单在确认取得宿主所有权后注册，避免互斥失败的变体仍留下菜单项
+    WB_MENU_ITEMS.forEach(function (item) { GM_registerMenuCommand(item.label, item.run); });
+    GM_registerMenuCommand("⚙️ 设置 / 管理黑名单", function () { openPanel(); });
 
     // 系统配色变化时重算自动主题（手动 light / dark 不受影响）
     try {
@@ -6412,6 +6820,7 @@
         }
       }
     } catch (e) { /* ignore */ }
+    wbWatchPageTheme();
 
     // 只保留声明了对应钩子的模块，且只在模块处于激活状态时派发
     var scrollHooks = MODULE_DEFS.filter(function (def) { return typeof def.onScroll === "function"; });
@@ -6423,7 +6832,7 @@
       if (uiCheckRaf) return;
       uiCheckRaf = requestAnimationFrame(function () {
         uiCheckRaf = 0;
-        try { ensureUI(); } catch (e) { /* ignore */ }
+        wbSafeRun("ui", ensureUI);
       });
     }
     window.addEventListener("scroll", function () {
@@ -6433,28 +6842,20 @@
       for (var i = 0; i < scrollHooks.length; i++) {
         var def = scrollHooks[i];
         if (!isModuleActive(def.id)) continue;
-        try { def.onScroll(); } catch (e) { /* ignore */ }
+        wbSafeRun("scroll:" + def.id, def.onScroll);
       }
     }, { passive: true });
     window.addEventListener("resize", function () {
       for (var i = 0; i < resizeHooks.length; i++) {
         var def = resizeHooks[i];
         if (!isModuleActive(def.id)) continue;
-        try { def.onResize(); } catch (e) { /* ignore */ }
+        wbSafeRun("resize:" + def.id, def.onResize);
       }
     });
     document.addEventListener("keydown", function (e) {
       if (e.key === "Escape" && panel && panel.classList.contains("open")) closePanel();
     });
     wbDebug("init", "初始化完成", { version: ver, host: location.hostname });
-  }
-
-  if (!WB_BOOT_TAKEN) {
-    // 平台专版不包含回到顶部模块，不注册对应菜单项
-    if (typeof scrollToTop === "function") {
-      GM_registerMenuCommand("↑️ 回到顶部", function () { scrollToTop(); });
-    }
-    GM_registerMenuCommand("⚙️ 设置 / 管理黑名单", function () { openPanel(); });
   }
 
   if (document.readyState === "loading") {

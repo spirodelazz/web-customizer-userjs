@@ -916,15 +916,18 @@
         }
       }
     });
-    saveConfig();
-    setDirtyHint(false);
+    var persisted = saveConfig();
+    setDirtyHint(!persisted);
     wbApplyUiTheme(); // 主题可能刚改：立即应用到已打开的界面
     syncModuleLifecycle(); // 新启用的模块开始激活，已关闭的模块撤销任务 / 监听 / 样式
     MODULE_DEFS.forEach(function (def) {
       if (!isModuleActive(def.id)) return;
-      try { if (def.refresh) def.refresh(); } catch (e) { /* ignore */ }
+      if (def.refresh) wbSafeRun("panel", def.refresh);
     });
     refreshSiteStatus();
-    wbDebug("ui", "设置已保存", { fixed: fixed, theme: config.theme, debug: config.debug });
-    toast(fixed ? "已按允许范围修正 " + fixed + " 项设置" : "设置已保存");
+    wbDebug("ui", persisted ? "设置已保存" : "设置写入失败", {
+      fixed: fixed, theme: config.theme, debug: config.debug
+    });
+    if (!persisted) toast("设置已应用，但写入存储失败，刷新后可能丢失");
+    else toast(fixed ? "已按允许范围修正 " + fixed + " 项设置" : "设置已保存");
   }
