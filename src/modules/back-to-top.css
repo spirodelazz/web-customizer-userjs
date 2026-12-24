@@ -1,0 +1,14 @@
+/* 回到顶部悬浮球样式：只随「回到顶部」脚本装配，其它脚本没有该节点。
+   颜色变量（--wb-ball-bg / --wb-ring-track / --wb-accent）由 Shadow 的 :host 提供。 */
+#wb-ball{position:fixed;width:44px;height:44px;border-radius:50%;background:var(--wb-ball-bg);box-shadow:var(--wb-ball-shadow);cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:none;opacity:0;transform:translateY(14px) scale(.9);pointer-events:none;transition:opacity .25s ease,transform .25s ease;}
+#wb-ball.visible{opacity:.88;transform:translateY(0) scale(1);pointer-events:auto;}
+#wb-ball.visible:hover{opacity:1;transform:scale(1.06);}
+#wb-ball.dragging{transition:none;opacity:1;transform:scale(1.08);cursor:grabbing;}
+#wb-ball:focus-visible{outline:2px solid var(--wb-focus);outline-offset:2px;}
+#wb-ball svg{position:absolute;inset:0;width:100%;height:100%;}
+#wb-ball .ring-track{fill:none;stroke:var(--wb-ring-track);stroke-width:3;}
+#wb-ball .ring-bar{fill:none;stroke:var(--wb-accent);stroke-width:3;stroke-linecap:round;}
+#wb-ball .arrow{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:19px;font-weight:700;color:var(--wb-accent);line-height:1;padding-bottom:1px;}
+#wb-ball .gear{position:absolute;right:-3px;bottom:-3px;width:17px;height:17px;border-radius:50%;background:var(--wb-accent);color:#fff;font-size:10px;line-height:17px;text-align:center;opacity:0;transition:opacity .2s ease;pointer-events:auto;}
+#wb-ball.visible:hover .gear{opacity:1;}
+@media (prefers-reduced-motion:reduce){#wb-ball,#wb-ball.visible,#wb-ball.visible:hover,#wb-ball.dragging{transition:none;}#wb-ball.visible,#wb-ball.visible:hover,#wb-ball.dragging{transform:none;}}

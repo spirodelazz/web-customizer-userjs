@@ -21,6 +21,7 @@ var vm = require("vm");
 var Linter = require("eslint").Linter;
 var globals = require("globals");
 var moduleDocs = require("./scripts/module-docs.js");
+var moduleSpecs = require("./scripts/module-specs.js");
 
 var ROOT = __dirname;
 var SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
@@ -39,8 +40,10 @@ function readPackageVersion() {
   return pkg.version;
 }
 
-// 所有变体共用的框架分片（顺序即作用域声明顺序）
-var CORE_PARTS = [
+// 框架分片的规范顺序（顺序即作用域声明顺序）。
+// 每个脚本都是完整自包含的独立模板，因此只拼接自己真正用到的可选分片：
+// 首屏预注入 / 共享调度 / 路由订阅 / 几何识别不会无差别塞进每个产物。
+var CORE_ORDER = [
   "src/core/util.js",
   "src/core/registry.js",
   "src/core/diagnostics.js",
@@ -52,6 +55,43 @@ var CORE_PARTS = [
   "src/core/styles.js",
   "src/core/ui.js"
 ];
+// 每个目标都必须具备的基础分片
+var CORE_REQUIRED = [
+  "src/core/util.js",
+  "src/core/registry.js",
+  "src/core/diagnostics.js",
+  "src/core/timing.js",
+  "src/core/styles.js",
+  "src/core/ui.js"
+];
+// 可选核心能力：由各目标的 core 字段按需声明
+var CORE_OPTIONAL = {
+  earlyBoot: "src/core/early-boot.js",
+  scheduler: "src/core/scheduler.js",
+  routes: "src/core/route-watch.js",
+  geometry: "src/core/layout-geometry.js"
+};
+// 可选 CSS 分片：只有声明的目标携带；其它目标在头部后补一个空串常量，
+// 让共享代码里的常量引用始终有定义（构建期 no-undef 与运行期都成立）。
+var OPTIONAL_CSS = {
+  "src/modules/back-to-top.css": "WB_CSS_BACK_TO_TOP"
+};
+
+// 目标实际需要的框架分片：基础分片 + 声明的可选分片，按规范顺序过滤
+function corePartsFor(target) {
+  var enabled = Object.create(null);
+  CORE_REQUIRED.forEach(function (rel) {
+    enabled[rel] = true;
+  });
+  (target.core || []).forEach(function (key) {
+    var rel = CORE_OPTIONAL[key];
+    if (!rel) fail(target.out + "：未知的可选核心分片 " + key);
+    enabled[rel] = true;
+  });
+  return CORE_ORDER.filter(function (rel) {
+    return enabled[rel];
+  });
+}
 var TAIL_PARTS = [
   "src/core/panel.js",
   "src/core/panel-config.js",
@@ -66,7 +106,9 @@ var TARGETS = [
     id: "backtotop",
     out: "web-customizer-backtotop.user.js",
     header: "src/header-backtotop.user.js",
-    parts: ["src/modules/back-to-top.js"],
+    // 回到顶部只有 UI 与滚动逻辑：不需要调度器 / 路由 / 几何识别 / 首屏注入
+    core: [],
+    parts: ["src/modules/back-to-top.css", "src/modules/back-to-top.js"],
     modules: ["backToTop"],
     needsUnsafeWindow: false
   },
@@ -74,7 +116,10 @@ var TARGETS = [
     id: "bilibili",
     out: "web-customizer-bilibili.user.js",
     header: "src/header-bilibili.user.js",
+    // 视频页首屏注入 + 随机播放的 DOM 变更订阅 + 站内换集路由
+    core: ["earlyBoot", "scheduler", "routes"],
     parts: [
+      "src/modules/bili-util.js",
       "src/modules/bili-core.js",
       "src/modules/bili-pod.js",
       "src/modules/bili-list.js",
@@ -88,10 +133,13 @@ var TARGETS = [
     id: "xueqiu",
     out: "web-customizer-xueqiu.user.js",
     header: "src/header-xueqiu.user.js",
+    // 雪球是服务端渲染页面：不需要首屏预注入与路由订阅，保留调度与随机类名兜底
+    core: ["scheduler", "geometry"],
     // 共享选择器（xueqiu-common.js）必须排在雪球各分片之前；导航精简分片并入
     // 同一个 xueqiuWide 模块，不再单独注册模块 / 提供独立面板开关
     parts: [
       "src/modules/xueqiu-common.js",
+      "src/modules/xueqiu-util.js",
       "src/modules/xueqiu-wide.js",
       "src/modules/xueqiu-nav.js"
     ],
@@ -102,6 +150,8 @@ var TARGETS = [
     id: "x",
     out: "web-customizer-x.user.js",
     header: "src/header-x.user.js",
+    // 纯 CSS 方案：只需首屏预注入，无调度器 / 路由 / 几何识别
+    core: ["earlyBoot"],
     parts: ["src/modules/x-sidebar.js"],
     modules: ["xSidebarHide"],
     needsUnsafeWindow: false
@@ -110,6 +160,8 @@ var TARGETS = [
     id: "douyin",
     out: "web-customizer-douyin.user.js",
     header: "src/header-douyin.user.js",
+    // 首屏预注入 + 推广入口延迟渲染的 DOM 变更订阅；无路由与几何识别
+    core: ["earlyBoot", "scheduler"],
     parts: ["src/modules/douyin-wide.js"],
     modules: ["douyinWide"],
     needsUnsafeWindow: false
@@ -118,6 +170,8 @@ var TARGETS = [
     id: "zhihu",
     out: "web-customizer-zhihu.user.js",
     header: "src/header-zhihu.user.js",
+    // 首屏预注入 + 统一调度 + 路由订阅 + 随机类名几何兜底
+    core: ["earlyBoot", "scheduler", "routes", "geometry"],
     parts: [
       "src/modules/zhihu-contract.js",
       "src/modules/zhihu-base.css",
@@ -191,12 +245,16 @@ function injectVersion(header, rel, version) {
 }
 
 function assemble(target) {
-  var rels = [target.header].concat(CORE_PARTS, target.parts, TAIL_PARTS);
+  var rels = [target.header].concat(corePartsFor(target), target.parts, TAIL_PARTS);
   var texts = rels.map(readPart);
   if (texts[0].indexOf("// ==UserScript==") !== 0) {
     fail(target.out + "：第一个分片必须以 // ==UserScript== 开头");
   }
   texts[0] = injectVersion(texts[0], target.header, PROGRAM_VERSION);
+  Object.keys(OPTIONAL_CSS).forEach(function (rel) {
+    if (rels.indexOf(rel) >= 0) return;
+    texts[0] += "  var " + OPTIONAL_CSS[rel] + ' = "";\n';
+  });
   return { rels: rels, texts: texts, code: texts.join("") };
 }
 
@@ -370,14 +428,12 @@ function checkStyleIds(target, code) {
   if (host && seen[host[1]]) fail(target.out + "：样式表 id 与宿主 id 冲突：" + host[1]);
 }
 
-// 模块声明自检：在隔离上下文里执行产物（不触碰真实页面 / 存储），用 util.js 的
-// validateModuleSpecs 校验每个模块的 settings 与 defaults 对应关系及控件类型
+// 模块声明自检：在隔离上下文里执行产物（不触碰真实页面 / 存储）取出真实模块声明，
+// 再用构建期的 scripts/module-specs.js 校验 settings 与 defaults 的对应关系及控件类型。
+// 校验逻辑不进入产物：每个脚本都是独立模板，不为一次性构建检查付运行期体积。
 function checkModuleSpecs(target, code) {
   var probe = code.replace(/\}\)\(\);\s*$/, function () {
-    return (
-      "  globalThis.__wbDefs = MODULE_DEFS;\n" +
-      "  globalThis.__wbValidate = validateModuleSpecs;\n})();\n"
-    );
+    return "  globalThis.__wbDefs = MODULE_DEFS;\n})();\n";
   });
   if (probe === code) fail(target.out + "：产物结尾不是预期的 IIFE 收尾，无法执行模块声明自检");
   var sandbox = {
@@ -415,7 +471,7 @@ function checkModuleSpecs(target, code) {
   }
   var defs = sandbox.__wbDefs;
   if (!Array.isArray(defs) || !defs.length) fail(target.out + "：模块声明自检没有拿到任何模块定义");
-  var errs = sandbox.__wbValidate(defs);
+  var errs = moduleSpecs.validateModuleSpecs(defs);
   if (errs.length) fail(target.out + "：模块声明校验失败：\n  - " + errs.join("\n  - "));
   return defs;
 }

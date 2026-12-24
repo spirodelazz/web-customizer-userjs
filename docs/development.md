@@ -80,7 +80,7 @@ defineModule({
 
 - 模块内用 `isModuleEnabledHere("yourFeature")` 判定是否生效；黑名单、本机地址与作用域管控对新模块自动生效，激活 / 停用由框架按该判定自动对齐，模块无需在定时回调里反复自查开关。
 - `everyTask` / `onBodyMutation` 返回注销函数；无任务 / 无订阅时共享定时器与观察器自动停止。`mutationRelevant(records, opts)` 支持 `ignoreTargetSel`、`ignoreNodeSel`、`onlyInside`（只看某元素内部）与 `force`（优先强制判定相关）。
-- `defaults` 的每个设置项如需在面板展示，必须在 `settings` 中声明（`number` 需 `min / max / step`，`boolean` 存 `true / false`，`select` 需 `options`）；`src/core/util.js` 的 `validateModuleSpecs` 会在构建与单测中校验声明自洽。
+- `defaults` 的每个设置项如需在面板展示，必须在 `settings` 中声明（`number` 需 `min / max / step`，`boolean` 存 `true / false`，`select` 需 `options`）；`scripts/module-specs.js` 的 `validateModuleSpecs` 会在构建与单测中校验声明自洽，该模块只服务构建与测试，不进入任何用户脚本产物。
 - 新增模块后：在 `build.js` 的对应 `TARGETS.parts` 加入分片、更新 `modules` 清单；在 `diagnostic/_harness.py` 的 `DEFAULT_CONFIG` 同步默认值（构建断言校验一致）；更新 `docs/usage.md` 功能表并运行 `npm run docs:gen` 生成设置表。
 
 ## 新增平台专版
@@ -93,14 +93,16 @@ defineModule({
 ## 测试体系
 
 - **单元测试**（`test/`）：
-  - `util.test.js`：纯函数（域名匹配、本机判定、列表归一、设置校验、雪球导航文本匹配等）；
+  - `util.test.js`：全站通用纯函数（域名匹配、本机判定、列表归一、设置校验等）；
+  - `bili-util.test.js` / `xueqiu-util.test.js`：平台专用纯函数（B 站集数标识与顺序打乱、雪球导航文字判定）；
+  - `module-specs.test.js`：构建期模块声明校验（不进产物）；
   - `modules.test.js`：构建产物中的模块声明、配置迁移矩阵（v1 扁平 / v2 无 schema / 当前 schema / 幂等）、迁移钩子归属、旧字段回收、平台专版清单与独立配置读写；
   - `scheduler.test.js`：`everyTask` 去重与停表、`onBodyMutation` 单观察器 / 过滤 / 异常兜底 / 注销断开；
   - `bili-list.test.js`：列表随机播放的完整分页、失败不落状态、取消中止与离开路由后不写入；
   - `timing.test.js`：`wbDebounce` / `wbThrottle` / `wbRafThrottle` 的合并语义与取消；
   - `version.test.js`：`set-version.js` 纯函数与版本单一来源一致性。
 - **浏览器冒烟**（`diagnostic/smoke/`）：共享几何识别（含知乎新版 UI 问题页 / 用户主页与旧版问题页）、模块生命周期、DOM 变更过滤、界面偏好（主题 / 焦点 / 调试 / 面板保存越界修正）、通用回到顶部与平台专版共存、雪球内容偏移修复、真实 DOM 快照回归（`diagnostic/snapshots/*.json`，用 `diagnostic/live/capture-dom-snapshot.js` 在登录态页面脱敏采集）；需要 Python 3 + `pip install playwright`，本地有 Chrome / Edge 时复用，否则回退 Playwright 自带 Chromium，可用 `WB_SMOKE_BROWSER=firefox|webkit` 切换内核。断言收集 / 汇总 / `wait_for` 与按域名注入对应脚本的公共逻辑统一在 `diagnostic/_harness.py`（`make_checker` / `summary` / `wait_for` / `script_path_for_host`）。脚本清单与说明见 [diagnostic/README.md](../diagnostic/README.md)。
-- **质量门禁**：`npm run lint`（ESLint，按分片自动收集跨分片声明与 CSS 常量）、`npm run lint:py`（ruff，配置见 `pyproject.toml`，历史 `diagnostic/archive/` 不纳入）、`npm run test:coverage`（Node 内置覆盖率，行覆盖率阈值 80%）；覆盖率只统计能被 Node 直接 `require` 的纯模块（`util.js` / `timing.js` / `set-version.js`），VM 中运行的构建产物由浏览器冒烟回归覆盖，二者不可互相替代。CI 在浏览器冒烟 job 额外执行 `python -m compileall -q diagnostic`。
+- **质量门禁**：`npm run lint`（ESLint，按分片自动收集跨分片声明与 CSS 常量）、`npm run lint:py`（ruff，配置见 `pyproject.toml`，历史 `diagnostic/archive/` 不纳入）、`npm run test:coverage`（Node 内置覆盖率，行覆盖率阈值 80%）；覆盖率只统计能被 Node 直接 `require` 的纯模块（`util.js` / `timing.js` / `bili-util.js` / `xueqiu-util.js` / `module-specs.js` / `set-version.js`），VM 中运行的构建产物由浏览器冒烟回归覆盖，二者不可互相替代。CI 在浏览器冒烟 job 额外执行 `python -m compileall -q diagnostic`。
 - 修改页面选择器或模块行为时，优先在对应冒烟脚本补一条本地夹具断言，避免依赖线上页面（真实站点脚本放在 `diagnostic/live/`，一次性排查脚本放在 `diagnostic/archive/`）。
 
 ## 项目结构
@@ -116,7 +118,7 @@ web-customizer-userjs/
 │   ├── header-douyin.user.js        抖音专版头部
 │   ├── footer.user.js               扩展点说明 + IIFE 结尾
 │   ├── core/
-│   │   ├── util.js                  纯函数工具（域名匹配 / 设置校验 / 模块声明检查 / 集数标识等，可被单测直接 require）
+│   │   ├── util.js                  全站通用纯函数（域名匹配 / 列表归一 / 设置校验等，可被单测直接 require）
 │   │   ├── registry.js              模块注册表、配置存储与迁移、黑名单与站点判定、生命周期调度
 │   │   ├── diagnostics.js           调试日志、异常缓冲、wbSafeRun 与通用诊断快照
 │   │   ├── early-boot.js            页面级样式表写入与 document-start 首屏预注入
@@ -130,13 +132,16 @@ web-customizer-userjs/
 │   │   ├── panel-config.js          设置面板配置管理（导出 / 导入 / 恢复默认 / 配置替换）
 │   │   └── init.js                  初始化与油猴菜单
 │   └── modules/
-│       ├── back-to-top.js           回到顶部悬浮球（含 migrate 钩子校验 btnPos）
+│       ├── back-to-top.js           回到顶部悬浮球逻辑（含 migrate 钩子校验 btnPos）
+│       ├── back-to-top.css          悬浮球样式（编译为 WB_CSS_BACK_TO_TOP，只随回到顶部脚本装配）
+│       ├── bili-util.js             B 站专用纯函数（集数标识 / 视频键 / 顺序打乱，只随 B 站脚本装配）
 │       ├── bili-core.js             B站随机播放共享底座：按钮 / 播放器接管 / 页面注册
 │       ├── bili-pod.js              合集 / 分P 随机播放（/video/ 页）
 │       ├── bili-list.js             视频列表页随机播放（/list/<mid>）
 │       ├── bili-space.js            投稿页随机入口（space.bilibili.com）
 │       ├── bili-wide.js             B站视频页优化：隐藏右侧栏（弹幕列表 / 视频选集 / 推荐）并扩宽视频（document-start 预注入）
 │       ├── xueqiu-common.js         雪球模块共享选择器（忽略区域 / 变更过滤）
+│       ├── xueqiu-util.js           雪球专用纯函数（导航文字归一与匹配，只随雪球脚本装配）
 │       ├── xueqiu-wide.js           雪球优化：隐藏右侧栏并拉宽正文 + 防页面自动跳顶（含 scrollGuard 并入钩子）
 │       ├── xueqiu-nav.js            雪球优化内部子能力：精简左侧导航（随 xueqiuWide 开关生效）
 │       ├── x-sidebar.js             X（推特）隐藏右侧栏（document-start 预注入 + 面板开关）
@@ -156,6 +161,7 @@ web-customizer-userjs/
 │   ├── release-notes.js             从 CHANGELOG 抽取当前版本说明（Release workflow 用）
 │   ├── set-version.js               版本号唯一来源入口：同步 package.json / lock / README 徽章并校验 CHANGELOG
 │   ├── module-docs.js               模块总览 / 设置表生成逻辑（build.js 与 docs:gen 共用）
+│   ├── module-specs.js              构建期模块声明校验（不进产物，build.js 与单测共用）
 │   └── gen-module-docs.js           写入或校验 docs/settings.md 的模块与设置表
 ├── docs/
 │   ├── usage.md                     模块功能说明、常用操作、设置面板

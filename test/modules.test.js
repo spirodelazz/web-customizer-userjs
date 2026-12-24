@@ -6,6 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const util = require("../src/core/util.js");
+const moduleSpecs = require("../scripts/module-specs.js");
 
 const ARTIFACT = path.join(__dirname, "..", "web-customizer-backtotop.user.js");
 // 脚本变体清单：各自的模块集合与 @match（与 build.js 的 TARGETS 对应）
@@ -99,7 +100,7 @@ const SCHEMA = loadVariant("web-customizer-backtotop.user.js").__wbConfigSchema;
 test("构建产物：模块声明通过 validateModuleSpecs 校验", () => {
   const defs = loadModuleDefs();
   assert.ok(Array.isArray(defs) && defs.length === 7, "应解析到全部 7 个模块");
-  assert.deepEqual(util.validateModuleSpecs(defs), []);
+  assert.deepEqual(moduleSpecs.validateModuleSpecs(defs), []);
 });
 
 test("构建产物：知乎布尔设置声明与默认值一致", () => {
@@ -516,7 +517,7 @@ test("平台专版产物：只包含对应平台模块且 @match 限定平台域
     const src = fs.readFileSync(path.join(__dirname, "..", file), "utf8");
     const defs = loadSandbox({}, file).__wbDefs;
     assert.deepEqual(defs.map((d) => d.id).sort(), spec.ids.slice().sort(), file + " 模块清单");
-    assert.deepEqual(util.validateModuleSpecs(defs), [], file + " 模块声明");
+    assert.deepEqual(moduleSpecs.validateModuleSpecs(defs), [], file + " 模块声明");
     assert.ok(/^\/\/ @name\s+网页助手 · /m.test(src), file + " 应使用专版 @name");
     assert.ok(
       src.includes("// @downloadURL  ") && src.includes("/" + file + "\n"),
@@ -704,7 +705,7 @@ test("模块迁移钩子：归属模块定义且只处理自己的字段", () =>
   assert.equal(byId.xSidebarHide.migrate({ mainWidth: 900 }, { upgrading: true }).mainWidth, 900);
   assert.equal(byId.xSidebarHide.migrate({ mainWidth: 0 }, { upgrading: false }).mainWidth, 0);
   assert.equal(
-    util.validateModuleSpecs([{ id: "x", label: "x", defaults: {}, migrate: "bad" }]).length,
+    moduleSpecs.validateModuleSpecs([{ id: "x", label: "x", defaults: {}, migrate: "bad" }]).length,
     1
   );
 });

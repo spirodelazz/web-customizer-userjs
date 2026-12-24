@@ -166,47 +166,6 @@
     return false;
   }
 
-  /* ---------------- B 站集数标识 ---------------- */
-  // p 参数归一化：无 p / p=1 视为同一集（B站默认从 P1 播放）
-  function normalizeP(p) {
-    var n = parseInt(p, 10);
-    return (!n || n <= 1) ? null : String(n);
-  }
-
-  // 统一的视频标识：去掉尾斜杠，避免 /video/BVxx/ 与 /video/BVxx 不一致
-  function videoKey(pathname, p) {
-    return String(pathname || "").replace(/\/+$/, "") + (p ? "?p=" + p : "");
-  }
-
-  function videoIdFromPath(pathname) {
-    var m = String(pathname || "").match(/^\/video\/([^/?]+)/);
-    return m ? m[1] : null;
-  }
-
-  function shuffleOf(arr) {
-    var a = arr.slice();
-    for (var i = a.length - 1; i > 0; i--) {
-      var j = Math.floor(Math.random() * (i + 1));
-      var t = a[i]; a[i] = a[j]; a[j] = t;
-    }
-    return a;
-  }
-
-  /* ---------------- 雪球导航文字判定 ---------------- */
-  // 文本归一：去掉空白与图标字体字形。雪球用私有区字形做图标，会混进 textContent，
-  // 不洗掉的话「\ue600 行情」永远匹配不上「行情」
-  function xqnavText(el) {
-    return String((el && el.textContent) || "")
-      .replace(/\s+/g, "")
-      .replace(/[^\u4e00-\u9fa5A-Za-z0-9]/g, "");
-  }
-
-  // 这段文字是否指的就是这个入口（容忍后面挂的未读数 / 金额）
-  function xqnavMatches(el, label, tail) {
-    var t = xqnavText(el);
-    return t.indexOf(label) === 0 && t.length <= label.length + (tail === undefined ? 12 : tail);
-  }
-
   /* ---------------- 模块设置配置校验 ---------------- */
   function findSettingSpec(def, key) {
     var list = (def && def.settings) || [];
@@ -275,121 +234,6 @@
     return { value: v, fixed: fixed };
   }
 
-  // 模块声明自检：settings 的 key 必须落在 defaults 里，类型与控件配置自洽。
-  // 构建时与单测共用（返回错误文案数组，空数组表示通过）。
-  function validateModuleSpecs(defs) {
-    var errs = [];
-    var seenIds = {};
-    var has = Object.prototype.hasOwnProperty;
-    (Array.isArray(defs) ? defs : []).forEach(function (def) {
-      var id = def && def.id;
-      if (typeof id !== "string" || !/^[A-Za-z0-9_]+$/.test(id)) {
-        errs.push("模块 id 非法：" + String(id));
-        return;
-      }
-      if (seenIds[id]) errs.push("模块 id 重复：" + id);
-      seenIds[id] = true;
-      if (!def || typeof def !== "object") {
-        errs.push(id + " 模块声明必须是对象");
-        return;
-      }
-      if (typeof def.label !== "string" || !def.label) errs.push(id + " 缺少 label");
-      if (def.icon !== undefined && typeof def.icon !== "string") errs.push(id + ".icon 必须是字符串");
-      if (def.hosts !== undefined) {
-        if (!Array.isArray(def.hosts) || !def.hosts.length) {
-          errs.push(id + ".hosts 必须是非空数组");
-        } else {
-          def.hosts.forEach(function (h) {
-            if (typeof h !== "string" || !h) errs.push(id + ".hosts 含非法项");
-          });
-        }
-      }
-      if (def.defaults !== undefined &&
-          (!def.defaults || typeof def.defaults !== "object" || Array.isArray(def.defaults))) {
-        errs.push(id + ".defaults 必须是对象");
-      }
-      ["activate", "deactivate", "refresh", "onScroll", "onResize", "renderSettings"].forEach(function (hook) {
-        if (def[hook] !== undefined && typeof def[hook] !== "function") {
-          errs.push(id + "." + hook + " 必须是函数");
-        }
-      });
-      if (def.migrate !== undefined && typeof def.migrate !== "function") {
-        errs.push(id + ".migrate 必须是函数");
-      }
-      if (def.actions !== undefined) {
-        if (!Array.isArray(def.actions)) {
-          errs.push(id + ".actions 必须是数组");
-        } else {
-          def.actions.forEach(function (act) {
-            if (!act || typeof act.id !== "string" || !act.id ||
-                typeof act.label !== "string" || !act.label ||
-                typeof act.run !== "function") {
-              errs.push(id + ".actions 项必须包含 id / label / run");
-            }
-          });
-        }
-      }
-      var defaults = (def.defaults && typeof def.defaults === "object") ? def.defaults : {};
-      var settings = def.settings === undefined ? [] : def.settings;
-      if (!Array.isArray(settings)) { errs.push(id + ".settings 必须是数组"); return; }
-      var seenKeys = {};
-      settings.forEach(function (spec) {
-        if (!spec || typeof spec.key !== "string" || !spec.key) {
-          errs.push(id + " 有缺少 key 的设置项");
-          return;
-        }
-        var tag = id + "." + spec.key;
-        if (seenKeys[spec.key]) errs.push(tag + " 重复声明");
-        seenKeys[spec.key] = true;
-        if (!has.call(defaults, spec.key)) errs.push(tag + " 不在 defaults 中");
-        if (typeof spec.label !== "string" || !spec.label) errs.push(tag + " 缺少 label");
-        var type = spec.type || "number";
-        if (type === "number") {
-          if (typeof spec.min !== "number" || typeof spec.max !== "number") {
-            errs.push(tag + " 数字设置必须声明 min / max");
-          } else if (spec.min > spec.max) {
-            errs.push(tag + " min 不能大于 max");
-          }
-          if (spec.step !== undefined && !(typeof spec.step === "number" && spec.step > 0)) {
-            errs.push(tag + " step 必须为正数");
-          }
-          if (has.call(defaults, spec.key) && typeof defaults[spec.key] !== "number") {
-            errs.push(tag + " 默认值应为数字");
-          }
-        } else if (type === "boolean") {
-          if (has.call(defaults, spec.key) && typeof defaults[spec.key] !== "boolean") {
-            errs.push(tag + " 默认值应为 true / false");
-          }
-        } else if (type === "select") {
-          var opts = spec.options;
-          if (!Array.isArray(opts) || !opts.length) {
-            errs.push(tag + " 下拉设置必须声明 options");
-          } else {
-            var vals = {};
-            var ok = true;
-            opts.forEach(function (o) {
-              if (!o || typeof o.label !== "string" || !o.label) {
-                errs.push(tag + " option 缺少 label"); ok = false; return;
-              }
-              if (o.value === undefined || o.value === null) {
-                errs.push(tag + " option 缺少 value"); ok = false; return;
-              }
-              var k = String(o.value);
-              if (vals[k]) { errs.push(tag + " option 值重复：" + k); ok = false; }
-              vals[k] = true;
-            });
-            if (ok && has.call(defaults, spec.key) && !vals[String(defaults[spec.key])]) {
-              errs.push(tag + " 默认值不在 options 中");
-            }
-          }
-        } else {
-          errs.push(tag + " 未知设置类型：" + type);
-        }
-      });
-    });
-    return errs;
-  }
-
   // 浏览器里恒为 false；Node 里 require 得到同一批函数供单测使用
   if (typeof module === "object" && module.exports) {
     module.exports = {
@@ -405,15 +249,8 @@
       hostListHitsPatterns: hostListHitsPatterns,
       parseBoolCompat: parseBoolCompat,
       sanitizeBallPos: sanitizeBallPos,
-      normalizeP: normalizeP,
-      videoKey: videoKey,
-      videoIdFromPath: videoIdFromPath,
-      shuffleOf: shuffleOf,
-      xqnavText: xqnavText,
-      xqnavMatches: xqnavMatches,
       findSettingSpec: findSettingSpec,
-      normalizeSettingValue: normalizeSettingValue,
-      validateModuleSpecs: validateModuleSpecs
+      normalizeSettingValue: normalizeSettingValue
     };
   }
 

@@ -15,11 +15,12 @@ flowchart LR
   B -. 构建断言 .-> V["元数据 / 模块清单 / hosts / 顶层重名<br/>样式 id / 模块声明 / 版本一致<br/>诊断默认配置 / 文档模块表 / 语法"]
 ```
 
-- **构建目标清单**：`build.js` 的 `TARGETS` 定义每个产物的输出文件、头部元数据、模块分片与应注册的模块 id。所有分片文本拼接，不做变量重命名或压缩，产物可读可 diff。
+- **构建目标清单**：`build.js` 的 `TARGETS` 定义每个产物的输出文件、头部元数据、模块分片、按需装配的可选核心能力（`core: ["earlyBoot", "scheduler", "routes", "geometry"]`）与应注册的模块 id。所有分片文本拼接，不做变量重命名或压缩，产物可读可 diff。
+- **按目标裁剪核心分片**：`util` / `registry` / `diagnostics` / `timing` / `styles` / `ui` 是每个脚本必备的基础分片；`early-boot`、`scheduler`、`route-watch`、`layout-geometry` 由目标按实际依赖声明，未声明的脚本不会携带。平台专用纯函数同样独立成片（`bili-util.js` / `xueqiu-util.js`），只有对应脚本装配，避免每个产物都背全量工具函数。
 - **版本注入**：`package.json` 的 `version` 是唯一手写版本号，构建时注入各产物头部的 `@version`；`scripts/set-version.js` 同步 `package.json`、`package-lock.json` 与 README 徽章，并前置校验 `CHANGELOG.md` 已有对应版本条目。
 - **源码约定**：`src/core` 与 `src/modules` 分片允许 ES2022 语法（存量 ES5 写法保持不变，新增 / 重构分片使用 `const` / `let` 与箭头函数逐步迁移，`src/core/route-watch.js` 为首批示例；ESLint 按分片自动收集跨分片共享声明并启用 `prefer-const`）；顶层 `function` / `var` / `let` / `const` 统一两空格缩进且不得重名（构建断言拦截）。`src/` 不交给 Prettier（单独格式化会重排 IIFE 缩进与分片归属），`build.js`、`scripts/`、`test/` 走 Prettier。
-- **CSS 分片与知乎模块拆分**：`src/modules/*.css` 由构建编译为 `WB_CSS_<名称>` 字符串常量，样式源文件因此可独立维护；CSS 中 `__ZH_xxx__` 占位符由样式模块替换为 `zhihu-contract.js` 的选择器 / 宽度表达式，避免选择器双份维护。知乎优化按职责拆为 `zhihu-contract` / `zhihu-style` / `zhihu-shell` / `zhihu-route` / `zhihu-apply` / `zhihu-diag` / `zhihu-wide` 多个分片，`zhihu-contract.js` 的 `ZH_STRUCTURE` 集中记录站点关键 DOM 结构契约，诊断快照按表输出命中数与关键元素矩形。
-- **文档同步**：`docs/settings.md` 的模块总览与设置表由 `scripts/module-docs.js` 汇总六个构建产物中的 `defineModule` 生成，`build.js` 校验其与代码一致（更新后运行 `npm run docs:gen`）。
+- **CSS 分片与知乎模块拆分**：`src/modules/*.css` 由构建编译为 `WB_CSS_<名称>` 字符串常量，样式源文件因此可独立维护；CSS 中 `__ZH_xxx__` 占位符由样式模块替换为 `zhihu-contract.js` 的选择器 / 宽度表达式，避免选择器双份维护。悬浮球样式独立在 `back-to-top.css`（`WB_CSS_BACK_TO_TOP`），只随通用回到顶部脚本装配；未装配该分片的目标会得到同名空串常量，共享代码的引用始终有定义。知乎优化按职责拆为 `zhihu-contract` / `zhihu-style` / `zhihu-shell` / `zhihu-route` / `zhihu-apply` / `zhihu-diag` / `zhihu-wide` 多个分片，`zhihu-contract.js` 的 `ZH_STRUCTURE` 集中记录站点关键 DOM 结构契约，诊断快照按表输出命中数与关键元素矩形。
+- **文档同步**：`docs/settings.md` 的模块总览与设置表由 `scripts/module-docs.js` 汇总六个构建产物中的 `defineModule` 生成，`build.js` 校验其与代码一致（更新后运行 `npm run docs:gen`）。模块声明校验 `scripts/module-specs.js` 只在构建与单测阶段运行，不进入任何产物。
 
 ## 模块注册与生命周期
 

@@ -6,7 +6,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-const ARTIFACT = path.join(__dirname, "..", "web-customizer-backtotop.user.js");
+// 调度器只装配到需要的目标（回到顶部脚本已按需裁剪掉 scheduler），
+// 这里取体积最小的含调度器产物做探针。
+const ARTIFACT = path.join(__dirname, "..", "web-customizer-douyin.user.js");
 
 function loadScheduler() {
   const src = fs.readFileSync(ARTIFACT, "utf8");
@@ -107,7 +109,7 @@ function loadScheduler() {
     }
   };
   sandbox.window = sandbox;
-  vm.runInNewContext(probe, sandbox, { filename: "web-customizer-backtotop.user.js" });
+  vm.runInNewContext(probe, sandbox, { filename: "web-customizer-douyin.user.js" });
   return {
     sched: sandbox.__wbSched,
     timers,

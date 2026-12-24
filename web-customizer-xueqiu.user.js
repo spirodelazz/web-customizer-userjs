@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页助手 · 雪球
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs#xueqiu
-// @version      2.41.0
+// @version      2.42.0
 // @description  网页助手雪球专版：隐藏右侧栏并拉宽正文（首页 / 帖子 / 用户主页 / 个股与指数页，可调中间栏与正文最大宽度）、精简左侧导航（隐藏行情 / 基金 / 私募 / 我的资产 / 创作者中心）、防页面自动跳顶。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
@@ -21,6 +21,7 @@
 (function () {
   "use strict";
   var WB_TARGET_ID = "xueqiu";
+  var WB_CSS_BACK_TO_TOP = "";
   /* ==========================================================
    * 一、纯函数工具（不碰 DOM / location / 存储）
    * ----------------------------------------------------------
@@ -189,47 +190,6 @@
     return false;
   }
 
-  /* ---------------- B 站集数标识 ---------------- */
-  // p 参数归一化：无 p / p=1 视为同一集（B站默认从 P1 播放）
-  function normalizeP(p) {
-    var n = parseInt(p, 10);
-    return (!n || n <= 1) ? null : String(n);
-  }
-
-  // 统一的视频标识：去掉尾斜杠，避免 /video/BVxx/ 与 /video/BVxx 不一致
-  function videoKey(pathname, p) {
-    return String(pathname || "").replace(/\/+$/, "") + (p ? "?p=" + p : "");
-  }
-
-  function videoIdFromPath(pathname) {
-    var m = String(pathname || "").match(/^\/video\/([^/?]+)/);
-    return m ? m[1] : null;
-  }
-
-  function shuffleOf(arr) {
-    var a = arr.slice();
-    for (var i = a.length - 1; i > 0; i--) {
-      var j = Math.floor(Math.random() * (i + 1));
-      var t = a[i]; a[i] = a[j]; a[j] = t;
-    }
-    return a;
-  }
-
-  /* ---------------- 雪球导航文字判定 ---------------- */
-  // 文本归一：去掉空白与图标字体字形。雪球用私有区字形做图标，会混进 textContent，
-  // 不洗掉的话「\ue600 行情」永远匹配不上「行情」
-  function xqnavText(el) {
-    return String((el && el.textContent) || "")
-      .replace(/\s+/g, "")
-      .replace(/[^\u4e00-\u9fa5A-Za-z0-9]/g, "");
-  }
-
-  // 这段文字是否指的就是这个入口（容忍后面挂的未读数 / 金额）
-  function xqnavMatches(el, label, tail) {
-    var t = xqnavText(el);
-    return t.indexOf(label) === 0 && t.length <= label.length + (tail === undefined ? 12 : tail);
-  }
-
   /* ---------------- 模块设置配置校验 ---------------- */
   function findSettingSpec(def, key) {
     var list = (def && def.settings) || [];
@@ -298,121 +258,6 @@
     return { value: v, fixed: fixed };
   }
 
-  // 模块声明自检：settings 的 key 必须落在 defaults 里，类型与控件配置自洽。
-  // 构建时与单测共用（返回错误文案数组，空数组表示通过）。
-  function validateModuleSpecs(defs) {
-    var errs = [];
-    var seenIds = {};
-    var has = Object.prototype.hasOwnProperty;
-    (Array.isArray(defs) ? defs : []).forEach(function (def) {
-      var id = def && def.id;
-      if (typeof id !== "string" || !/^[A-Za-z0-9_]+$/.test(id)) {
-        errs.push("模块 id 非法：" + String(id));
-        return;
-      }
-      if (seenIds[id]) errs.push("模块 id 重复：" + id);
-      seenIds[id] = true;
-      if (!def || typeof def !== "object") {
-        errs.push(id + " 模块声明必须是对象");
-        return;
-      }
-      if (typeof def.label !== "string" || !def.label) errs.push(id + " 缺少 label");
-      if (def.icon !== undefined && typeof def.icon !== "string") errs.push(id + ".icon 必须是字符串");
-      if (def.hosts !== undefined) {
-        if (!Array.isArray(def.hosts) || !def.hosts.length) {
-          errs.push(id + ".hosts 必须是非空数组");
-        } else {
-          def.hosts.forEach(function (h) {
-            if (typeof h !== "string" || !h) errs.push(id + ".hosts 含非法项");
-          });
-        }
-      }
-      if (def.defaults !== undefined &&
-          (!def.defaults || typeof def.defaults !== "object" || Array.isArray(def.defaults))) {
-        errs.push(id + ".defaults 必须是对象");
-      }
-      ["activate", "deactivate", "refresh", "onScroll", "onResize", "renderSettings"].forEach(function (hook) {
-        if (def[hook] !== undefined && typeof def[hook] !== "function") {
-          errs.push(id + "." + hook + " 必须是函数");
-        }
-      });
-      if (def.migrate !== undefined && typeof def.migrate !== "function") {
-        errs.push(id + ".migrate 必须是函数");
-      }
-      if (def.actions !== undefined) {
-        if (!Array.isArray(def.actions)) {
-          errs.push(id + ".actions 必须是数组");
-        } else {
-          def.actions.forEach(function (act) {
-            if (!act || typeof act.id !== "string" || !act.id ||
-                typeof act.label !== "string" || !act.label ||
-                typeof act.run !== "function") {
-              errs.push(id + ".actions 项必须包含 id / label / run");
-            }
-          });
-        }
-      }
-      var defaults = (def.defaults && typeof def.defaults === "object") ? def.defaults : {};
-      var settings = def.settings === undefined ? [] : def.settings;
-      if (!Array.isArray(settings)) { errs.push(id + ".settings 必须是数组"); return; }
-      var seenKeys = {};
-      settings.forEach(function (spec) {
-        if (!spec || typeof spec.key !== "string" || !spec.key) {
-          errs.push(id + " 有缺少 key 的设置项");
-          return;
-        }
-        var tag = id + "." + spec.key;
-        if (seenKeys[spec.key]) errs.push(tag + " 重复声明");
-        seenKeys[spec.key] = true;
-        if (!has.call(defaults, spec.key)) errs.push(tag + " 不在 defaults 中");
-        if (typeof spec.label !== "string" || !spec.label) errs.push(tag + " 缺少 label");
-        var type = spec.type || "number";
-        if (type === "number") {
-          if (typeof spec.min !== "number" || typeof spec.max !== "number") {
-            errs.push(tag + " 数字设置必须声明 min / max");
-          } else if (spec.min > spec.max) {
-            errs.push(tag + " min 不能大于 max");
-          }
-          if (spec.step !== undefined && !(typeof spec.step === "number" && spec.step > 0)) {
-            errs.push(tag + " step 必须为正数");
-          }
-          if (has.call(defaults, spec.key) && typeof defaults[spec.key] !== "number") {
-            errs.push(tag + " 默认值应为数字");
-          }
-        } else if (type === "boolean") {
-          if (has.call(defaults, spec.key) && typeof defaults[spec.key] !== "boolean") {
-            errs.push(tag + " 默认值应为 true / false");
-          }
-        } else if (type === "select") {
-          var opts = spec.options;
-          if (!Array.isArray(opts) || !opts.length) {
-            errs.push(tag + " 下拉设置必须声明 options");
-          } else {
-            var vals = {};
-            var ok = true;
-            opts.forEach(function (o) {
-              if (!o || typeof o.label !== "string" || !o.label) {
-                errs.push(tag + " option 缺少 label"); ok = false; return;
-              }
-              if (o.value === undefined || o.value === null) {
-                errs.push(tag + " option 缺少 value"); ok = false; return;
-              }
-              var k = String(o.value);
-              if (vals[k]) { errs.push(tag + " option 值重复：" + k); ok = false; }
-              vals[k] = true;
-            });
-            if (ok && has.call(defaults, spec.key) && !vals[String(defaults[spec.key])]) {
-              errs.push(tag + " 默认值不在 options 中");
-            }
-          }
-        } else {
-          errs.push(tag + " 未知设置类型：" + type);
-        }
-      });
-    });
-    return errs;
-  }
-
   // 浏览器里恒为 false；Node 里 require 得到同一批函数供单测使用
   if (typeof module === "object" && module.exports) {
     module.exports = {
@@ -428,15 +273,8 @@
       hostListHitsPatterns: hostListHitsPatterns,
       parseBoolCompat: parseBoolCompat,
       sanitizeBallPos: sanitizeBallPos,
-      normalizeP: normalizeP,
-      videoKey: videoKey,
-      videoIdFromPath: videoIdFromPath,
-      shuffleOf: shuffleOf,
-      xqnavText: xqnavText,
-      xqnavMatches: xqnavMatches,
       findSettingSpec: findSettingSpec,
-      normalizeSettingValue: normalizeSettingValue,
-      validateModuleSpecs: validateModuleSpecs
+      normalizeSettingValue: normalizeSettingValue
     };
   }
 
@@ -959,109 +797,6 @@
     return snap;
   }
   /* ==========================================================
-   * 二（续）、首屏早期预注入与页面级样式表
-   * ----------------------------------------------------------
-   * document-start 阶段 MODULE_DEFS 尚未注册，只能按原始存储和模块声明读取配置。
-   * ========================================================== */
-
-  // document-start 阶段 MODULE_DEFS 尚未注册，不能走 loadConfig()（其归一化会把
-  // 未注册模块的命名空间丢弃并写回存储）；这里按模块的 defaults / settings 元数据
-  // 直接从原始存储解析该模块配置，类型 / 范围校验与后续 normalizeConfig 共用同一套
-  // normalizeSettingValue，避免两端各自硬编码默认值与边界
-  function readEarlyModuleConfig(moduleId, defaults, settings) {
-    var saved = null;
-    try { saved = readStoredConfig(STORAGE_KEY); } catch (e) { saved = null; }
-    var raw = (saved && saved.modules && saved.modules[moduleId] &&
-      typeof saved.modules[moduleId] === "object") ? saved.modules[moduleId] : {};
-    var enabled = parseBoolCompat(raw.enabled);
-    if (enabled === false) return null;
-    var def = { settings: settings || [] };
-    var out = {};
-    var keys = Object.keys(defaults || {});
-    for (var i = 0; i < keys.length; i++) {
-      var key = keys[i];
-      var spec = findSettingSpec(def, key);
-      var fallback = defaults[key];
-      out[key] = spec ? normalizeSettingValue(spec, raw[key], fallback).value : fallback;
-    }
-    return out;
-  }
-
-  /* ---------------- 页面级样式表（首屏预注入与运行期共用） ---------------- */
-  // 写入 / 更新指定 id 的 <style>；head 尚未创建时返回 false，由调用方稍后重试
-  function setPageStyle(styleId, css) {
-    if (!document.head) return false;
-    var el = document.getElementById(styleId);
-    if (!el) {
-      el = document.createElement("style");
-      el.id = styleId;
-      document.head.appendChild(el);
-    }
-    if (el.textContent !== css) el.textContent = css;
-    return true;
-  }
-
-  function removePageStyle(styleId) {
-    var el = document.getElementById(styleId);
-    if (el && el.parentNode) el.parentNode.removeChild(el);
-  }
-
-  // document-start 阶段 MODULE_DEFS 还没注册，isModuleEnabledHere 不可用；
-  // 早期预注入只能按原始存储里的 excludePaths 判断当前路径是否被排除
-  function earlyModuleExcluded(moduleId) {
-    try {
-      var saved = readStoredConfig(STORAGE_KEY);
-      var raw = saved && saved.modules && saved.modules[moduleId];
-      if (!raw || !Array.isArray(raw.excludePaths)) return false;
-      for (var i = 0; i < raw.excludePaths.length; i++) {
-        if (pathMatchesPattern(location.pathname, raw.excludePaths[i])) return true;
-      }
-    } catch (e) { /* ignore */ }
-    return false;
-  }
-
-  // 站点模块的 document-start 早期预注入通用流程：作用域 / 路径排除校验、按模块
-  // 声明读取并校验配置，以及 documentElement / head 未就绪时的 10ms 轮询补做
-  // （最多 3 秒）与 DOMContentLoaded 兜底。spec = { defaults, settings, hostOk(), apply(m) }
-  function bootEarlyModule(moduleId, spec) {
-    if (typeof spec.hostOk === "function" && !spec.hostOk()) return;
-    if (earlyModuleExcluded(moduleId)) return;
-    var m = null;
-    try {
-      m = readEarlyModuleConfig(moduleId, spec.defaults, spec.settings);
-    } catch (e) {
-      m = null;
-    }
-    if (!m) return;
-    var apply = function () {
-      try { return spec.apply(m) !== false; } catch (e) { return false; }
-    };
-    if (apply()) return;
-    var tries = 0;
-    var timer = setInterval(function () {
-      tries++;
-      if (apply() || tries > 300) clearInterval(timer);
-    }, 10);
-    var onReady = function () {
-      clearInterval(timer);
-      apply();
-    };
-    if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", onReady, { once: true });
-    }
-  }
-
-  // 站点模块的 document-start 早期样式预注入：首帧前写入最终样式，避免从其它页面
-  // 进入时先闪一帧原生布局。spec = { styleId, defaults, settings, css(m), hostOk() }
-  function bootEarlyPageStyle(moduleId, spec) {
-    bootEarlyModule(moduleId, {
-      defaults: spec.defaults,
-      settings: spec.settings,
-      hostOk: spec.hostOk,
-      apply: function (m) { return setPageStyle(spec.styleId, spec.css(m)); }
-    });
-  }
-  /* ==========================================================
    * 二（续）、统一延时调度句柄
    * ----------------------------------------------------------
    * 返回可调用的 schedule 函数，并带 cancel()；由模块生命周期统一取消。
@@ -1372,114 +1107,6 @@
   }
 
   /* ==========================================================
-   * 三（补）、路由监听共享能力（供单页路由模块复用）
-   * 站点路由在页面主世界调用 history.pushState / replaceState；带 @grant 的
-   * 用户脚本运行在隔离沙箱里，直接改本世界的 history 拦不到页面调用，必须同时
-   * 改写页面世界的 history（unsafeWindow.history）并在停用时还原。
-   * 站点也可能先提交新页面 DOM 再更新 URL，因此提供捕获阶段的站内链接监听：
-   * matcher(url) 命中的链接点击时提前回调，用于预置目标路由状态。
-   * 本分片是风格迁移的首批模块：使用 const/let 与箭头函数。
-   * ========================================================== */
-  const wbRouteKey = () => (location.pathname || "") + (location.search || "");
-
-  const wbHookHistory = (onChange) => {
-    const cleanups = [];
-    const targets = [];
-    try {
-      if (typeof unsafeWindow !== "undefined" && unsafeWindow && unsafeWindow.history) {
-        targets.push(unsafeWindow.history);
-      }
-    } catch (e) { /* 无 unsafeWindow 时退回本世界 history */ }
-    if (targets.indexOf(history) < 0) targets.push(history);
-    const names = ["pushState", "replaceState"];
-    targets.forEach((target) => {
-      names.forEach((name) => {
-        let orig;
-        try { orig = target[name]; } catch (e) { return; }
-        if (typeof orig !== "function") return;
-        // 保留 function 以便透传 this / arguments 给页面原本的 history 方法
-        const patched = function () {
-          const ret = orig.apply(this, arguments);
-          wbSafeRun("route", onChange);
-          return ret;
-        };
-        try {
-          target[name] = patched;
-        } catch (e) {
-          return;
-        }
-        cleanups.push(() => {
-          // 只还原仍是我们挂上的版本；页面自己改写过的则不动
-          try {
-            if (target[name] === patched) target[name] = orig;
-          } catch (e) { /* ignore */ }
-        });
-      });
-    });
-    return () => {
-      cleanups.forEach((fn) => fn());
-    };
-  };
-
-  // 路由监听是共享的：所有订阅者共用一个 history 修补与一个 popstate 监听。
-  // 每个订阅者各自修补一次会让 wrapper 互相嵌套——先注销的一方拿不回原方法，
-  // 后挂的 wrapper 还会继续调用已注销模块的回调。这里改为首个订阅时挂钩、
-  // 最后一个订阅注销时还原，回调参数为来源（"history" / "popstate"）。
-  const wbRouteListeners = [];
-  let wbRouteCleanup = null;
-
-  const wbEmitRoute = (source) => {
-    const subs = wbRouteListeners.slice();
-    for (let i = 0; i < subs.length; i++) {
-      wbSafeRun("route", () => subs[i](source));
-    }
-  };
-
-  const wbWatchRoutes = (onChange) => {
-    if (wbRouteListeners.indexOf(onChange) < 0) wbRouteListeners.push(onChange);
-    if (!wbRouteCleanup) {
-      const offHistory = wbHookHistory(() => wbEmitRoute("history"));
-      const onPop = () => wbEmitRoute("popstate");
-      window.addEventListener("popstate", onPop);
-      wbRouteCleanup = () => {
-        offHistory();
-        window.removeEventListener("popstate", onPop);
-      };
-    }
-    return () => {
-      const i = wbRouteListeners.indexOf(onChange);
-      if (i >= 0) wbRouteListeners.splice(i, 1);
-      if (!wbRouteListeners.length && wbRouteCleanup) {
-        const off = wbRouteCleanup;
-        wbRouteCleanup = null; // 先清空：还原过程中若重新订阅会重新挂钩
-        off();
-      }
-    };
-  };
-
-  // 捕获阶段监听站内链接点击：过滤修饰键 / 新标签 / 下载 / 跨域后，用
-  // matcher(url) 判定是否命中，命中时调用 onMatch(url, anchor, event)
-  const wbWatchLinks = (matcher, onMatch) => {
-    const handler = (e) => {
-      if (!e || e.defaultPrevented || e.button !== 0 ||
-          e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      const t = e.target;
-      const a = t && t.closest ? t.closest("a[href]") : null;
-      if (!a || a.target === "_blank" || a.hasAttribute("download")) return;
-      let url = null;
-      try { url = new URL(a.href, location.href); } catch (err) { return; }
-      if (url.origin !== location.origin) return;
-      let hit = false;
-      hit = !!wbSafeRun("link", () => matcher(url), false);
-      if (!hit) return;
-      wbSafeRun("link", () => onMatch(url, a, e));
-    };
-    document.addEventListener("click", handler, true);
-    return () => {
-      document.removeEventListener("click", handler, true);
-    };
-  };
-  /* ==========================================================
    * 四、共享几何识别：主栏 + 侧栏（雪球 / 知乎等布局改写模块复用）
    * ----------------------------------------------------------
    * 站点改版换掉布局类名时，按「左宽右窄、垂直并排」的几何特征识别页面级
@@ -1786,23 +1413,8 @@
       "--wb-chip-warn-bg:rgba(245,158,11,.22);--wb-chip-warn-fg:#fbbf24;",
       "--wb-option-bg:#111827;--wb-option-fg:#e5e7eb;--wb-dirty:#fbbf24;}",
 
-      "#wb-ball{position:fixed;width:44px;height:44px;border-radius:50%;background:var(--wb-ball-bg);",
-      "box-shadow:var(--wb-ball-shadow);cursor:pointer;user-select:none;-webkit-user-select:none;",
-      "touch-action:none;opacity:0;transform:translateY(14px) scale(.9);pointer-events:none;",
-      "transition:opacity .25s ease,transform .25s ease;}",
-      "#wb-ball.visible{opacity:.88;transform:translateY(0) scale(1);pointer-events:auto;}",
-      "#wb-ball.visible:hover{opacity:1;transform:scale(1.06);}",
-      "#wb-ball.dragging{transition:none;opacity:1;transform:scale(1.08);cursor:grabbing;}",
-      "#wb-ball:focus-visible{outline:2px solid var(--wb-focus);outline-offset:2px;}",
-      "#wb-ball svg{position:absolute;inset:0;width:100%;height:100%;}",
-      "#wb-ball .ring-track{fill:none;stroke:var(--wb-ring-track);stroke-width:3;}",
-      "#wb-ball .ring-bar{fill:none;stroke:var(--wb-accent);stroke-width:3;stroke-linecap:round;}",
-      "#wb-ball .arrow{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;",
-      "font-size:19px;font-weight:700;color:var(--wb-accent);line-height:1;padding-bottom:1px;}",
-      "#wb-ball .gear{position:absolute;right:-3px;bottom:-3px;width:17px;height:17px;border-radius:50%;",
-      "background:var(--wb-accent);color:#fff;font-size:10px;line-height:17px;text-align:center;",
-      "opacity:0;transition:opacity .2s ease;pointer-events:auto;}",
-      "#wb-ball.visible:hover .gear{opacity:1;}",
+      // 悬浮球规则在 src/modules/back-to-top.css：只有回到顶部脚本装配它，
+      // 其它脚本的 Shadow 里没有该节点，不必携带这些样式。
 
       ".wb-overlay{position:fixed;inset:0;background:rgba(15,23,42,.5);backdrop-filter:blur(2px);",
       "display:none;align-items:center;justify-content:center;pointer-events:auto;z-index:1;}",
@@ -1941,7 +1553,7 @@
       "@media (max-width:600px){.wb-panel{width:calc(100vw - 16px);max-height:92vh;border-radius:12px;}",
       ".wb-header{padding:12px 14px;}.wb-toolbar{padding:8px 14px;}.wb-body{padding:8px 10px;}",
       ".wb-footer{padding:10px 14px;}}",
-      "@media (prefers-reduced-motion:reduce){#wb-ball,#wb-ball.visible,#wb-ball.visible:hover,#wb-ball.dragging,.wb-switch i,.wb-switch i::after,.wb-btn,.wb-toast{transition:none;}#wb-ball.visible,#wb-ball.visible:hover,#wb-ball.dragging{transform:none;}}"
+      "@media (prefers-reduced-motion:reduce){.wb-switch i,.wb-switch i::after,.wb-btn,.wb-toast{transition:none;}}"
     ].join("\n");
   }
   /* ==========================================================
@@ -2027,7 +1639,8 @@
   function buildStyles(root) {
     var style = document.createElement("style");
     style.id = WB_SHADOW_STYLE_ID;
-    style.textContent = wbShadowCss();
+    // 悬浮球样式只随「回到顶部」目标装配：其它脚本拿到空串，不必携带这些规则
+    style.textContent = wbShadowCss() + (WB_CSS_BACK_TO_TOP || "");
     root.appendChild(style);
   }
 
@@ -2172,6 +1785,32 @@
     '[class*="user__col--rt"],[class*="profiles__side"],' +
     '[class*="profiles__main__container"] > div:not([class*="profiles__side"])';
   var XQ_MUTATION_IGNORE_NODE_SEL = "script,style,link,template";
+  /* ==========================================================
+   * 雪球优化分片共享工具（xueqiu-wide.js / xueqiu-nav.js 共用）
+   * ----------------------------------------------------------
+   * 导航文字判定只服务雪球脚本，因此不放进全站通用的 util.js：
+   * 独立成片后只有雪球产物携带，其它脚本不再为它付体积。
+   * ========================================================== */
+  // 文本归一：去掉空白与图标字体字形。雪球用私有区字形做图标，会混进 textContent，
+  // 不洗掉的话「\ue600 行情」永远匹配不上「行情」
+  function xqnavText(el) {
+    return String((el && el.textContent) || "")
+      .replace(/\s+/g, "")
+      .replace(/[^\u4e00-\u9fa5A-Za-z0-9]/g, "");
+  }
+
+  // 这段文字是否指的就是这个入口（容忍后面挂的未读数 / 金额）
+  function xqnavMatches(el, label, tail) {
+    var t = xqnavText(el);
+    return t.indexOf(label) === 0 && t.length <= label.length + (tail === undefined ? 12 : tail);
+  }
+
+  if (typeof module === "object" && module.exports) {
+    module.exports = {
+      xqnavText: xqnavText,
+      xqnavMatches: xqnavMatches
+    };
+  }
   /* ==========================================================
    * 十二、模块：雪球优化（配置命名空间 modules.xueqiuWide）
    * 隐藏右侧栏并拉宽正文 + 精简左侧导航 + 防页面自动跳顶

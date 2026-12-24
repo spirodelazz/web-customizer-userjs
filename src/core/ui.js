@@ -81,7 +81,8 @@
   function buildStyles(root) {
     var style = document.createElement("style");
     style.id = WB_SHADOW_STYLE_ID;
-    style.textContent = wbShadowCss();
+    // 悬浮球样式只随「回到顶部」目标装配：其它脚本拿到空串，不必携带这些规则
+    style.textContent = wbShadowCss() + (WB_CSS_BACK_TO_TOP || "");
     root.appendChild(style);
   }
 

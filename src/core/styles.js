@@ -82,23 +82,8 @@
       "--wb-chip-warn-bg:rgba(245,158,11,.22);--wb-chip-warn-fg:#fbbf24;",
       "--wb-option-bg:#111827;--wb-option-fg:#e5e7eb;--wb-dirty:#fbbf24;}",
 
-      "#wb-ball{position:fixed;width:44px;height:44px;border-radius:50%;background:var(--wb-ball-bg);",
-      "box-shadow:var(--wb-ball-shadow);cursor:pointer;user-select:none;-webkit-user-select:none;",
-      "touch-action:none;opacity:0;transform:translateY(14px) scale(.9);pointer-events:none;",
-      "transition:opacity .25s ease,transform .25s ease;}",
-      "#wb-ball.visible{opacity:.88;transform:translateY(0) scale(1);pointer-events:auto;}",
-      "#wb-ball.visible:hover{opacity:1;transform:scale(1.06);}",
-      "#wb-ball.dragging{transition:none;opacity:1;transform:scale(1.08);cursor:grabbing;}",
-      "#wb-ball:focus-visible{outline:2px solid var(--wb-focus);outline-offset:2px;}",
-      "#wb-ball svg{position:absolute;inset:0;width:100%;height:100%;}",
-      "#wb-ball .ring-track{fill:none;stroke:var(--wb-ring-track);stroke-width:3;}",
-      "#wb-ball .ring-bar{fill:none;stroke:var(--wb-accent);stroke-width:3;stroke-linecap:round;}",
-      "#wb-ball .arrow{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;",
-      "font-size:19px;font-weight:700;color:var(--wb-accent);line-height:1;padding-bottom:1px;}",
-      "#wb-ball .gear{position:absolute;right:-3px;bottom:-3px;width:17px;height:17px;border-radius:50%;",
-      "background:var(--wb-accent);color:#fff;font-size:10px;line-height:17px;text-align:center;",
-      "opacity:0;transition:opacity .2s ease;pointer-events:auto;}",
-      "#wb-ball.visible:hover .gear{opacity:1;}",
+      // 悬浮球规则在 src/modules/back-to-top.css：只有回到顶部脚本装配它，
+      // 其它脚本的 Shadow 里没有该节点，不必携带这些样式。
 
       ".wb-overlay{position:fixed;inset:0;background:rgba(15,23,42,.5);backdrop-filter:blur(2px);",
       "display:none;align-items:center;justify-content:center;pointer-events:auto;z-index:1;}",
@@ -237,6 +222,6 @@
       "@media (max-width:600px){.wb-panel{width:calc(100vw - 16px);max-height:92vh;border-radius:12px;}",
       ".wb-header{padding:12px 14px;}.wb-toolbar{padding:8px 14px;}.wb-body{padding:8px 10px;}",
       ".wb-footer{padding:10px 14px;}}",
-      "@media (prefers-reduced-motion:reduce){#wb-ball,#wb-ball.visible,#wb-ball.visible:hover,#wb-ball.dragging,.wb-switch i,.wb-switch i::after,.wb-btn,.wb-toast{transition:none;}#wb-ball.visible,#wb-ball.visible:hover,#wb-ball.dragging{transform:none;}}"
+      "@media (prefers-reduced-motion:reduce){.wb-switch i,.wb-switch i::after,.wb-btn,.wb-toast{transition:none;}}"
     ].join("\n");
   }
