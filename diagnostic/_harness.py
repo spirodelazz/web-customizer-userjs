@@ -71,7 +71,7 @@ DEFAULT_CONFIG = {
     "modules": {
         "backToTop": {"enabled": True, "blacklist": [], "showThreshold": 200, "btnPos": None},
         "biliRandom": {"enabled": True},
-        "biliWide": {"enabled": True, "videoWidth": 0, "autoScroll": True},
+        "biliWide": {"enabled": True, "layoutMode": "clean", "videoWidth": 0},
         "xueqiuWide": {"enabled": True, "middleWidth": 0, "maxWidth": 1000,
                        "postWidth": 0, "profileWidth": 0, "stockWidth": 0,
                        "jumpGuard": True, "minJump": 1200, "quietMs": 800,

@@ -139,7 +139,7 @@ web-customizer-userjs/
 │       ├── bili-pod.js              合集 / 分P 随机播放（/video/ 页）
 │       ├── bili-list.js             视频列表页随机播放（/list/<mid>）
 │       ├── bili-space.js            投稿页随机入口（space.bilibili.com）
-│       ├── bili-wide.js             B站视频页优化：隐藏右侧栏（弹幕列表 / 视频选集 / 推荐）并扩宽视频（document-start 预注入）
+│       ├── bili-wide.js             B站视频页优化：清爽 / 影院双模式、宽高联动、纯 16:9 播放器与仅合集可见的侧栏（document-start 预注入）
 │       ├── xueqiu-common.js         雪球模块共享选择器（忽略区域 / 变更过滤）
 │       ├── xueqiu-util.js           雪球专用纯函数（导航文字归一与匹配，只随雪球脚本装配）
 │       ├── xueqiu-wide.js           雪球优化：隐藏右侧栏并拉宽正文 + 防页面自动跳顶（含 scrollGuard 并入钩子）

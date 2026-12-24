@@ -10,7 +10,7 @@
   modules: {
     backToTop:    { enabled: true, blacklist: [], showThreshold: 200, btnPos: null },
     biliRandom:   { enabled: true },
-    biliWide:     { enabled: true, videoWidth: 0, autoScroll: true },
+    biliWide:     { enabled: true, layoutMode: "clean", videoWidth: 0 },
     xueqiuWide:   { enabled: true, middleWidth: 0, maxWidth: 1000,
                     jumpGuard: true, minJump: 1200, quietMs: 800, hideSideNav: true },
     xSidebarHide: { enabled: true, mainWidth: 720, collapseSideNav: true, hideNavExtras: true },
@@ -41,7 +41,7 @@
 | --- | --- | --- | --- |
 | ⬆️ 回到顶部悬浮球 | `backToTop` | 全站 | 重置悬浮球位置 |
 | 🎲 B站合集 / 列表随机播放 | `biliRandom` | `www.bilibili.com`、`space.bilibili.com` | — |
-| 📺 B站视频页优化（隐藏右侧栏 / 扩宽视频） | `biliWide` | `www.bilibili.com` | — |
+| 📺 B站视频页优化（清爽 / 影院双模式） | `biliWide` | `www.bilibili.com` | — |
 | 📈 雪球优化（隐藏右侧栏 / 精简左侧导航 / 防跳顶） | `xueqiuWide` | `xueqiu.com` | 输出雪球布局诊断（Console + 剪贴板） |
 | 🐦 X（推特）隐藏右侧栏 | `xSidebarHide` | `x.com`、`twitter.com` | — |
 | 🎵 抖音优化（精简左侧入口 / 视频页清爽） | `douyinWide` | `douyin.com` | — |
@@ -53,8 +53,8 @@
 | --- | --- | --- | --- | --- | --- |
 | backToTop | `showThreshold` | —（无面板控件） | — | `200` | 内部字段（不在面板展示） |
 | backToTop | `btnPos` | —（无面板控件） | — | `null` | 内部字段（不在面板展示） |
+| biliWide | `layoutMode` | 视频页布局模式： | select | `clean` | clean = 清爽首屏（保留标题 / UP 主）、cinema = 影院模式（聚焦播放器） |
 | biliWide | `videoWidth` | 视频宽度 (px，0=自适应)： | number | `0` | min 0 ~ max 2000，步进 10 |
-| biliWide | `autoScroll` | 进入视频页自动滚动到视频区 | boolean | `true` | true / false |
 | xueqiuWide | `middleWidth` | 登录版首页中间栏宽度 (px，0=自动拉满，≥300 生效)： | number | `0` | min 0 ~ max 1600，步进 10 |
 | xueqiuWide | `maxWidth` | 正文最大宽度 / 全局版心 (px，0=不限，≥400 生效)： | number | `1000` | min 0 ~ max 2400，步进 50 |
 | xueqiuWide | `postWidth` | 帖子详情页宽度覆盖 (px，0=跟随全局，≥400 生效)： | number | `0` | min 0 ~ max 2400，步进 50 |

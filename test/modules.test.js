@@ -834,29 +834,120 @@ test("模块迁移钩子：归属模块定义且只处理自己的字段", () =>
   );
 });
 
-test("biliWide CSS：隐藏规则恒定，自适应与固定宽度互斥", () => {
+test("biliWide 默认配置与 CSS：清爽 / 影院宽度自适应、原生外观与按需侧栏", () => {
+  const def = loadVariant("web-customizer-bilibili.user.js").__wbDefs.find(
+    (d) => d.id === "biliWide"
+  );
+  assert.deepEqual(def.defaults, { layoutMode: "clean", videoWidth: 0 });
+  assert.equal(def.defaults.autoScroll, undefined, "旧自动滚动开关已由布局模式取代");
+  const mode = def.settings.find((s) => s.key === "layoutMode");
+  assert.equal(mode.type, "select");
+  assert.deepEqual(mode.options.map((o) => o.value), ["clean", "cinema"]);
+
   const css = loadVariant("web-customizer-bilibili.user.js").__wbBiliWideCss;
   assert.equal(typeof css, "function", "产物应可取出 biliWideCss 纯函数");
 
-  // 隐藏规则、UP 主面板定位与播放器比例与宽度设置无关，两种模式下都必须在
-  for (const m of [{ videoWidth: 0 }, { videoWidth: 800 }]) {
+  // 隐藏规则、UP 主面板定位、播放器比例与侧栏与宽度设置无关
+  for (const m of [
+    { layoutMode: "clean", videoWidth: 0 },
+    { layoutMode: "cinema", videoWidth: 0 },
+    { layoutMode: "clean", videoWidth: 800 },
+    { layoutMode: "cinema", videoWidth: 800 }
+  ]) {
     const text = css(m);
     assert.ok(
       text.includes("> :not(.up-panel-container){display:none!important;}"),
       "应隐藏 UP 主信息之后的右侧栏内容"
     );
     assert.ok(text.includes("#viewbox_report{padding-right:370px"), "标题行应为 UP 主面板留白");
+    assert.ok(
+      text.includes("#viewbox_report{height:56px!important;min-height:56px!important;"),
+      "标题 / UP 主区应压缩为 56px 高"
+    );
+    assert.ok(
+      text.includes(".up-info-container{height:52px!important;min-height:52px!important;"),
+      "UP 主信息卡片应压缩为 52px 高"
+    );
+    assert.ok(
+      text.includes(".up-info-container .up-description{display:none!important;}"),
+      "UP 主简介应隐藏以压缩顶部区域"
+    );
     assert.ok(text.includes(".right-container{position:absolute"), "UP 主面板应绝对定位到首行右侧");
-    assert.ok(text.includes("aspect-ratio:668/422"), "播放器应保持原比例");
+    assert.ok(text.includes("aspect-ratio:16/9"), "播放器应为纯 16:9，不含底部弹幕栏");
+    assert.ok(
+      text.includes(".bpx-player-sending-area{display:none!important;}"),
+      "隐藏播放器底部观看人数与弹幕输入工具栏"
+    );
+    assert.ok(!text.includes("#playerWrap::before"), "不应叠加暗色舞台伪元素");
+    assert.ok(!text.includes("border-radius:14px"), "播放器不应改造成大圆角卡片");
+    assert.ok(!text.includes("box-shadow:0 18px 48px"), "播放器不应加厚重阴影");
+    assert.ok(!text.includes(".wb-bili-toolbar"), "不应注入悬浮工具条");
+    assert.ok(
+      text.includes("[data-wb-bili-has=\"1\"] .wb-bili-toggle{display:block!important;}"),
+      "仅合集视频应显示选集入口"
+    );
+    assert.ok(
+      text.includes('html[data-wb-bili-drawer="1"] .video-container-v1 .right-container .right-container-inner > :is(.rcmd-tab,.video-pod,.video-sections,.video-episode-info){display:block!important;position:fixed!important;'),
+      "合集面板应切换为固定浮层，不参与视频布局"
+    );
+    assert.ok(
+      text.includes('html[data-wb-bili-drawer="1"]'),
+      "合集面板展开状态应可切换"
+    );
+    assert.ok(
+      text.includes("> :not(.video-pod){display:none!important;}"),
+      "右侧面板只展示合集，隐藏推荐列表"
+    );
+    assert.ok(
+      text.includes(".wb-bili-toggle{position:fixed!important;right:10px!important;"),
+      "应提供轻量选集入口"
+    );
   }
 
-  const auto = css({ videoWidth: 0 });
-  assert.ok(auto.includes("width:clamp(560px,77vw,100%)"), "默认按视口 77% 居中且窄屏回落 560px");
-  assert.ok(!/\.video-container-v1\{width:\d+px/.test(auto), "自适应模式不应写入固定像素宽度");
+  const clean = css({ layoutMode: "clean", videoWidth: 0 });
+  assert.ok(
+    clean.includes("--wb-bili-w:max(560px,min(78vw,calc(177.78vh - 337.8px),1800px))"),
+    "清爽模式默认宽度应按 78vw / 16:9 可用高度 / 1800px 三者取最小值"
+  );
+  assert.ok(
+    clean.includes(
+      "@supports (height:100dvh){:root{--wb-bili-w:max(560px,min(78vw,calc(177.78dvh - 337.8px),1800px));}}"
+    ),
+    "应优先使用动态视口高度 100dvh"
+  );
+  assert.ok(!clean.includes("88vw"), "清爽模式不应混入影院宽度");
 
-  const fixed = css({ videoWidth: 800 });
-  assert.ok(fixed.includes("width:800px!important"), "固定宽度模式应写入配置值");
-  assert.ok(!fixed.includes("clamp(560px,77vw,100%)"), "固定宽度模式不叠加视口百分比宽度");
+  const cinema = css({ layoutMode: "cinema", videoWidth: 0 });
+  assert.ok(
+    cinema.includes("--wb-bili-w:max(560px,min(88vw,calc(177.78vh - 124.4px),1920px))"),
+    "影院模式应使用 88vw 与更小的顶部预留高度，并限制 1920px"
+  );
+  assert.ok(!cinema.includes("78vw"), "影院模式不应混入清爽宽度");
+
+  assert.ok(!clean.includes("--wb-bili-left"), "展开侧栏不应移动视频容器");
+  assert.ok(
+    clean.includes('html[data-wb-bili-drawer="1"] .video-container-v1 .right-container .right-container-inner > .rcmd-tab ~ .rcmd-tab'),
+    "应隐藏重复渲染的合集容器"
+  );
+  assert.ok(
+    clean.includes('html[data-wb-bili-drawer="1"] .video-container-v1 .right-container .right-container-inner > :is(.rcmd-tab,.video-pod,.video-sections,.video-episode-info) .video-pod__list{max-height:none!important;height:auto!important;'),
+    "合集列表应使用侧栏单一滚动条"
+  );
+  assert.ok(
+    clean.includes('> :is(.rcmd-tab,.video-pod,.video-sections,.video-episode-info) .video-pod__header{position:sticky!important;top:0!important;'),
+    "合集标题应吸顶"
+  );
+  assert.ok(
+    clean.includes("> :is(.rcmd-tab,.video-pod,.video-sections,.video-episode-info) .video-pod__item:hover{background:rgba(0,174,236,.08)!important;}"),
+    "合集条目应有轻量悬停反馈"
+  );
+
+  const fixed = css({ layoutMode: "clean", videoWidth: 800 });
+  assert.ok(
+    fixed.includes("--wb-bili-w:min(800px,calc(100vw - 20px))"),
+    "固定宽度模式应写入配置值并限制在视口内"
+  );
+  assert.ok(!fixed.includes("max(560px,min("), "固定宽度模式不叠加自适应宽度");
 });
 
 test("douyinWideCss：默认隐藏左侧整栏、右侧面板隐藏 AI、视频页清爽与推广隐藏规则", () => {

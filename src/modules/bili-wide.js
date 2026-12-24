@@ -3,28 +3,65 @@
    * ----------------------------------------------------------
    * B 站视频页（/video/）的右侧栏依次是 UP 主信息（up-panel-container）、
    * 弹幕列表（video-pod-above-modules）与视频选集 / 推荐（rcmd-tab）。
-   * 本模块只隐藏 UP 主信息之后的部分，并把 UP 主信息（right-container）
-   * 绝对定位到首行右侧，使顶部「标题 + UP 主」与下方视频区同宽；
-   * 视频主列（left-container）默认按视口 77% 居中铺开（窄屏回落到 560px），
-   * 播放器（#playerWrap / #bilibili-player）按原 668×422 比例等比放大。
-   * 纯 CSS 按 .video-container-v1 的稳定类名结构生效；样式在
-   * document-start 预注入，首屏即按最终布局渲染。
-   * autoScroll（默认开）在每次进入 /video/（首屏与站内换集）时把视频区滚到
-   * 视口顶部，让标题行滚出视口；用户已经向下滚过视频区时不再拽回顶部。
+   *
+   * 布局约定：
+   *   - 顶部「标题 + UP 主」压缩为 56px，UP 主卡片 52px 并隐藏简介；
+   *   - 播放器纯 16:9，隐藏底部观看人数 / 弹幕输入工具栏；
+   *   - UP 主信息绝对定位在标题行右侧，节点本身不移动；
+   *   - 存在合集时，原生 .rcmd-tab 在展开态切换为固定定位面板，只覆盖
+   *     播放器右侧空白区，不参与布局计算，展开 / 收起都不改变视频几何；
+   *   - 没有合集时不显示面板与「选集」入口，右侧内容全部隐藏。
+   *
+   * 合集面板不搬动站点节点（避免 SPA 重渲染出第二份合集）：只对重复的
+   * 直接子合集打标隐藏；面板内部只用一层滚动条、标题吸顶、条目紧凑，
+   * 展开时把当前集滚到可视区域中间。
    * ========================================================== */
   var BILI_WIDE_STYLE_ID = "wb-bili-wide-style";
+  var BILI_WIDE_UI_ID = "wb-bili-ui";
+  var BILI_WIDE_TOGGLE_ID = "wb-bili-drawer-toggle";
+  var BILI_WIDE_CLOSE_ID = "wb-bili-drawer-close";
+  var BILI_WIDE_HAS_ATTR = "data-wb-bili-has";
+  var BILI_WIDE_OPEN_ATTR = "data-wb-bili-drawer";
+  var BILI_WIDE_DUP_ATTR = "data-wb-bili-dup";
   // 右侧栏 UP 主面板宽度与贴边间距：标题行按两者之和留白，才能与视频区同宽
   var BILI_WIDE_UP_WIDTH = 350;
   var BILI_WIDE_UP_GAP = 10;
   var BILI_WIDE_TITLE_PAD = BILI_WIDE_UP_WIDTH + 2 * BILI_WIDE_UP_GAP;
-  // 默认主列宽度：视口 77%；窄屏不低于 560px，再由 max-width 兜住不横向溢出
-  var BILI_WIDE_DEFAULT_WIDTH = "clamp(560px,77vw,100%)";
-  var BILI_WIDE_ASPECT = "668/422";
-  var BILI_WIDE_DEFAULTS = { videoWidth: 0, autoScroll: true };
+  var BILI_WIDE_ASPECT = "16/9";
+  var BILI_WIDE_ASPECT_FACTOR = 16 / 9;
+  var BILI_WIDE_VH_COEF = (100 * BILI_WIDE_ASPECT_FACTOR).toFixed(2);
+  var BILI_WIDE_CLEAN_RESERVE = 190;
+  var BILI_WIDE_CINEMA_RESERVE = 70;
+  var BILI_WIDE_CLEAN_MAX = 1800;
+  var BILI_WIDE_CINEMA_MAX = 1920;
+  var BILI_WIDE_CLEAN_VW = 78;
+  var BILI_WIDE_CINEMA_VW = 88;
+  var BILI_WIDE_PANEL_MIN_W = 150;
+  var BILI_WIDE_PANEL_MAX_W = 340;
+  var BILI_WIDE_COLLECTION_SEL =
+    ".video-pod,.video-sections,.video-episode-info";
+  var BILI_WIDE_PANEL_SEL =
+    ":is(.rcmd-tab,.video-pod,.video-sections,.video-episode-info)";
+  var BILI_WIDE_DEFAULTS = { layoutMode: "clean", videoWidth: 0 };
   var BILI_WIDE_SETTINGS = [
-    { key: "videoWidth", label: "视频宽度 (px，0=自适应)：", min: 0, max: 2000, step: 10,
-      hint: "0 = 视口 77% 居中" },
-    { key: "autoScroll", label: "进入视频页自动滚动到视频区", type: "boolean" }
+    {
+      key: "layoutMode",
+      label: "视频页布局模式：",
+      type: "select",
+      options: [
+        { value: "clean", label: "清爽首屏（保留标题 / UP 主）" },
+        { value: "cinema", label: "影院模式（聚焦播放器）" }
+      ],
+      hint: "清爽模式不自动滚动；影院模式自动滚到播放器"
+    },
+    {
+      key: "videoWidth",
+      label: "视频宽度 (px，0=自适应)：",
+      min: 0,
+      max: 2000,
+      step: 10,
+      hint: "0 = 按视口宽高自适应并限制最大宽度"
+    }
   ];
 
   function isBiliWideHost() {
@@ -35,58 +72,442 @@
     return location.pathname.indexOf("/video/") === 0;
   }
 
+  function biliWideMode(m) {
+    return m && m.layoutMode === "cinema" ? "cinema" : "clean";
+  }
+
+  function biliWideCurrentConfig() {
+    return (config && config.modules && config.modules.biliWide) || BILI_WIDE_DEFAULTS;
+  }
+
+  function biliWideAdaptiveExpr(mode, unit) {
+    var vw = mode === "cinema" ? BILI_WIDE_CINEMA_VW : BILI_WIDE_CLEAN_VW;
+    var reserve = mode === "cinema" ? BILI_WIDE_CINEMA_RESERVE : BILI_WIDE_CLEAN_RESERVE;
+    var maxW = mode === "cinema" ? BILI_WIDE_CINEMA_MAX : BILI_WIDE_CLEAN_MAX;
+    var subtract = (reserve * BILI_WIDE_ASPECT_FACTOR).toFixed(1);
+    return "max(560px,min(" + vw + "vw,calc(" + BILI_WIDE_VH_COEF + unit + " - " +
+      subtract + "px)," + maxW + "px))";
+  }
+
   function biliWideCss(m) {
+    var mode = biliWideMode(m);
+    var w = parseFloat(m && m.videoWidth);
+    var open = "html[" + BILI_WIDE_OPEN_ATTR + "=\"1\"]";
+    var inner = ".video-container-v1 .right-container .right-container-inner";
+    var panel = open + " " + inner + " > " + BILI_WIDE_PANEL_SEL;
     var rules = [
-      // 隐藏 UP 主信息面板之后的右侧栏内容（弹幕列表 / 视频选集 / 推荐）
-      ".video-container-v1 .right-container .right-container-inner > :not(.up-panel-container){display:none!important;}",
-      ".video-container-v1 .right-container .right-container-inner{padding-bottom:0!important;position:static!important;}",
-      // UP 主信息脱离右侧栏叠到首行右侧：顶部「标题 + UP 主」和下方视频区同宽
+      // 右侧栏其余内容不参与布局：UP 主信息保留在标题行原位
+      inner + " > :not(.up-panel-container){display:none!important;}",
+      inner + "{padding-bottom:0!important;position:static!important;overflow:visible!important;}",
       ".video-container-v1{position:relative!important;}",
-      ".video-container-v1 .right-container{position:absolute!important;top:0!important;right:" +
-        BILI_WIDE_UP_GAP + "px!important;width:" + BILI_WIDE_UP_WIDTH +
-        "px!important;margin-left:0!important;}",
+      ".video-container-v1 .right-container{position:absolute!important;top:0!important;right:0!important;" +
+        "width:" + BILI_WIDE_UP_WIDTH + "px!important;margin-left:0!important;z-index:3!important;}",
       ".video-container-v1 #viewbox_report{padding-right:" + BILI_WIDE_TITLE_PAD + "px!important;}",
-      // 播放器高度随宽度等比缩放（原 668×422 含 46px 控制栏）
+      // 压缩标题 / UP 主区，让出的纵向空间直接用于放大播放器
+      ".video-container-v1 #viewbox_report{height:56px!important;min-height:56px!important;" +
+        "padding-top:4px!important;padding-bottom:2px!important;box-sizing:border-box!important;}",
+      ".video-container-v1 #viewbox_report .video-info-title-inner .video-title{" +
+        "font-size:16px!important;line-height:22px!important;font-weight:600!important;}",
+      ".video-container-v1 #viewbox_report .show-more-btn{width:18px!important;height:18px!important;}",
+      ".video-container-v1 #viewbox_report .video-info-meta{margin-top:2px!important;height:18px!important;overflow:hidden!important;}",
+      ".video-container-v1 #viewbox_report .video-info-detail-list{height:18px!important;font-size:12px!important;line-height:18px!important;}",
+      ".video-container-v1 #viewbox_report .video-info-detail-list .item{margin-right:8px!important;}",
+      ".video-container-v1 .right-container .up-info-container{height:52px!important;min-height:52px!important;" +
+        "padding:2px 0!important;box-sizing:border-box!important;}",
+      ".video-container-v1 .right-container .up-info-container .up-description{display:none!important;}",
+      ".video-container-v1 .right-container .up-info-container .up-info--right{" +
+        "margin-left:10px!important;overflow:hidden!important;}",
+      ".video-container-v1 .right-container .up-info-container .up-info__detail{margin-bottom:2px!important;}",
+      ".video-container-v1 .right-container .up-info-container .up-detail-top{" +
+        "height:18px!important;line-height:18px!important;}",
+      ".video-container-v1 .right-container .up-info-container .up-name{" +
+        "font-size:13px!important;line-height:18px!important;}",
+      ".video-container-v1 .right-container .up-info-container .upinfo-btn-panel{margin-top:2px!important;}",
+      ".video-container-v1 .right-container .up-info-container .upinfo-btn-panel .default-btn{" +
+        "height:24px!important;line-height:24px!important;font-size:12px!important;}",
+      // 播放器保持原生外观，纯 16:9，隐藏底部观看 / 弹幕工具栏
       ".video-container-v1 #playerWrap{height:auto!important;}",
       ".video-container-v1 #bilibili-player{width:100%!important;height:auto!important;aspect-ratio:" +
-        BILI_WIDE_ASPECT + ";}"
+        BILI_WIDE_ASPECT + "!important;}",
+      ".video-container-v1 #bilibili-player .bpx-player-sending-area{display:none!important;}",
+      // 站点重复渲染的合集节点直接隐藏
+      "[" + BILI_WIDE_DUP_ATTR + "]{display:none!important;}",
+      // 入口与关闭按钮贴在播放器右侧空白区
+      "#wb-bili-ui{position:fixed!important;inset:0!important;pointer-events:none!important;" +
+        "z-index:2147483000!important;}",
+      "#wb-bili-ui button{font:inherit!important;box-sizing:border-box!important;pointer-events:auto!important;}",
+      ".wb-bili-toggle{position:fixed!important;right:10px!important;" +
+        "top:var(--wb-bili-toggle-top,96px)!important;height:28px!important;padding:0 10px!important;" +
+        "border:1px solid var(--line_regular,rgba(0,0,0,.12))!important;border-radius:4px!important;" +
+        "background:var(--bg1,#fff)!important;color:var(--text2,#61666d)!important;" +
+        "font-size:12px!important;line-height:26px!important;white-space:nowrap!important;" +
+        "cursor:pointer!important;z-index:2147483002!important;}",
+      ".wb-bili-toggle:hover{color:var(--Lb5,#00aeec)!important;border-color:var(--Lb5,#00aeec)!important;}",
+      ".wb-bili-toggle[hidden]{display:none!important;}",
+      "html:not([" + BILI_WIDE_HAS_ATTR + "=\"1\"]) .wb-bili-toggle{display:none!important;}",
+      "html[" + BILI_WIDE_HAS_ATTR + "=\"1\"] .wb-bili-toggle{display:block!important;}",
+      open + " .wb-bili-toggle{display:none!important;}",
+      ".wb-bili-close{position:fixed!important;right:16px!important;" +
+        "top:calc(var(--wb-bili-panel-top,96px) + 6px)!important;width:24px!important;height:24px!important;" +
+        "padding:0!important;display:none!important;align-items:center!important;justify-content:center!important;" +
+        "border:0!important;border-radius:4px!important;background:transparent!important;" +
+        "color:var(--text3,#9499a0)!important;font-size:16px!important;line-height:1!important;" +
+        "cursor:pointer!important;z-index:2147483003!important;}",
+      ".wb-bili-close:hover{color:var(--Lb5,#00aeec)!important;}",
+      open + " .wb-bili-close{display:flex!important;}",
+      // 合集面板：展开时把原生 .rcmd-tab 切换为固定浮层，不改变视频布局
+      panel + "{display:block!important;position:fixed!important;" +
+        "right:10px!important;top:var(--wb-bili-panel-top,96px)!important;" +
+        "width:var(--wb-bili-panel-w,280px)!important;height:var(--wb-bili-panel-h,520px)!important;" +
+        "box-sizing:border-box!important;margin:0!important;padding:0 6px 8px!important;" +
+        "overflow-y:auto!important;overflow-x:hidden!important;overscroll-behavior:contain!important;" +
+        "scrollbar-width:thin!important;border-radius:8px!important;" +
+        "color:var(--text1,#18191c)!important;" +
+        "background:var(--graph_bg_thin,var(--graph_bg_regular,#f6f7f8))!important;z-index:10050!important;}",
+      // 面板内只保留第一个合集；重复容器 / 内嵌合集强制覆盖
+      open + " " + inner + " > .video-pod ~ .video-pod{display:none!important;}",
+      open + " " + inner + " > .rcmd-tab ~ .rcmd-tab{display:none!important;}",
+      open + " " + inner + " > .video-sections ~ .video-sections{display:none!important;}",
+      open + " " + inner + " > .video-episode-info ~ .video-episode-info{display:none!important;}",
+      panel + " .video-pod ~ .video-pod{display:none!important;}",
+      // 面板内只保留合集：推荐列表 / 广告 / 弹幕列表都不显示
+      panel + " > :not(.video-pod){display:none!important;}",
+      // 合集内部：单一滚动条，标题吸顶，条目紧凑
+      panel + " .video-pod{display:block!important;margin:0!important;padding:0!important;" +
+        "background:transparent!important;border-radius:0!important;overflow:visible!important;}",
+      panel + " .video-pod__header{position:sticky!important;top:0!important;z-index:2!important;" +
+        "margin:0!important;padding:10px 28px 8px 6px!important;border:0!important;line-height:1.4!important;" +
+        "background:var(--graph_bg_thin,var(--graph_bg_regular,#f6f7f8))!important;}",
+      panel + " .video-pod__header .pod-expand-btn{display:none!important;}",
+      panel + " .video-pod__body{max-height:none!important;height:auto!important;" +
+        "overflow:visible!important;padding:0!important;}",
+      panel + " .video-pod__list{max-height:none!important;height:auto!important;" +
+        "overflow:visible!important;padding:0!important;background:transparent!important;}",
+      panel + " .video-pod__item{padding:6px 8px!important;margin:0 0 2px!important;" +
+        "border-radius:6px!important;cursor:pointer!important;transition:background .15s!important;}",
+      panel + " .video-pod__item:hover{background:rgba(0,174,236,.08)!important;}",
+      panel + " .video-pod__item .title{font-size:13px!important;line-height:18px!important;}",
+      panel + " .video-pod__item .stats{font-size:12px!important;color:var(--text3,#9499a0)!important;}",
+      panel + " .video-pod__item .playing-gif{display:none!important;}",
+      panel + " .video-pod__item .active{background:rgba(0,174,236,.12)!important;" +
+        "border-radius:6px!important;color:var(--Lb5,#00aeec)!important;}",
+      "@media (max-width:760px){",
+      ".wb-bili-toggle{right:8px!important;}",
+      panel + "{right:8px!important;width:calc(100vw - 16px)!important;}",
+      "}"
     ];
-    var w = parseFloat(m.videoWidth);
+    // 自适应宽度同时约束「宽度 / 高度 / 最大宽度」；固定宽度由用户显式覆盖
     if (w > 0) {
-      rules.push(".video-container-v1{width:" + w +
-        "px!important;margin-left:auto!important;margin-right:auto!important;max-width:100%!important;}");
-      rules.push(".video-container-v1 .left-container{width:100%!important;flex:none!important;min-width:0!important;}");
+      rules.push(":root{--wb-bili-w:min(" + w + "px,calc(100vw - 20px));}");
     } else {
-      rules.push(".video-container-v1{width:" + BILI_WIDE_DEFAULT_WIDTH +
-        "!important;max-width:100%!important;box-sizing:border-box!important;" +
-        "margin-left:auto!important;margin-right:auto!important;}");
-      rules.push(".video-container-v1 .left-container{width:auto!important;flex:1 1 0!important;min-width:0!important;}");
+      rules.push(":root{--wb-bili-w:" + biliWideAdaptiveExpr(mode, "vh") + ";}");
+      rules.push("@supports (height:100dvh){:root{--wb-bili-w:" +
+        biliWideAdaptiveExpr(mode, "dvh") + ";}}");
     }
+    rules.push(".video-container-v1{width:var(--wb-bili-w)!important;" +
+      "max-width:calc(100vw - 20px)!important;box-sizing:border-box!important;" +
+      "padding-left:0!important;padding-right:0!important;" +
+      "margin-left:auto!important;margin-right:auto!important;}");
+    rules.push(".video-container-v1 .left-container{width:100%!important;flex:none!important;min-width:0!important;}");
     return rules.join("\n");
   }
 
   function removeBiliWideCss() {
+    clearBiliWideLayoutVars();
     removePageStyle(BILI_WIDE_STYLE_ID);
+  }
+
+  function clearBiliWideLayoutVars() {
+    try {
+      var style = document.documentElement.style;
+      style.removeProperty("--wb-bili-w");
+      style.removeProperty("--wb-bili-panel-top");
+      style.removeProperty("--wb-bili-panel-h");
+      style.removeProperty("--wb-bili-panel-w");
+      style.removeProperty("--wb-bili-toggle-top");
+      document.documentElement.removeAttribute(BILI_WIDE_HAS_ATTR);
+      document.documentElement.removeAttribute(BILI_WIDE_OPEN_ATTR);
+    } catch (e) { /* ignore */ }
+  }
+
+  function biliWideRightInner() {
+    return document.querySelector(
+      ".video-container-v1 .right-container .right-container-inner");
+  }
+
+  function biliWideCollectionNodes() {
+    var inner = biliWideRightInner();
+    if (!inner || !inner.children) return [];
+    var out = [];
+    for (var i = 0; i < inner.children.length; i++) {
+      var node = inner.children[i];
+      if (node.nodeType !== 1) continue;
+      var collection = null;
+      if (node.matches && node.matches(BILI_WIDE_COLLECTION_SEL)) collection = node;
+      else if (node.classList && node.classList.contains("rcmd-tab") &&
+               node.querySelector(BILI_WIDE_COLLECTION_SEL)) collection = node;
+      if (collection) out.push(node);
+    }
+    return out;
+  }
+
+  function biliWideClearDuplicates() {
+    var marked = document.querySelectorAll("[" + BILI_WIDE_DUP_ATTR + "]");
+    for (var i = 0; i < marked.length; i++) {
+      marked[i].removeAttribute(BILI_WIDE_DUP_ATTR);
+    }
+  }
+
+  // 只保留第一份直接子合集，其余打标隐藏；不搬移任何站点节点
+  function syncBiliWideCollections() {
+    var list = biliWideCollectionNodes();
+    // 展开态由面板 CSS 限定只展示第一个 .video-pod；这里的重复标记用于关闭态兜底
+    for (var i = 1; i < list.length; i++) {
+      list[i].setAttribute(BILI_WIDE_DUP_ATTR, "1");
+    }
+    if (list.length) {
+      list[0].removeAttribute(BILI_WIDE_DUP_ATTR);
+    }
+    return list.length ? list[0] : null;
+  }
+
+  // 视频宽度只取决于视口、可用高度与最大宽度；合集面板是浮层，不参与计算
+  function applyBiliWideLayout() {
+    if (!isBiliWideHost() || !isBiliWidePath()) {
+      clearBiliWideLayoutVars();
+      return;
+    }
+    var wrap = document.querySelector(".video-container-v1 #playerWrap");
+    if (!wrap) return;
+    var m = biliWideCurrentConfig();
+    var mode = biliWideMode(m);
+    var fixed = parseFloat(m.videoWidth);
+    var root = document.documentElement;
+    var vw = root.clientWidth || window.innerWidth;
+    var rect = wrap.getBoundingClientRect();
+    var w = 0;
+    try {
+      if (fixed > 0) {
+        root.style.removeProperty("--wb-bili-w");
+        w = rect.width;
+      } else {
+        var topInDoc = rect.top + (window.pageYOffset || 0);
+        var vwLimit = vw * (mode === "cinema" ? BILI_WIDE_CINEMA_VW : BILI_WIDE_CLEAN_VW) / 100;
+        var maxW = mode === "cinema" ? BILI_WIDE_CINEMA_MAX : BILI_WIDE_CLEAN_MAX;
+        // 影院模式会把播放器滚到视口顶部；清爽模式要扣掉页面顶部导航与标题区
+        var reserve = mode === "cinema" ? BILI_WIDE_CINEMA_RESERVE : topInDoc + 20;
+        var heightLimit = (window.innerHeight - reserve) * BILI_WIDE_ASPECT_FACTOR;
+        w = Math.min(vwLimit, heightLimit, maxW, vw - 20);
+        w = Math.max(560, w);
+        if (!isFinite(w) || w <= 0) w = 560;
+        root.style.setProperty("--wb-bili-w", Math.round(w) + "px");
+      }
+    } catch (e) { /* ignore */ }
+    // 面板只占用播放器右侧空白：宽度随空白收缩，避免压住画面
+    var gutter = Math.max(0, (vw - rect.width) / 2 - 12);
+    var panelW = clamp(gutter, BILI_WIDE_PANEL_MIN_W, BILI_WIDE_PANEL_MAX_W);
+    var panelTop = clamp(Math.round(rect.top) + 4, 72, Math.max(72, window.innerHeight - 80));
+    var panelH = clamp(Math.round(rect.height) - 8, 240,
+      Math.max(240, window.innerHeight - panelTop - 16));
+    try {
+      root.style.setProperty("--wb-bili-panel-top", panelTop + "px");
+      root.style.setProperty("--wb-bili-panel-h", panelH + "px");
+      root.style.setProperty("--wb-bili-panel-w", Math.round(panelW) + "px");
+      root.style.setProperty("--wb-bili-toggle-top", (panelTop + 4) + "px");
+    } catch (e) { /* ignore */ }
+  }
+
+  /* ---------------- 合集面板 UI ---------------- */
+  var biliWideDrawerOpen = false;
+  var biliWideDrawerTouched = false;
+  var biliWideCollectionObserver = null;
+  var biliWideCollectionObserved = null;
+  var biliWideLayoutRaf = 0;
+
+  function stopBiliWideCollectionObserver() {
+    if (biliWideCollectionObserver) {
+      try { biliWideCollectionObserver.disconnect(); } catch (e) { /* ignore */ }
+      biliWideCollectionObserver = null;
+    }
+    biliWideCollectionObserved = null;
+  }
+
+  function ensureBiliWideCollectionObserver() {
+    var inner = biliWideRightInner();
+    if (!inner) {
+      stopBiliWideCollectionObserver();
+      return;
+    }
+    if (biliWideCollectionObserver && biliWideCollectionObserved === inner) return;
+    stopBiliWideCollectionObserver();
+    if (typeof MutationObserver !== "function") return;
+    var obs = new MutationObserver(function () {
+      updateBiliWideUi();
+    });
+    try {
+      obs.observe(inner, { childList: true });
+      biliWideCollectionObserver = obs;
+      biliWideCollectionObserved = inner;
+    } catch (e) { /* ignore */ }
+  }
+
+  function scheduleBiliWideLayout() {
+    if (biliWideLayoutRaf || typeof requestAnimationFrame !== "function") {
+      applyBiliWideLayout();
+      return;
+    }
+    biliWideLayoutRaf = requestAnimationFrame(function () {
+      biliWideLayoutRaf = 0;
+      applyBiliWideLayout();
+    });
+  }
+
+  function createBiliWideUi() {
+    if (!document.body) return null;
+    removeBiliWideUi();
+    var toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.id = BILI_WIDE_TOGGLE_ID;
+    toggle.className = "wb-bili-toggle";
+    toggle.setAttribute("aria-label", "展开合集");
+    toggle.title = "展开合集";
+    toggle.textContent = "选集";
+    toggle.hidden = true;
+    toggle.addEventListener("click", function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      setBiliWideDrawer(!biliWideDrawerOpen, true);
+    });
+    document.body.appendChild(toggle);
+
+    var close = document.createElement("button");
+    close.type = "button";
+    close.id = BILI_WIDE_CLOSE_ID;
+    close.className = "wb-bili-close";
+    close.setAttribute("aria-label", "收起合集");
+    close.title = "收起合集";
+    close.textContent = "×";
+    close.addEventListener("click", function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      setBiliWideDrawer(false, true);
+    });
+    document.body.appendChild(close);
+
+    var ui = document.createElement("div");
+    ui.id = BILI_WIDE_UI_ID;
+    ui.setAttribute("data-wb-bili-ui", "1");
+    ui.style.display = "none";
+    document.body.appendChild(ui);
+    return ui;
+  }
+
+  function ensureBiliWideUi() {
+    if (!isBiliWideHost() || !isBiliWidePath()) return null;
+    if (!document.querySelector(".video-container-v1")) return null;
+    return document.getElementById(BILI_WIDE_UI_ID) || createBiliWideUi();
+  }
+
+  // 展开时把当前集滚到面板中间（只滚面板，不动页面）
+  function biliWideFocusActive() {
+    var panel = document.querySelector(
+      ".video-container-v1 .right-container .right-container-inner > " +
+      BILI_WIDE_PANEL_SEL);
+    if (!panel) return;
+    var act = panel.querySelector(
+      ".video-pod__item .active,.video-pod__item.active,.simple-base-item.active");
+    var item = act && act.closest ? act.closest(".video-pod__item") : null;
+    if (!item) return;
+    var panelRect = panel.getBoundingClientRect();
+    var itemRect = item.getBoundingClientRect();
+    var target = itemRect.top - panelRect.top + panel.scrollTop -
+      Math.max(0, (panelRect.height - itemRect.height) / 2) + 40;
+    panel.scrollTop = Math.max(0, target);
+  }
+
+  // 只切换面板内容可见性，不触碰视频布局变量
+  function setBiliWideDrawer(open, fromUser) {
+    if (fromUser) biliWideDrawerTouched = true;
+    var root = document.documentElement;
+    var toggle = document.getElementById(BILI_WIDE_TOGGLE_ID);
+    var hasCollection = root.getAttribute(BILI_WIDE_HAS_ATTR) === "1";
+    var canOpen = !!open && hasCollection;
+    biliWideDrawerOpen = canOpen;
+    try {
+      if (canOpen) root.setAttribute(BILI_WIDE_OPEN_ATTR, "1");
+      else root.removeAttribute(BILI_WIDE_OPEN_ATTR);
+    } catch (e) { /* ignore */ }
+    if (toggle) {
+      toggle.hidden = !hasCollection || canOpen;
+      toggle.setAttribute("aria-expanded", canOpen ? "true" : "false");
+    }
+    if (canOpen) {
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(biliWideFocusActive);
+      } else {
+        setTimeout(biliWideFocusActive, 0);
+      }
+    }
+  }
+
+  function removeBiliWideUi() {
+    stopBiliWideCollectionObserver();
+    biliWideClearDuplicates();
+    biliWideDrawerOpen = false;
+    biliWideDrawerTouched = false;
+    if (biliWideLayoutRaf && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(biliWideLayoutRaf);
+      biliWideLayoutRaf = 0;
+    }
+    var toggle = document.getElementById(BILI_WIDE_TOGGLE_ID);
+    if (toggle && toggle.parentNode) toggle.parentNode.removeChild(toggle);
+    var close = document.getElementById(BILI_WIDE_CLOSE_ID);
+    if (close && close.parentNode) close.parentNode.removeChild(close);
+    var ui = document.getElementById(BILI_WIDE_UI_ID);
+    if (ui && ui.parentNode) ui.parentNode.removeChild(ui);
+  }
+
+  function updateBiliWideUi() {
+    if (!isBiliWideHost() || !isBiliWidePath()) {
+      removeBiliWideUi();
+      return;
+    }
+    ensureBiliWideUi();
+    var keep = syncBiliWideCollections();
+    try {
+      if (keep) document.documentElement.setAttribute(BILI_WIDE_HAS_ATTR, "1");
+      else document.documentElement.removeAttribute(BILI_WIDE_HAS_ATTR);
+    } catch (e) { /* ignore */ }
+    ensureBiliWideCollectionObserver();
+    if (keep && !biliWideDrawerOpen && !biliWideDrawerTouched &&
+        biliWideMode(biliWideCurrentConfig()) === "clean") {
+      setBiliWideDrawer(true, false);
+    } else {
+      setBiliWideDrawer(keep && biliWideDrawerOpen, false);
+    }
+    applyBiliWideLayout();
   }
 
   function applyBiliWide() {
     // 只在视频页注入：首页 / 搜索等页面没有 .video-container-v1，注入没有意义
     if (!isBiliWideHost() || !isBiliWidePath()) {
       removeBiliWideCss();
+      removeBiliWideUi();
       return;
     }
-    var m = (config && config.modules.biliWide) || BILI_WIDE_DEFAULTS;
-    setPageStyle(BILI_WIDE_STYLE_ID, biliWideCss(m));
+    setPageStyle(BILI_WIDE_STYLE_ID, biliWideCss(biliWideCurrentConfig()));
+    applyBiliWideLayout();
   }
 
+  /* ---------------- 影院模式自动滚动 ---------------- */
   function biliWideAutoScrollOn() {
-    var m = config && config.modules && config.modules.biliWide;
-    return !(m && m.autoScroll === false);
+    return biliWideMode(biliWideCurrentConfig()) === "cinema";
   }
 
-  // 进页默认效果：滚动到视频区顶部，让标题行滚出视口，配合加宽的主列一屏看全视频
+  // 影院模式进页 / 换集时把播放器顶部对齐视口顶部；清爽模式保持页面原位
   function biliWideScrollToPlayer() {
     if (!isBiliWidePath()) return true;
+    if (!biliWideAutoScrollOn()) return true;
     var wrap = document.querySelector(".video-container-v1 #playerWrap");
     if (!wrap) return false;
     var y = window.pageYOffset || 0;
@@ -111,8 +532,6 @@
     return true;
   }
 
-  // 补试用一次性的 setTimeout 链：滚动是进页后几帧内的一次性动作，
-  // 放进共享调度器会长期占着一个任务（即使早已完成），用完必须能彻底停掉
   function biliWideScheduleRetry() {
     if (biliWideRetryTimer !== null) return;
     biliWideRetryTimer = setTimeout(function () {
@@ -126,9 +545,9 @@
     }, 200);
   }
 
-  // 每次进入 /video/（首屏或站内换集）滚动一次；播放器还没渲染时按 200ms 补试
+  // 每次进入 /video/（首屏或站内换集）按模式决定是否滚动；播放器未渲染时补试
   function kickBiliWideScroll() {
-    if (biliWideRetryTimer !== null) return; // 已有一轮补试在等，不重复排
+    if (biliWideRetryTimer !== null) return;
     if (!biliWideAutoScrollOn() || !isBiliWidePath()) return;
     if (biliWideScrollStep()) return;
     if (!document.querySelector(".video-container-v1")) return;
@@ -145,25 +564,105 @@
     }
   }
 
+  var BILI_WIDE_UI_RETRIES = 20;
+  var biliWideUiTries = 0;
+  var biliWideUiTimer = null;
+
+  function biliWideUiRetryStep() {
+    biliWideUiTimer = null;
+    updateBiliWideUi();
+    if (document.querySelector(".video-container-v1 #playerWrap")) {
+      biliWideUiTries = 0;
+      return;
+    }
+    biliWideUiTries--;
+    if (biliWideUiTries > 0) {
+      biliWideUiTimer = setTimeout(biliWideUiRetryStep, 200);
+    }
+  }
+
+  function kickBiliWideUiSync() {
+    updateBiliWideUi();
+    if (!isBiliWidePath()) return;
+    if (document.querySelector(".video-container-v1 #playerWrap")) return;
+    if (biliWideUiTimer !== null) return;
+    biliWideUiTries = BILI_WIDE_UI_RETRIES;
+    if (biliWideUiTries > 0) biliWideUiTimer = setTimeout(biliWideUiRetryStep, 200);
+  }
+
+  function stopBiliWideUiRetry() {
+    biliWideUiTries = 0;
+    if (biliWideUiTimer !== null) {
+      clearTimeout(biliWideUiTimer);
+      biliWideUiTimer = null;
+    }
+  }
+
+  var biliWideSettleTimer = null;
+  var biliWideSettlePass = 0;
+
+  // 站内换集 / 字体加载会让播放器高度变化：分两拍同步合集与面板几何
+  function scheduleBiliWideSettle() {
+    if (biliWideSettleTimer !== null) clearTimeout(biliWideSettleTimer);
+    biliWideSettlePass = 0;
+    var run = function () {
+      biliWideSettleTimer = null;
+      updateBiliWideUi();
+      biliWideSettlePass++;
+      if (biliWideSettlePass < 2) {
+        biliWideSettleTimer = setTimeout(run, 700);
+      }
+    };
+    biliWideSettleTimer = setTimeout(run, 350);
+  }
+
   function activateBiliWide() {
     if (!isBiliWideHost()) return null;
     applyBiliWide();
-    // 站内换集不刷新页面：路由变化后重新判定路径并滚动到视频区
-    var offRoutes = wbWatchRoutes(function () {
+    kickBiliWideUiSync();
+    scheduleBiliWideSettle();
+    var onRoute = function () {
+      stopBiliWideScroll();
+      stopBiliWideUiRetry();
       applyBiliWide();
+      kickBiliWideUiSync();
       kickBiliWideScroll();
-    });
+      scheduleBiliWideSettle();
+    };
+    // 站内换集不刷新页面：路由变化后重新判定路径、同步合集并滚动到播放器
+    var offRoutes = wbWatchRoutes(onRoute);
+    var onKey = function (e) {
+      if (e.key === "Escape" && biliWideDrawerOpen) {
+        e.preventDefault();
+        setBiliWideDrawer(false, true);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    var onLoad = function () {
+      updateBiliWideUi();
+    };
+    if (document.readyState !== "complete") {
+      window.addEventListener("load", onLoad, { once: true });
+    }
     kickBiliWideScroll();
     return function () {
       offRoutes();
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("load", onLoad);
+      if (biliWideSettleTimer !== null) {
+        clearTimeout(biliWideSettleTimer);
+        biliWideSettleTimer = null;
+      }
       stopBiliWideScroll();
+      stopBiliWideUiRetry();
+      removeBiliWideUi();
       removeBiliWideCss();
     };
   }
 
   defineModule({
     id: "biliWide",
-    label: "B站视频页优化（隐藏右侧栏 / 扩宽视频）",
+    label: "B站视频页优化（清爽 / 影院双模式）",
     icon: "📺",
     hosts: ["www.bilibili.com"],
     defaults: BILI_WIDE_DEFAULTS,
@@ -171,7 +670,17 @@
     activate: activateBiliWide,
     refresh: function () {
       applyBiliWide();
-      kickBiliWideScroll();
+      kickBiliWideUiSync();
+      if (biliWideAutoScrollOn()) kickBiliWideScroll();
+      else stopBiliWideScroll();
+      scheduleBiliWideSettle();
+    },
+    onScroll: function () {
+      scheduleBiliWideLayout();
+    },
+    onResize: function () {
+      scheduleBiliWideLayout();
+      scheduleBiliWideSettle();
     }
   });
 
