@@ -2,6 +2,27 @@
 
 本项目所有版本变更记录。版本号遵循语义化版本，最新条目在最前。
 
+## [2.41.0] - 2026-12-24
+
+移除聚合版，收敛为通用回到顶部与五个平台专版共六个独立脚本：
+
+- **脚本拆分**：删除 `web-customizer.user.js` 及 `all` 构建目标；构建产物固定为 `web-customizer-backtotop.user.js`、`web-customizer-zhihu.user.js`、`web-customizer-xueqiu.user.js`、`web-customizer-bilibili.user.js`、`web-customizer-x.user.js`、`web-customizer-douyin.user.js`。
+- **通用回到顶部脚本**：新增 `web-customizer-backtotop.user.js`（`@match *://*/*`，仅包含 `backToTop` 模块，不申请 `unsafeWindow`），语义为所有平台通用的独立脚本。
+- **同页共存**：各脚本头部声明 `WB_TARGET_ID`；通用回到顶部使用独立 Shadow 宿主 `#wb-customizer-shadow-host-backtotop`，可与任一平台专版同时生效，平台脚本继续使用 `#wb-customizer-shadow-host` 并保留同脚本重复加载让位机制。
+- **构建与测试适配**：模块文档改为汇总六个构建产物生成；诊断底座按域名自动注入对应脚本，浏览器冒烟覆盖通用回到顶部独立运行及与平台脚本共存；移除聚合版与专版的互斥测试及文档说明。
+- **文档收敛**：README、使用说明、架构说明、开发指南、FAQ、安全说明与 Issue 模板统一改为“通用回到顶部 + 五个平台专版”的安装与开发模型。
+
+## [2.40.0] - 2026-12-24
+
+新增抖音专版与抖音优化模块（`douyinWide`）：
+
+- **左侧入口独立开关**：在 `douyin.com`（含子域）为「精选 / AI抖音 / 直播 / 放映厅 / 短剧 / 小游戏」六个左侧入口分别提供布尔开关，默认全部隐藏；通过语义类名 `tab-discover` / `tab-aisearch` / `tab-live` / `tab-vs` / `tab-series` / `tab-microgame` 摘掉整行容器，不留下空行与行间距，并保留「推荐 / 关注 / 朋友 / 我的」。
+- **视频详情页清爽模式**：隐藏整个右侧栏（作者信息 / 合集 / 推荐），将左列改为弹性占满、播放器随列宽等比展开并清理右侧留白；关闭开关时恢复原始 942px 左列与 314px 右侧栏。
+- **推广入口隐藏**：隐藏左侧底部下载卡与顶部营销入口（充钻石 / 客户端 / 壁纸），保留通知 / 消息 / 投稿；下载卡与顶部入口没有稳定类名时按文字轻量标记，变更订阅过滤评论区、视频区与页脚，避免无意义扫描。
+- **首屏预注入与迁移**：复用 `bootEarlyPageStyle` 在 document-start 写入纯 CSS，首帧即按最终布局渲染；兼容旧 `douyinNavHide` 模块的开关与路径排除配置。
+- **平台专版**：新增 `web-customizer-douyin.user.js`（`@match *://*.douyin.com/*`，不申请 `unsafeWindow`）；聚合版同步包含 `douyinWide`。
+- **测试与文档**：新增 `douyinWideCss` 单测、抖音专版初始化 / 入口独立开关 / 推广隐藏与恢复 / 视频页清爽 / 关闭还原 / 子域名生效冒烟断言，并同步 README、使用说明、架构说明、开发指南与设置文档。
+
 ## [2.39.0] - 2026-12-22
 
 新增 B 站视频页优化（`biliWide`），并统一首屏预注入与路由订阅的公共能力：

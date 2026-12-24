@@ -1,6 +1,6 @@
 # 架构说明
 
-脚本是一个零运行时依赖的 Tampermonkey 用户脚本工程：`src/` 下的源码按构建目标拼接进同一个 IIFE，共享一个作用域；一份源码同时产出聚合版与四个平台专版，通过 `defineModule` 注册功能模块，框架统一提供配置、调度、生命周期、样式隔离与设置面板。
+脚本是一个零运行时依赖的 Tampermonkey 用户脚本工程：`src/` 下的源码按构建目标拼接进同一个 IIFE，共享一个作用域；一份源码产出通用回到顶部脚本与五个平台专版共六个独立产物，通过 `defineModule` 注册功能模块，框架统一提供配置、调度、生命周期、样式隔离与设置面板。
 
 ## 构建管线
 
@@ -10,8 +10,8 @@ flowchart LR
   H["src/header*.user.js"] --> B
   C["src/core/*.js<br/>util / registry / diagnostics / early-boot / timing / scheduler<br/>layout-geometry / styles / ui / panel / init"] --> B
   M["目标模块分片<br/>src/modules/*.js"] --> B
-  B --> A1["web-customizer.user.js<br/>聚合版 · 6 模块"]
-  B --> A2["platform 专版 ×4<br/>zhihu / xueqiu / bilibili / x"]
+  B --> A1["web-customizer-backtotop.user.js<br/>通用回到顶部 · 1 模块"]
+  B --> A2["platform 专版 ×5<br/>zhihu / xueqiu / bilibili / x / douyin"]
   B -. 构建断言 .-> V["元数据 / 模块清单 / hosts / 顶层重名<br/>样式 id / 模块声明 / 版本一致<br/>诊断默认配置 / 文档模块表 / 语法"]
 ```
 
@@ -19,7 +19,7 @@ flowchart LR
 - **版本注入**：`package.json` 的 `version` 是唯一手写版本号，构建时注入各产物头部的 `@version`；`scripts/set-version.js` 同步 `package.json`、`package-lock.json` 与 README 徽章，并前置校验 `CHANGELOG.md` 已有对应版本条目。
 - **源码约定**：`src/core` 与 `src/modules` 分片允许 ES2022 语法（存量 ES5 写法保持不变，新增 / 重构分片使用 `const` / `let` 与箭头函数逐步迁移，`src/core/route-watch.js` 为首批示例；ESLint 按分片自动收集跨分片共享声明并启用 `prefer-const`）；顶层 `function` / `var` / `let` / `const` 统一两空格缩进且不得重名（构建断言拦截）。`src/` 不交给 Prettier（单独格式化会重排 IIFE 缩进与分片归属），`build.js`、`scripts/`、`test/` 走 Prettier。
 - **CSS 分片与知乎模块拆分**：`src/modules/*.css` 由构建编译为 `WB_CSS_<名称>` 字符串常量，样式源文件因此可独立维护；CSS 中 `__ZH_xxx__` 占位符由样式模块替换为 `zhihu-contract.js` 的选择器 / 宽度表达式，避免选择器双份维护。知乎优化按职责拆为 `zhihu-contract` / `zhihu-style` / `zhihu-shell` / `zhihu-route` / `zhihu-apply` / `zhihu-diag` / `zhihu-wide` 多个分片，`zhihu-contract.js` 的 `ZH_STRUCTURE` 集中记录站点关键 DOM 结构契约，诊断快照按表输出命中数与关键元素矩形。
-- **文档同步**：`docs/settings.md` 的模块总览与设置表由 `scripts/module-docs.js` 根据 `defineModule` 生成，`build.js` 校验其与代码一致（更新后运行 `npm run docs:gen`）。
+- **文档同步**：`docs/settings.md` 的模块总览与设置表由 `scripts/module-docs.js` 汇总六个构建产物中的 `defineModule` 生成，`build.js` 校验其与代码一致（更新后运行 `npm run docs:gen`）。
 
 ## 模块注册与生命周期
 
@@ -46,7 +46,7 @@ flowchart TD
 - **页面级样式表**：`setPageStyle(styleId, css)` / `removePageStyle(styleId)` 统一按 id 写入、更新与移除页面 `<style>`（内容未变不重写，避免无意义回流），首屏预注入与运行期应用共用同一入口。
 - **异常与诊断**：关键路径通过 `wbSafeRun(tag, fn)` / `wbReportError(tag, e)` 记录最近 30 条异常（包含错误名、消息与截断 stack；debug 开启时同时输出 Console）；`wbCollectDiagnostic()`（页面世界 `__wbDiag()`）汇总版本、站点、模块启用 / 激活状态、样式表 id 与异常缓冲，面板「配置管理 → 导出诊断信息」调用 `wbLogDiagnostic()` 输出到 Console 并尝试写入剪贴板；知乎另有结构契约专属诊断 `__wbZhDiag()`。
 
-- **首帧预注入与路由即时应用**：脚本以 `@run-at document-start` 运行；X 隐藏右侧栏与 B 站视频页优化复用公共 `bootEarlyPageStyle(moduleId, { styleId, defaults, settings, css, hostOk })`——按模块 `defaults` / `settings` 读取早期配置、尊重 `excludePaths`，在首帧前写入最终样式，head 未就绪时 10ms 轮询补写并在 `DOMContentLoaded` 兜底；样式写入统一走 `setPageStyle` / `removePageStyle`。知乎优化在该阶段通过 `readEarlyModuleConfig(moduleId, defaults, settings)` 按模块的 `defaults` / `settings` 元数据直接读取原始存储（不触发配置归一写回，避免丢失未注册模块命名空间；类型与范围校验复用 `normalizeSettingValue`，与 `defineModule` 共用同一份声明），预先写入宽度 CSS 变量、左导航隐藏、问题页 / 热榜铺满与卡片规则，并预置 `data-wb-zh-nav` / `data-wb-zh-card` 标记。激活后用共享 `wbWatchRoutes` 监听页面世界与本世界 `history` 及 `popstate`、用 `wbWatchLinks` 在捕获阶段识别指向 `/question/` 的站内链接并预置 `data-wb-zh-q`（未实际跳转时按真实路径纠正），覆盖站点先提交 DOM 再更新 URL 的时序；变更过滤在地址已切换时强制派发，路由变化与宽限期内的 DOM 变更跳过 500ms 防抖立即应用，消除热榜 → 问题页跳转时的原生布局闪烁。
+- **首帧预注入与路由即时应用**：脚本以 `@run-at document-start` 运行；X 隐藏右侧栏、B 站视频页优化与抖音优化复用公共 `bootEarlyPageStyle(moduleId, { styleId, defaults, settings, css, hostOk })`——按模块 `defaults` / `settings` 读取早期配置、尊重 `excludePaths`，在首帧前写入最终样式，head 未就绪时 10ms 轮询补写并在 `DOMContentLoaded` 兜底；样式写入统一走 `setPageStyle` / `removePageStyle`。抖音优化另对没有稳定类名的下载卡与顶部营销入口按文字打标，由带忽略区域的 `onBodyMutation` + 400ms 节流只扫描顶部与左侧导航，信息流 / 评论区变更不触发扫描。知乎优化在该阶段通过 `readEarlyModuleConfig(moduleId, defaults, settings)` 按模块的 `defaults` / `settings` 元数据直接读取原始存储（不触发配置归一写回，避免丢失未注册模块命名空间；类型与范围校验复用 `normalizeSettingValue`，与 `defineModule` 共用同一份声明），预先写入宽度 CSS 变量、左导航隐藏、问题页 / 热榜铺满与卡片规则，并预置 `data-wb-zh-nav` / `data-wb-zh-card` 标记。激活后用共享 `wbWatchRoutes` 监听页面世界与本世界 `history` 及 `popstate`、用 `wbWatchLinks` 在捕获阶段识别指向 `/question/` 的站内链接并预置 `data-wb-zh-q`（未实际跳转时按真实路径纠正），覆盖站点先提交 DOM 再更新 URL 的时序；变更过滤在地址已切换时强制派发，路由变化与宽限期内的 DOM 变更跳过 500ms 防抖立即应用，消除热榜 → 问题页跳转时的原生布局闪烁。
 
 ## 配置与迁移
 
@@ -79,12 +79,12 @@ flowchart LR
 
 ## 样式隔离与界面主题
 
-- UI 全部位于 Shadow DOM 宿主 `#wb-customizer-shadow-host` 内；`src/core/styles.js` 生成 Shadow DOM 的全部 CSS（`:host` 变量驱动颜色、`data-wb-theme="dark"` 覆盖深色、`:focus-visible` 键盘焦点轮廓），`ui.js` 只注入样式表。
-- 页面级样式各自使用独立 `<style>`（如 `#wb-zh-wide-style` / `#wb-zh-wide-dyn` / `#wb-xq-wide-style` / `#wb-bili-wide-style`），构建断言检查样式 id 不重复且不与宿主 id 冲突；模块停用时由清理函数移除。
+- 平台专版 UI 位于 Shadow DOM 宿主 `#wb-customizer-shadow-host` 内，通用回到顶部脚本使用独立宿主 `#wb-customizer-shadow-host-backtotop`，两者可同页共存；`src/core/styles.js` 生成 Shadow DOM 的全部 CSS（`:host` 变量驱动颜色、`data-wb-theme="dark"` 覆盖深色、`:focus-visible` 键盘焦点轮廓），`ui.js` 只注入样式表。
+- 页面级样式各自使用独立 `<style>`（如 `#wb-zh-wide-style` / `#wb-zh-wide-dyn` / `#wb-xq-wide-style` / `#wb-bili-wide-style` / `#wb-dy-wide-style`），构建断言检查样式 id 不重复且不与宿主 id 冲突；模块停用时由清理函数移除。
 - 主题解析：`auto` 优先按页面实际背景亮度判断，回退系统 `prefers-color-scheme`；`light` / `dark` 手动覆盖。面板保存主题后立即应用，系统配色变化时同步更新。
 
-## 平台专版与同页互斥
+## 独立脚本与共存
 
-- 聚合版与四个专版由同一份源码按目标拼接：专版只包含框架核心与对应平台模块，不包含全站「回到顶部」；元数据头部声明独立的 `@name`、`@namespace`、`@match` 与指向自身产物的更新地址。
-- 所有变体共用宿主 id `#wb-customizer-shadow-host`；`init` 加载时检测宿主是否已存在，同页已有任何「网页助手」脚本运行时后加载者整体让位（不初始化、不注册菜单、不注入样式、不绑定监听）。
-- Tampermonkey 按脚本隔离存储：聚合版与各专版、各专版之间的配置互不影响；专版配置只包含本平台模块命名空间。
+- 通用回到顶部与五个平台专版由同一份源码按目标拼接：每个脚本只包含框架核心与自身模块；元数据头部声明独立的 `@name`、`@namespace`、`@match` 与指向自身产物的更新地址。
+- 平台专版的作用域域名互不重叠，共用宿主 id `#wb-customizer-shadow-host`；同一平台脚本重复加载时，`init` 检测到宿主已存在会让后加载者整体让位。通用回到顶部脚本以 `WB_TARGET_ID=backtotop` 使用 `#wb-customizer-shadow-host-backtotop`，因此与任一平台专版同页安装时互不阻塞。
+- Tampermonkey 按脚本隔离存储：通用回到顶部与各平台专版、各平台专版之间的配置互不影响；每个脚本的配置只包含自身注册模块命名空间。

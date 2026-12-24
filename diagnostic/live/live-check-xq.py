@@ -12,7 +12,7 @@ import pathlib
 from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
-US = (ROOT / "web-customizer.user.js").read_text(encoding="utf-8")
+US = (ROOT / "web-customizer-xueqiu.user.js").read_text(encoding="utf-8")
 
 import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

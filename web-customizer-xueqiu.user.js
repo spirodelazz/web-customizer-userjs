@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页助手 · 雪球
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs#xueqiu
-// @version      2.39.0
+// @version      2.41.0
 // @description  网页助手雪球专版：隐藏右侧栏并拉宽正文（首页 / 帖子 / 用户主页 / 个股与指数页，可调中间栏与正文最大宽度）、精简左侧导航（隐藏行情 / 基金 / 私募 / 我的资产 / 创作者中心）、防页面自动跳顶。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
@@ -20,6 +20,7 @@
 
 (function () {
   "use strict";
+  var WB_TARGET_ID = "xueqiu";
   /* ==========================================================
    * 一、纯函数工具（不碰 DOM / location / 存储）
    * ----------------------------------------------------------
@@ -480,7 +481,11 @@
   var BALL_SIZE = 44;
   var RING_RADIUS = 20;
   var RING_LEN = 2 * Math.PI * RING_RADIUS;
-  var HOST_ID = "wb-customizer-shadow-host";
+  // 通用回到顶部脚本与平台专版可能同页安装：前者使用独立宿主共存，后者按互斥的
+  // @match 域名运行并继续共用原宿主 id（同一变体重复加载时仍由 init 让位）
+  var HOST_ID = WB_TARGET_ID === "backtotop"
+    ? "wb-customizer-shadow-host-backtotop"
+    : "wb-customizer-shadow-host";
 
   var shadow = null, ball = null, ringBar = null, panel = null, toastEl = null;
   var toastTimer = null;
@@ -2144,8 +2149,8 @@
    * 雪球优化分片共享选择器（xueqiu-wide.js / xueqiu-nav.js 共用）
    * ----------------------------------------------------------
    * 两个模块从雪球同一份页面布局 / 内容区域取景：侧栏隐藏、几何扫描与 DOM
-   * 变更过滤使用同一组忽略区域。抽到独立分片存放，聚合版与雪球专版都必须在
-   * 两个模块之前拼接，不再依赖 xueqiu-wide.js 与 xueqiu-nav.js 的声明顺序。
+   * 变更过滤使用同一组忽略区域。抽到独立分片存放，雪球目标必须在两个模块
+   * 之前拼接，不再依赖 xueqiu-wide.js 与 xueqiu-nav.js 的声明顺序。
    * ========================================================== */
   // 这些容器内部一律不改写：弹窗、抽屉、浮层里也可能出现「左文右图」两列，
   // 按几何特征会被误判成主栏 + 侧栏，隐藏掉的其实是真实内容。

@@ -4,7 +4,7 @@
 
 ## 检查清单
 
-- [ ] 已运行 `node build.js`，全部产物（聚合版 + 平台专版）已更新并提交
+- [ ] 已运行 `node build.js`，全部产物（通用回到顶部 + 平台专版）已更新并提交
 - [ ] `npm run lint` 与 `npm run format:check` 通过
 - [ ] `npm test` 通过
 - [ ] 涉及框架 / 模块 / 面板行为时已运行 `npm run test:browser` 通过

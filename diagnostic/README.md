@@ -10,19 +10,19 @@
 
 公共底座：
 
-- `_harness.py`：统一 GM_* 打桩（`GM_STUBS`，配置存放在 `window.__store`）、浏览器启动（`launch`，依次尝试本机 Chrome / Edge / Playwright 自带 Chromium）、产物注入（`inject_userscript` / `US_PATH`）与首次安装默认配置（`DEFAULT_CONFIG`，由 `build.js` 校验与模块 `defaults` 一致）。
+- `_harness.py`：统一 GM_* 打桩（`GM_STUBS`，配置存放在 `window.__store`）、浏览器启动（`launch`，依次尝试本机 Chrome / Edge / Playwright 自带 Chromium）、按域名选择脚本（`script_path_for_host` / `inject_userscript`）与首次安装默认配置（`DEFAULT_CONFIG`，由 `build.js` 校验与模块 `defaults` 一致）。
 - `run-browser-test.js`：挑选装有 playwright 的 Python 解释器（Windows 优先 `py -3.12`），依次运行 `smoke/` 下固定清单。
 
 ## smoke/
 
 | 文件 | 覆盖内容 | 断言数 |
 | --- | --- | --- |
-| `test-layout-geometry.py` | 共享几何识别（知乎 / 雪球随机类名兜底）、弹窗不误伤、skipPair 豁免、布局翻转复检、模块关闭还原、新版知乎问题页回答区铺满与卡片样式、写回答编辑器门户收进版心并与问题头部 / 回答列对齐、用户主页吸顶头部按钮不换行 / 窄视口自适应、同页 Tab 切换回到顶部、窄视口顶栏导航与 Logo 不重合、站点路径级排除 | 56 |
-| `test-module-lifecycle.py` | 模块 activate / deactivate / disposer：开关切换时定时器、body 观察器、history 路由、播放器接管与样式真正撤销或恢复（含雪球单模块统一激活 / 还原、精简导航子开关） | 24 |
+| `test-layout-geometry.py` | 共享几何识别（知乎 / 雪球随机类名兜底）、弹窗不误伤、skipPair 豁免、布局翻转复检、模块关闭还原、新版知乎问题页回答区铺满与卡片样式、写回答编辑器门户收进版心并与问题头部 / 回答列对齐、用户主页吸顶头部按钮不换行 / 窄视口自适应、同页 Tab 切换回到顶部、窄视口顶栏导航与 Logo 不重合、站点路径级排除 | 57 |
+| `test-module-lifecycle.py` | 模块 activate / deactivate / disposer：开关切换时定时器、body 观察器、history 路由、播放器接管与样式真正撤销或恢复（含雪球单模块统一激活 / 还原、精简导航子开关、通用回到顶部独立生命周期） | 27 |
 | `test-mutation-filter.py` | `mutationRelevant` 相关性与忽略区域过滤：无关区域变更不触发调度，布局 / 导航 / 创作按钮变更仍派发 | 13 |
-| `test-ui-preferences.py` | 主题 auto / light / dark、`:focus-visible` 焦点轮廓、调试日志开关、面板保存越界数值修正与提示、配置导入大小 / 结构校验与 Esc 关闭 | 29 |
-| `test-platform-scripts.py` | 四个平台专版独立初始化、只注册设置菜单、面板只含对应模块、平台效果生效（含 B 站视频页隐藏右侧栏、标题 / UP 主行与视频区同宽并扩宽视频、默认宽度按视口 77% 居中、进入页面自动滚动到视频区顶部、新版 X 无 `data-testid` 布局隐藏侧栏与导航入口、72px 图标窄栏与 720 主栏整体居中、自定义主栏宽度、折叠 / 隐藏入口开关）、聚合版与专版同页互斥、通用诊断快照 `__wbDiag`、无异常 | 21 |
-| `test-xueqiu-offset.py` | 雪球登录版内容容器负边距导致整体右偏的修复验证 | 5 |
+| `test-ui-preferences.py` | 主题 auto / light / dark、`:focus-visible` 焦点轮廓、调试日志开关、面板保存越界数值修正与提示、单脚本面板筛选 / 折叠 / 搜索、通用回到顶部黑名单、配置导入大小 / 结构校验与 Esc 关闭 | 33 |
+| `test-platform-scripts.py` | 通用回到顶部与五个平台脚本独立初始化、只注册设置菜单、面板只含对应模块、平台效果生效（含抖音左侧入口独立开关、推广入口隐藏与延迟渲染重扫、视频页清爽模式隐藏右侧栏并加宽播放器、子域名生效、模块关闭还原；B 站视频页隐藏右侧栏、标题 / UP 主行与视频区同宽并扩宽视频、默认宽度按视口 77% 居中、进入页面自动滚动到视频区顶部；新版 X 无 `data-testid` 布局隐藏侧栏与导航入口、72px 图标窄栏与 720 主栏整体居中、自定义主栏宽度、折叠 / 隐藏入口开关）、通用回到顶部与平台脚本独立宿主同页共存、通用诊断快照 `__wbDiag`、无异常 | 30 |
+| `test-xueqiu-offset.py` | 雪球登录版内容容器负边距导致整体右偏的修复验证 | 6 |
 | `test-dom-snapshots.py` | 真实页面脱敏快照回归（`diagnostic/snapshots/*.json`）：注入平台专版脚本后校验个人主页头部 / 吸顶按钮、关注页导航不压 Logo、问题主列宽度、雪球侧栏隐藏与导航精简、B 站随机按钮、X 右侧栏隐藏与新版主栏宽度；无快照时自动跳过 | 按快照动态（每个快照 3–5 项） |
 | `test-visual-baselines.py` | 视觉几何基线：对 7 份真实快照采样关键元素矩形 / 可见性，与 `diagnostic/snapshots/visual-baseline.json` 按容差比对；`WB_UPDATE_VISUAL=1` 可更新基线 | 7（每个快照 1 项） |
 

@@ -1,8 +1,8 @@
 """平台专版冒烟回归（`npm run test:browser`）。
 
-覆盖四个平台专版产物在各自站点独立初始化：宿主建立、仅注册设置菜单、面板只含本平台
-模块、平台效果生效（侧栏隐藏 / 几何兜底）、无未捕获异常；并验证聚合版与平台专版在
-同一页面同时注入时后加载者整体让位（不重复样式 / 不产生悬浮球 / 不新增菜单）。
+覆盖通用回到顶部与五个平台脚本在各自站点独立初始化：宿主建立、仅注册设置菜单、
+面板只含自身模块、平台效果生效（侧栏隐藏 / 几何兜底）、无未捕获异常；并验证通用
+回到顶部脚本与平台脚本使用独立宿主在同页共存。
 使用无头浏览器 + 本地夹具，不依赖线上页面；CI 的 Browser smoke tests job 与本地 npm run test:browser 均会运行。
 """
 import copy
@@ -110,6 +110,54 @@ main{width:100%;max-width:var(--x-main-column-width);min-height:600px;background
 <aside class="x-overlay" id="xoverlay">mobile overlay</aside>
 </body></html>"""
 
+DOUYIN_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;font:14px/1.5 sans-serif}
+#dy-side{width:160px}
+.dy-row{height:40px;margin-top:2px}
+.dy-tab{height:40px;display:flex;align-items:center}
+#dy-download-promo{position:fixed;left:0;bottom:44px;width:160px;height:44px}
+.dy-top{display:flex;align-items:center;gap:4px;position:fixed;top:0;right:0;width:600px}
+.dy-top [data-e2e="something-button"]{height:44px;padding:0 4px}
+#dy-detail{display:flex;width:1280px;padding-right:24px;box-sizing:border-box}
+#dy-left-col{flex:0 1 auto;width:942px;padding-right:20px;box-sizing:border-box}
+#dy-right-col{flex:0 1 auto;width:314px}
+#dy-player{width:100%;height:400px}
+</style></head><body>
+<div class="dy-top">
+  <input data-e2e="searchbar-input" id="dy-search" style="width:260px;height:38px">
+  <div data-e2e="something-button" id="dy-top-diamond">充钻石</div>
+  <div data-e2e="something-button" id="dy-top-client">客户端</div>
+  <div id="dy-top-wallpaper">壁纸</div>
+  <div data-e2e="something-button" id="dy-top-notice">通知</div>
+  <div data-e2e="something-button" id="dy-top-msg">消息</div>
+  <div data-e2e="something-button" id="dy-top-post">投稿</div>
+</div>
+<div data-e2e="douyin-navigation" id="dy-side">
+  <div class="dy-row" id="dy-row-discover"><div><div class="dy-tab tab-discover"><a href="/jingxuan?from_nav=1">精选</a></div></div></div>
+  <div class="dy-row" id="dy-row-recommend"><div><div class="dy-tab tab-recommend"><a href="/?recommend=1&amp;from_nav=1">推荐</a></div></div></div>
+  <div class="dy-row" id="dy-row-aisearch"><div><div class="dy-tab tab-aisearch"><a href="/aisearch?from_nav=1">AI抖音</a></div></div></div>
+  <div class="dy-row" id="dy-row-follow"><div><div class="dy-tab tab-follow"><a href="/follow?from_nav=1">关注</a></div></div></div>
+  <div class="dy-row" id="dy-row-friend"><div><div class="dy-tab tab-friend"><a href="/friend?from_nav=1">朋友</a></div></div></div>
+  <div class="dy-row" id="dy-row-user_self"><div><div class="dy-tab tab-user_self"><a href="/user/self?from_nav=1">我的</a></div></div></div>
+  <div class="dy-row" id="dy-row-live"><div><div class="dy-tab tab-live"><a href="https://live.douyin.com/?from_nav=1">直播</a></div></div></div>
+  <div class="dy-row" id="dy-row-vs"><div><div class="dy-tab tab-vs"><a href="/vs?from_nav=1">放映厅</a></div></div></div>
+  <div class="dy-row" id="dy-row-series"><div><div class="dy-tab tab-series"><a href="/series?from_nav=1">短剧</a></div></div></div>
+  <div class="dy-row" id="dy-row-microgame"><div><div class="dy-tab tab-microgame"><a href="/microgame?from_nav=1">小游戏</a></div></div></div>
+  <div id="dy-download-promo"><div>下载抖音精选</div><div>手机随时看更方便</div></div>
+</div>
+<div data-e2e="video-detail" id="dy-detail">
+  <div id="dy-left-col">
+    <div data-e2e="player-container" id="dy-player">播放器</div>
+    <div data-e2e="detail-video-info">视频信息</div>
+  </div>
+  <div id="dy-right-col"><div data-e2e="related-video" id="dy-related">合集 / 推荐视频</div></div>
+</div>
+</body></html>"""
+
+BT_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;height:2000px;font:14px/1.5 sans-serif}
+</style></head><body><div>通用页面</div></body></html>"""
+
 INSTRUMENT = r"""
 window.__gmMenu = {};
 window.__gmMenuCalls = [];
@@ -148,7 +196,8 @@ def open_page(browser, host, html, script_text, cfg=None, second_script=None, pa
     pg.on("pageerror", lambda e: errors.append("%s: %s" % (host, e)))
     pg.goto("https://%s%s" % (host, path), wait_until="load")
     pg.add_script_tag(url="https://%s/us.js" % host)
-    pg.wait_for_function("() => !!document.getElementById('wb-customizer-shadow-host')")
+    pg.wait_for_function(
+        "() => !!document.querySelector('[id^=\"wb-customizer-shadow-host\"]')")
     pg.wait_for_timeout(250)
     return ctx, pg
 
@@ -161,19 +210,9 @@ def panel_modules(pg):
     pg.evaluate("window.__gmMenu['⚙️ 设置 / 管理黑名单']()")
     pg.wait_for_timeout(150)
     return pg.evaluate("""() => {
-      const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
+      const host = document.querySelector('[id^="wb-customizer-shadow-host"]');
+      const root = host.shadowRoot;
       return Array.from(root.querySelectorAll('section[data-module]')).map(s => s.getAttribute('data-module'));
-    }""")
-
-
-def host_state(pg):
-    return pg.evaluate("""() => {
-      const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
-      return {
-        styles: root.querySelectorAll('style').length,
-        hasBall: !!root.querySelector('#wb-ball'),
-        hostCount: document.querySelectorAll('#wb-customizer-shadow-host').length
-      };
     }""")
 
 
@@ -184,7 +223,8 @@ with sync_playwright() as p:
         XQ = read_script("web-customizer-xueqiu.user.js")
         BILI = read_script("web-customizer-bilibili.user.js")
         X = read_script("web-customizer-x.user.js")
-        AGG = read_script("web-customizer.user.js")
+        DOUYIN = read_script("web-customizer-douyin.user.js")
+        BT = read_script("web-customizer-backtotop.user.js")
 
         # ---------- A: 知乎专版 ----------
         try:
@@ -398,77 +438,214 @@ with sync_playwright() as p:
         except Exception as e:
             check("D X 专版流程", False, str(e))
 
-        # ---------- E: 同页互斥（先平台专版，后聚合版）----------
+        # ---------- H: 抖音专版 ----------
         try:
-            ctx, pg = open_page(browser, "www.zhihu.com", ZH_HTML, ZH, second_script=AGG)
-            before = host_state(pg)
-            pg.add_script_tag(url="https://www.zhihu.com/us2.js")
-            pg.wait_for_timeout(250)
-            after = host_state(pg)
-            ms = menus(pg)
-            check("E1 平台专版先运行：聚合版后加载时被让位",
-                  after == before and after["hasBall"] is False and after["hostCount"] == 1
-                  and ms == ["⚙️ 设置 / 管理黑名单"], {"before": before, "after": after, "menus": ms})
-            ctx.close()
-        except Exception as e:
-            check("E1 互斥流程", False, str(e))
+            ctx, pg = open_page(browser, "www.douyin.com", DOUYIN_HTML, DOUYIN, path="/jingxuan")
+            mods = panel_modules(pg)
+            check("H1 抖音专版：面板只含 douyinWide 区块",
+                  mods == ["douyinWide"], mods)
 
-        # ---------- F: 同页互斥（先聚合版，后平台专版）----------
-        try:
-            ctx, pg = open_page(browser, "www.zhihu.com", ZH_HTML, AGG, second_script=ZH)
-            before = host_state(pg)
-            ms_before = menus(pg)
-            pg.add_script_tag(url="https://www.zhihu.com/us2.js")
-            pg.wait_for_timeout(250)
-            after = host_state(pg)
-            ms_after = menus(pg)
-            check("F1 聚合版先运行：平台专版后加载时被让位",
-                  after == before and after["hasBall"] is True and after["hostCount"] == 1
-                  and ms_after == ms_before and len(ms_after) == 2,
-                  {"before": before, "after": after, "menus": ms_after})
-            ctx.close()
-        except Exception as e:
-            check("F1 互斥流程", False, str(e))
-
-        # ---------- F2: 真 document-start 并发注入（两者都在宿主创建前求值）----------
-        try:
-            ctx = browser.new_context(viewport={"width": 1280, "height": 800})
-            ctx.add_init_script(GM_STUBS)
-            ctx.add_init_script(INSTRUMENT)
-            ctx.add_init_script(AGG)
-            ctx.add_init_script(ZH)
-
-            def handle_doc(route):
-                if route.request.resource_type == "document":
-                    route.fulfill(status=200, content_type="text/html; charset=utf-8", body=ZH_HTML)
-                else:
-                    route.fulfill(status=204, body="")
-
-            ctx.route("https://www.zhihu.com/**", handle_doc)
-            pg = ctx.new_page()
-            pg.goto("https://www.zhihu.com/", wait_until="load")
-            pg.wait_for_function("() => !!document.getElementById('wb-customizer-shadow-host')")
-            pg.wait_for_timeout(200)
-            concurrent = pg.evaluate("""() => {
-              const host = document.getElementById('wb-customizer-shadow-host');
+            dy_state = pg.evaluate("""() => {
+              const row = (id) => {
+                const el = document.getElementById('dy-row-' + id);
+                const r = el.getBoundingClientRect();
+                return { display: getComputedStyle(el).display, h: Math.round(r.height) };
+              };
+              const hidden = ['discover', 'aisearch', 'live', 'vs', 'series', 'microgame'];
+              const kept = ['recommend', 'follow', 'friend', 'user_self'];
               return {
-                calls: window.__gmMenuCalls,
-                unique: Object.keys(window.__gmMenu),
-                hosts: document.querySelectorAll('#wb-customizer-shadow-host').length,
-                styles: host.shadowRoot.querySelectorAll('style').length,
-                toasts: host.shadowRoot.querySelectorAll('.wb-toast').length
+                hidden: Object.fromEntries(hidden.map(id => [id, row(id)])),
+                kept: Object.fromEntries(kept.map(id => [id, row(id)])),
+                topPromo: ['diamond', 'client', 'wallpaper'].map(
+                  id => getComputedStyle(document.getElementById('dy-top-' + id)).display),
+                topKept: ['notice', 'msg', 'post'].map(
+                  id => getComputedStyle(document.getElementById('dy-top-' + id)).display),
+                downloadDisplay: getComputedStyle(
+                  document.getElementById('dy-download-promo')).display
               };
             }""")
-            check("F2 document-start 并发加载聚合版 + 知乎专版：只有一个变体取得所有权",
-                  len(concurrent["calls"]) == len(concurrent["unique"])
-                  and len(concurrent["unique"]) in (1, 2)
-                  and concurrent["hosts"] == 1
-                  and concurrent["styles"] == 1
-                  and concurrent["toasts"] == 1,
-                  concurrent)
+            check("H2 抖音默认：隐藏六个左侧入口与下载 / 顶部营销推广，保留其余导航与功能入口",
+                  all(v["display"] == "none" and v["h"] == 0 for v in dy_state["hidden"].values())
+                  and all(v["display"] != "none" and v["h"] == 40 for v in dy_state["kept"].values())
+                  and all(d == "none" for d in dy_state["topPromo"])
+                  and all(d != "none" for d in dy_state["topKept"])
+                  and dy_state["downloadDisplay"] == "none",
+                  dy_state)
+
+            pg.evaluate("""() => {
+              const top = document.querySelector('.dy-top');
+              const addTop = (id, text) => {
+                const el = document.createElement('div');
+                el.id = 'dy-top-' + id;
+                el.textContent = text;
+                top.appendChild(el);
+              };
+              addTop('diamond2', '充钻石');
+              addTop('client2', '客户端');
+              addTop('wallpaper2', '壁纸');
+              const promo = document.createElement('div');
+              promo.id = 'dy-download-promo-late';
+              promo.style.cssText = 'position:fixed;left:0;bottom:44px;width:160px;height:44px';
+              promo.textContent = '手机随时看更方便';
+              document.getElementById('dy-side').appendChild(promo);
+            }""")
+            pg.wait_for_timeout(700)
+            late_state = pg.evaluate("""() => ({
+              top: ['diamond2', 'client2', 'wallpaper2'].map(
+                id => getComputedStyle(document.getElementById('dy-top-' + id)).display),
+              download: getComputedStyle(
+                document.getElementById('dy-download-promo-late')).display
+            })""")
+            check("H2b 抖音延迟渲染推广入口：节流重扫后自动隐藏",
+                  all(d == "none" for d in late_state["top"])
+                  and late_state["download"] == "none",
+                  late_state)
+            ctx.close()
+
+            cfg = copy.deepcopy(DEFAULT_CONFIG)
+            cfg["modules"]["douyinWide"]["hideLive"] = False
+            cfg["modules"]["douyinWide"]["hideGames"] = False
+            ctx, pg = open_page(browser, "www.douyin.com", DOUYIN_HTML, DOUYIN, cfg,
+                                path="/jingxuan")
+            partial = pg.evaluate("""() => ({
+              discover: getComputedStyle(document.getElementById('dy-row-discover')).display,
+              live: getComputedStyle(document.getElementById('dy-row-live')).display,
+              microgame: getComputedStyle(document.getElementById('dy-row-microgame')).display
+            })""")
+            check("H3 抖音左侧入口独立开关：关闭直播 / 小游戏后仅对应入口恢复",
+                  partial["discover"] == "none"
+                  and partial["live"] != "none" and partial["microgame"] != "none",
+                  partial)
+            ctx.close()
+
+            cfg = copy.deepcopy(DEFAULT_CONFIG)
+            cfg["modules"]["douyinWide"]["enabled"] = False
+            ctx, pg = open_page(browser, "www.douyin.com", DOUYIN_HTML, DOUYIN, cfg,
+                                path="/jingxuan")
+            restore = pg.evaluate("""() => {
+              const hidden = ['discover', 'aisearch', 'live', 'vs', 'series', 'microgame'];
+              return {
+                rows: hidden.map(id => getComputedStyle(
+                  document.getElementById('dy-row-' + id)).display),
+                promo: ['diamond', 'client', 'wallpaper'].map(
+                  id => getComputedStyle(document.getElementById('dy-top-' + id)).display),
+                download: getComputedStyle(
+                  document.getElementById('dy-download-promo')).display,
+                hasStyle: !!document.getElementById('wb-dy-wide-style')
+              };
+            }""")
+            check("H4 抖音模块关闭：移除样式并恢复全部入口与推广区域",
+                  all(d != "none" for d in restore["rows"])
+                  and all(d != "none" for d in restore["promo"])
+                  and restore["download"] != "none"
+                  and not restore["hasStyle"],
+                  restore)
+            ctx.close()
+
+            ctx, pg = open_page(browser, "www.douyin.com", DOUYIN_HTML, DOUYIN,
+                                path="/video/123")
+            clean = pg.evaluate("""() => {
+              const rect = (id) => {
+                const r = document.getElementById(id).getBoundingClientRect();
+                return { x: Math.round(r.left), w: Math.round(r.width) };
+              };
+              const relatedRect = document.getElementById('dy-related').getBoundingClientRect();
+              return {
+                detail: rect('dy-detail'), left: rect('dy-left-col'), player: rect('dy-player'),
+                rightDisplay: getComputedStyle(document.getElementById('dy-right-col')).display,
+                relatedVisible: !!(relatedRect.width && relatedRect.height),
+                sw: document.documentElement.scrollWidth,
+                vw: document.documentElement.clientWidth
+              };
+            }""")
+            check("H5 抖音视频页清爽模式：隐藏右侧栏（作者信息 / 合集 / 推荐），左列与播放器填满版心且无溢出",
+                  clean["rightDisplay"] == "none" and not clean["relatedVisible"]
+                  and abs(clean["left"]["w"] - 1280) <= 2
+                  and abs(clean["player"]["w"] - 1280) <= 2
+                  and clean["sw"] <= clean["vw"] + 1, clean)
+            ctx.close()
+
+            cfg = copy.deepcopy(DEFAULT_CONFIG)
+            cfg["modules"]["douyinWide"]["videoClean"] = False
+            cfg["modules"]["douyinWide"]["hidePromo"] = False
+            ctx, pg = open_page(browser, "www.douyin.com", DOUYIN_HTML, DOUYIN, cfg,
+                                path="/video/123")
+            opt_state = pg.evaluate("""() => {
+              const rect = (id) => {
+                const r = document.getElementById(id).getBoundingClientRect();
+                return { x: Math.round(r.left), w: Math.round(r.width) };
+              };
+              return {
+                left: rect('dy-left-col'), right: rect('dy-right-col'),
+                rightDisplay: getComputedStyle(document.getElementById('dy-right-col')).display,
+                promo: ['diamond', 'client', 'wallpaper'].map(
+                  id => getComputedStyle(document.getElementById('dy-top-' + id)).display),
+                download: getComputedStyle(
+                  document.getElementById('dy-download-promo')).display,
+                marked: document.querySelectorAll('[data-wb-dy-promo]').length
+              };
+            }""")
+            check("H6 抖音视频页清爽 / 推广隐藏关闭后：恢复右侧栏、原列宽与全部推广入口",
+                  opt_state["rightDisplay"] != "none"
+                  and abs(opt_state["left"]["w"] - 942) <= 2
+                  and abs(opt_state["right"]["w"] - 314) <= 2
+                  and all(d != "none" for d in opt_state["promo"])
+                  and opt_state["download"] != "none"
+                  and opt_state["marked"] == 0, opt_state)
+            ctx.close()
+
+            ctx, pg = open_page(browser, "live.douyin.com", DOUYIN_HTML, DOUYIN)
+            live_hidden = pg.evaluate("""() => ['discover', 'aisearch', 'live', 'vs', 'series', 'microgame']
+              .map(id => getComputedStyle(document.getElementById('dy-row-' + id)).display)""")
+            check("H7 抖音专版：douyin.com 子域名同样生效",
+                  all(d == "none" for d in live_hidden), live_hidden)
             ctx.close()
         except Exception as e:
-            check("F2 document-start 并发互斥", False, str(e))
+            check("H 抖音专版流程", False, str(e))
+
+        # ---------- I: 通用回到顶部脚本 ----------
+        try:
+            ctx, pg = open_page(browser, "example.com", BT_HTML, BT)
+            mods = panel_modules(pg)
+            bt_state = pg.evaluate("""() => {
+              const host = document.getElementById('wb-customizer-shadow-host-backtotop');
+              return {
+                host: !!host,
+                ball: !!(host && host.shadowRoot.querySelector('#wb-ball')),
+                platformHost: !!document.getElementById('wb-customizer-shadow-host')
+              };
+            }""")
+            check("I1 通用回到顶部脚本：独立宿主、仅含 backToTop 区块且无平台宿主",
+                  mods == ["backToTop"] and bt_state["host"] and bt_state["ball"]
+                  and not bt_state["platformHost"], {"mods": mods, "state": bt_state})
+            ctx.close()
+        except Exception as e:
+            check("I 通用回到顶部脚本流程", False, str(e))
+
+        # ---------- J: 通用回到顶部脚本与平台脚本同页共存 ----------
+        try:
+            ctx, pg = open_page(browser, "www.zhihu.com", ZH_HTML, ZH, second_script=BT)
+            pg.add_script_tag(url="https://www.zhihu.com/us2.js")
+            pg.wait_for_function(
+                "() => !!document.getElementById('wb-customizer-shadow-host-backtotop')")
+            pg.wait_for_timeout(250)
+            coexist = pg.evaluate("""() => {
+              const platformHost = document.getElementById('wb-customizer-shadow-host');
+              const btHost = document.getElementById('wb-customizer-shadow-host-backtotop');
+              return {
+                platformHost: !!platformHost,
+                btHost: !!btHost,
+                side: getComputedStyle(document.getElementById('side')).display,
+                ball: !!(btHost && btHost.shadowRoot.querySelector('#wb-ball')),
+                hosts: document.querySelectorAll('[id^="wb-customizer-shadow-host"]').length
+              };
+            }""")
+            check("J1 通用回到顶部 + 平台脚本：两个独立宿主共存，平台效果与悬浮球同时生效",
+                  coexist == {"platformHost": True, "btHost": True, "side": "none",
+                              "ball": True, "hosts": 2}, coexist)
+            ctx.close()
+        except Exception as e:
+            check("J 通用脚本与平台脚本共存流程", False, str(e))
 
         ctx, pg = open_page(browser, "x.com", X_NEW_HTML, X)
         diag = pg.evaluate("""() => {

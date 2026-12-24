@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// 按固定顺序拼接 src/ 源文件，生成聚合版与各平台专版 userscript：
-//   web-customizer.user.js            聚合版：全部模块
-//   web-customizer-zhihu.user.js      知乎专版：zhihuWide
-//   web-customizer-xueqiu.user.js     雪球专版：xueqiuWide（含精简左侧导航）
+// 按固定顺序拼接 src/ 源文件，生成通用回到顶部与各平台独立脚本：
+//   web-customizer-backtotop.user.js  通用回到顶部：backToTop（全站）
 //   web-customizer-bilibili.user.js   B站专版：biliRandom、biliWide
+//   web-customizer-xueqiu.user.js     雪球专版：xueqiuWide（含精简左侧导航）
 //   web-customizer-x.user.js          X 专版：xSidebarHide
+//   web-customizer-douyin.user.js     抖音专版：douyinWide
+//   web-customizer-zhihu.user.js      知乎专版：zhihuWide
 // 所有源文件共享同一个 IIFE 作用域（无模块系统），构建只做文本拼接：
 // 改了 src/ 之后运行 `node build.js` 重新生成全部产物，产物需一并提交。
 // 拼接前后做一遍断言（元数据位置、分片自洽、顶层声明不重名、样式表 id 不重复、
@@ -59,35 +60,59 @@ var TAIL_PARTS = [
 ];
 
 // 构建目标清单：每个目标声明产物、头部元数据分片、专属模块分片与应注册的模块 id。
-// 平台专版只包含对应平台模块（不含全站回到顶部），@match 由头部文件限定平台域名。
+// 每个脚本只包含对应模块，@match 由头部文件限定作用域。
 var TARGETS = [
   {
-    id: "all",
-    out: "web-customizer.user.js",
-    header: "src/header.user.js",
+    id: "backtotop",
+    out: "web-customizer-backtotop.user.js",
+    header: "src/header-backtotop.user.js",
+    parts: ["src/modules/back-to-top.js"],
+    modules: ["backToTop"],
+    needsUnsafeWindow: false
+  },
+  {
+    id: "bilibili",
+    out: "web-customizer-bilibili.user.js",
+    header: "src/header-bilibili.user.js",
     parts: [
-      "src/modules/back-to-top.js",
       "src/modules/bili-core.js",
       "src/modules/bili-pod.js",
       "src/modules/bili-list.js",
       "src/modules/bili-space.js",
-      "src/modules/bili-wide.js",
+      "src/modules/bili-wide.js"
+    ],
+    modules: ["biliRandom", "biliWide"],
+    needsUnsafeWindow: true
+  },
+  {
+    id: "xueqiu",
+    out: "web-customizer-xueqiu.user.js",
+    header: "src/header-xueqiu.user.js",
+    // 共享选择器（xueqiu-common.js）必须排在雪球各分片之前；导航精简分片并入
+    // 同一个 xueqiuWide 模块，不再单独注册模块 / 提供独立面板开关
+    parts: [
       "src/modules/xueqiu-common.js",
       "src/modules/xueqiu-wide.js",
-      "src/modules/xueqiu-nav.js",
-      "src/modules/x-sidebar.js",
-      "src/modules/zhihu-contract.js",
-      "src/modules/zhihu-base.css",
-      "src/modules/zhihu-width.css",
-      "src/modules/zhihu-style.js",
-      "src/modules/zhihu-shell.js",
-      "src/modules/zhihu-route.js",
-      "src/modules/zhihu-apply.js",
-      "src/modules/zhihu-diag.js",
-      "src/modules/zhihu-wide.js"
+      "src/modules/xueqiu-nav.js"
     ],
-    modules: ["backToTop", "biliRandom", "biliWide", "xueqiuWide", "xSidebarHide", "zhihuWide"],
-    needsUnsafeWindow: true
+    modules: ["xueqiuWide"],
+    needsUnsafeWindow: false
+  },
+  {
+    id: "x",
+    out: "web-customizer-x.user.js",
+    header: "src/header-x.user.js",
+    parts: ["src/modules/x-sidebar.js"],
+    modules: ["xSidebarHide"],
+    needsUnsafeWindow: false
+  },
+  {
+    id: "douyin",
+    out: "web-customizer-douyin.user.js",
+    header: "src/header-douyin.user.js",
+    parts: ["src/modules/douyin-wide.js"],
+    modules: ["douyinWide"],
+    needsUnsafeWindow: false
   },
   {
     id: "zhihu",
@@ -106,42 +131,6 @@ var TARGETS = [
     ],
     modules: ["zhihuWide"],
     needsUnsafeWindow: true
-  },
-  {
-    id: "xueqiu",
-    out: "web-customizer-xueqiu.user.js",
-    header: "src/header-xueqiu.user.js",
-    // 共享选择器（xueqiu-common.js）必须排在雪球各分片之前；导航精简分片并入
-    // 同一个 xueqiuWide 模块，不再单独注册模块 / 提供独立面板开关
-    parts: [
-      "src/modules/xueqiu-common.js",
-      "src/modules/xueqiu-wide.js",
-      "src/modules/xueqiu-nav.js"
-    ],
-    modules: ["xueqiuWide"],
-    needsUnsafeWindow: false
-  },
-  {
-    id: "bilibili",
-    out: "web-customizer-bilibili.user.js",
-    header: "src/header-bilibili.user.js",
-    parts: [
-      "src/modules/bili-core.js",
-      "src/modules/bili-pod.js",
-      "src/modules/bili-list.js",
-      "src/modules/bili-space.js",
-      "src/modules/bili-wide.js"
-    ],
-    modules: ["biliRandom", "biliWide"],
-    needsUnsafeWindow: true
-  },
-  {
-    id: "x",
-    out: "web-customizer-x.user.js",
-    header: "src/header-x.user.js",
-    parts: ["src/modules/x-sidebar.js"],
-    modules: ["xSidebarHide"],
-    needsUnsafeWindow: false
   }
 ];
 
@@ -252,7 +241,7 @@ function checkHeader(target, header) {
   }
 }
 
-// 模块 id 唯一，且与目标清单一一对应（防止平台专版误带其它平台模块）
+// 模块 id 唯一，且与目标清单一一对应（防止独立脚本误带其它模块）
 var MODULE_ID_RE = /defineModule\(\{\s*id:\s*"([A-Za-z0-9_]+)"/g;
 function parseModuleIds(code) {
   var ids = [];
@@ -455,7 +444,7 @@ function checkVersionConsistency(headers) {
   return version;
 }
 
-// 脚本名唯一：聚合版与平台专版需能被 Tampermonkey 区分成独立脚本
+// 脚本名唯一：通用回到顶部与各平台专版需能被 Tampermonkey 区分成独立脚本
 function checkUniqueNames(headers) {
   var seen = Object.create(null);
   headers.forEach(function (item) {
@@ -569,16 +558,19 @@ function checkHarnessDefaults(target, defs) {
       }
     });
   });
+}
+
+// 所有目标模块并集必须覆盖诊断底座 DEFAULT_CONFIG，且没有多余模块
+function checkHarnessModuleCoverage(defs) {
+  var modules = HARNESS_DEFAULTS && HARNESS_DEFAULTS.modules;
+  if (!modules || typeof modules !== "object") return;
+  var known = Object.create(null);
+  defs.forEach(function (def) {
+    known[def.id] = true;
+  });
   Object.keys(modules).forEach(function (id) {
-    var found = false;
-    for (var i = 0; i < defs.length; i++)
-      if (defs[i].id === id) {
-        found = true;
-        break;
-      }
-    // 平台专版只注册子集，DEFAULT_CONFIG 里有其它平台的模块是预期的
-    if (!found && target.id === "all") {
-      fail(target.out + "：diagnostic/_harness.py DEFAULT_CONFIG 有未注册模块：" + id);
+    if (!known[id]) {
+      fail("diagnostic/_harness.py DEFAULT_CONFIG 有未注册模块：" + id);
     }
   });
 }
@@ -603,7 +595,7 @@ function checkModuleDocs(defs) {
 // 构建全部目标
 var headers = [];
 var outputs = [];
-var allDefs = null;
+var allDefs = [];
 checkSourceCoverage();
 TARGETS.forEach(function (target) {
   var bundle = assemble(target);
@@ -618,10 +610,11 @@ TARGETS.forEach(function (target) {
   checkStyleIds(target, bundle.code);
   var defs = checkModuleSpecs(target, bundle.code);
   checkHarnessDefaults(target, defs);
-  if (target.id === "all") allDefs = defs;
+  allDefs = allDefs.concat(defs);
   outputs.push({ target: target, code: bundle.code });
 });
 checkUniqueNames(headers);
+checkHarnessModuleCoverage(allDefs);
 checkModuleDocs(allDefs);
 var version = checkVersionConsistency(headers);
 

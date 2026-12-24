@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 从构建产物里的 MODULE_DEFS 生成 docs/settings.md 的模块总览与设置表。
+// 汇总各独立构建产物里的 MODULE_DEFS，生成 docs/settings.md 的模块总览与设置表。
 // 用法：npm run docs:gen（写入） / npm run docs:check（只校验，不一致时退出 1）
 "use strict";
 
@@ -9,11 +9,18 @@ var vm = require("vm");
 var docs = require("./module-docs.js");
 
 var ROOT = path.join(__dirname, "..");
-var ARTIFACT = path.join(ROOT, "web-customizer.user.js");
+var ARTIFACTS = [
+  "web-customizer-backtotop.user.js",
+  "web-customizer-bilibili.user.js",
+  "web-customizer-xueqiu.user.js",
+  "web-customizer-x.user.js",
+  "web-customizer-douyin.user.js",
+  "web-customizer-zhihu.user.js"
+];
 var TARGET_DOC = path.join(ROOT, "docs", "settings.md");
 
-function loadModuleDefs() {
-  var src = fs.readFileSync(ARTIFACT, "utf8");
+function loadArtifactDefs(file) {
+  var src = fs.readFileSync(path.join(ROOT, file), "utf8");
   var probe = src.replace(/\}\)\(\);\s*$/, "  globalThis.__wbDefs = MODULE_DEFS;\n})();\n");
   if (probe === src) throw new Error("构建产物结尾不是预期的 IIFE 收尾");
   var sandbox = {
@@ -44,11 +51,19 @@ function loadModuleDefs() {
     requestAnimationFrame: function () {}
   };
   sandbox.window = sandbox;
-  vm.runInNewContext(probe, sandbox, { filename: "web-customizer.user.js" });
+  vm.runInNewContext(probe, sandbox, { filename: file });
   if (!Array.isArray(sandbox.__wbDefs) || !sandbox.__wbDefs.length) {
-    throw new Error("没有解析到任何模块定义");
+    throw new Error(file + " 没有解析到任何模块定义");
   }
   return sandbox.__wbDefs;
+}
+
+function loadModuleDefs() {
+  var defs = [];
+  ARTIFACTS.forEach(function (file) {
+    defs = defs.concat(loadArtifactDefs(file));
+  });
+  return defs;
 }
 
 function main() {

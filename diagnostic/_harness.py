@@ -4,22 +4,50 @@
 写成恒返回默认值，等于永远读不到已保存的配置，测出来的行为和真实安装不同），
 浏览器启动也散落在各处。这里收成一处：
 
-    from _harness import GM_STUBS, launch, inject_userscript, US_PATH
+    from _harness import GM_STUBS, launch, inject_userscript, script_path_for_host
 
     browser = launch(sync_playwright())
     ctx = browser.new_context()
     ctx.add_init_script(GM_STUBS)      # 必须先于产物注入
     page = ctx.new_page()
-    inject_userscript(page)            # 注入 web-customizer.user.js
+    page.goto("https://www.zhihu.com/")
+    inject_userscript(page)            # 按当前域名自动选择平台脚本，其他站点用通用脚本
     page.evaluate("cfg => window.__store['wb_web_customizer_config_v2'] = cfg", cfg)
 
 注意：浏览器驱动仍按脚本需要选择 playwright / patchright（后者用于需要过 WAF 的
 线上页面），这里只统一「打桩」与「注入产物」两件事。
 """
 import os
+from urllib.parse import urlparse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-US_PATH = os.path.join(ROOT, "web-customizer.user.js")
+US_PATH = os.path.join(ROOT, "web-customizer-backtotop.user.js")
+
+VARIANT_SCRIPTS = (
+    ("zhihu", "web-customizer-zhihu.user.js"),
+    ("xueqiu", "web-customizer-xueqiu.user.js"),
+    ("bilibili", "web-customizer-bilibili.user.js"),
+    ("x", "web-customizer-x.user.js"),
+    ("douyin", "web-customizer-douyin.user.js"),
+)
+
+
+def variant_for_host(host):
+    """按站点域名选择对应脚本变体；其余站点使用通用回到顶部脚本。"""
+    host = (host or "").lower().split(":")[0]
+    if host == "x.com" or host.endswith(".x.com") or host == "twitter.com" \
+            or host.endswith(".twitter.com"):
+        return "web-customizer-x.user.js"
+    for key, filename in VARIANT_SCRIPTS:
+        if key == "x":
+            continue
+        if host == key + ".com" or host.endswith("." + key + ".com"):
+            return filename
+    return "web-customizer-backtotop.user.js"
+
+
+def script_path_for_host(host):
+    return os.path.join(ROOT, variant_for_host(host))
 
 # 与 Tampermonkey 行为对齐的最小桩：配置放在 window.__store 里，可按需预置。
 # 未预置时 GM_getValue 返回默认值，与真实「首次安装」一致。
@@ -49,6 +77,9 @@ DEFAULT_CONFIG = {
                        "hideSideNav": True},
         "xSidebarHide": {"enabled": True, "mainWidth": 720,
                          "collapseSideNav": True, "hideNavExtras": True},
+        "douyinWide": {"enabled": True, "hideDiscover": True, "hideAiSearch": True,
+                       "hideLive": True, "hideTheater": True, "hideSeries": True,
+                       "hideGames": True, "videoClean": True, "hidePromo": True},
         "zhihuWide": {"enabled": True, "contentWidth": 850, "hideSideNav": True, "cardStyle": True}
     }
 }
@@ -75,7 +106,10 @@ def launch(pw):
 
 def inject_userscript(page, path=None):
     """把构建产物注入当前页面（需先 add_init_script(GM_STUBS)）。"""
-    page.add_script_tag(path=path or US_PATH)
+    if path is None:
+        host = urlparse(page.url).hostname or ""
+        path = script_path_for_host(host)
+    page.add_script_tag(path=path)
 
 
 def make_checker():

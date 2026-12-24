@@ -15,7 +15,8 @@ var GM_GLOBALS = {
   GM_setValue: "readonly",
   GM_registerMenuCommand: "readonly",
   GM_info: "readonly",
-  unsafeWindow: "readonly"
+  unsafeWindow: "readonly",
+  WB_TARGET_ID: "readonly"
 };
 
 function parseFragment(code) {

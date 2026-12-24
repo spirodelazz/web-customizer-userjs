@@ -6,14 +6,14 @@
 
 ```bash
 npm ci
-node build.js && node --check web-customizer.user.js
+node build.js && for f in web-customizer*.user.js; do node --check "$f"; done
 npm run lint && npm run format:check && npm test
 npm run test:browser   # 浏览器冒烟回归，见下文
 ```
 
 | 命令 | 作用 |
 | --- | --- |
-| `node build.js` / `npm run build` | 按 `TARGETS` 拼接 `src/`，生成聚合版与四个平台专版并执行全部构建断言 |
+| `node build.js` / `npm run build` | 按 `TARGETS` 拼接 `src/`，生成通用回到顶部与五个平台专版共六个脚本并执行全部构建断言 |
 | `npm test` | `node --test` 运行 `test/**/*.test.js` 单元测试（纯函数、迁移矩阵、产物声明、版本一致性、调度器） |
 | `npm run test:browser` | 运行 `diagnostic/smoke/` 下 8 个浏览器冒烟脚本（本地夹具 + 真实 DOM 快照 + 视觉几何基线，详见 [diagnostic/README.md](../diagnostic/README.md)） |
 | `npm run lint` | ESLint（源码分片按 ES5、Node 文件按 ES2022 约束） |
@@ -85,10 +85,10 @@ defineModule({
 
 ## 新增平台专版
 
-1. 在 `src/` 新增头部 `header-<平台>.user.js`：`@name`（网页助手 · 平台）、带平台后缀的 `@namespace`、限定平台的 `@match`，以及指向自身产物文件的 `@downloadURL` / `@updateURL`；**不要手写 `@version`**（由构建注入）。需要 `unsafeWindow` 时显式声明 `@grant`。
+1. 在 `src/` 新增头部 `header-<平台>.user.js`：`@name`（网页助手 · 平台）、带平台后缀的 `@namespace`、限定平台的 `@match`，以及指向自身产物文件的 `@downloadURL` / `@updateURL`；**不要手写 `@version`**（由构建注入）。在 IIFE 开头声明唯一的 `var WB_TARGET_ID = "<平台>";`（宿主 id 隔离与诊断使用）。需要 `unsafeWindow` 时显式声明 `@grant`。
 2. 在 `build.js` 的 `TARGETS` 追加目标：`out`、`header`、`parts`（模块分片按依赖顺序）与 `modules`（应注册的模块 id 清单）。
 3. 在 `test/modules.test.js` 的 `PLATFORMS` 登记产物名、模块清单与 `@match`。
-4. 更新 README 平台专版表与 `docs/settings.md`（运行 `npm run docs:gen`），按需在 `diagnostic/smoke/test-platform-scripts.py` 增加该专版的初始化 / 互斥断言。
+4. 更新 README 脚本清单、`diagnostic/_harness.py` 的域名映射与 `docs/settings.md`（运行 `npm run docs:gen`），并在 `diagnostic/smoke/test-platform-scripts.py` 增加该专版的初始化 / 共存断言。
 
 ## 测试体系
 
@@ -99,7 +99,7 @@ defineModule({
   - `bili-list.test.js`：列表随机播放的完整分页、失败不落状态、取消中止与离开路由后不写入；
   - `timing.test.js`：`wbDebounce` / `wbThrottle` / `wbRafThrottle` 的合并语义与取消；
   - `version.test.js`：`set-version.js` 纯函数与版本单一来源一致性。
-- **浏览器冒烟**（`diagnostic/smoke/`）：共享几何识别（含知乎新版 UI 问题页 / 用户主页与旧版问题页）、模块生命周期、DOM 变更过滤、界面偏好（主题 / 焦点 / 调试 / 面板保存越界修正）、平台专版与同页互斥、雪球内容偏移修复、真实 DOM 快照回归（`diagnostic/snapshots/*.json`，用 `diagnostic/live/capture-dom-snapshot.js` 在登录态页面脱敏采集）；需要 Python 3 + `pip install playwright`，本地有 Chrome / Edge 时复用，否则回退 Playwright 自带 Chromium，可用 `WB_SMOKE_BROWSER=firefox|webkit` 切换内核。断言收集 / 汇总 / `wait_for` 等公共逻辑统一在 `diagnostic/_harness.py`（`make_checker` / `summary` / `wait_for`）。脚本清单与说明见 [diagnostic/README.md](../diagnostic/README.md)。
+- **浏览器冒烟**（`diagnostic/smoke/`）：共享几何识别（含知乎新版 UI 问题页 / 用户主页与旧版问题页）、模块生命周期、DOM 变更过滤、界面偏好（主题 / 焦点 / 调试 / 面板保存越界修正）、通用回到顶部与平台专版共存、雪球内容偏移修复、真实 DOM 快照回归（`diagnostic/snapshots/*.json`，用 `diagnostic/live/capture-dom-snapshot.js` 在登录态页面脱敏采集）；需要 Python 3 + `pip install playwright`，本地有 Chrome / Edge 时复用，否则回退 Playwright 自带 Chromium，可用 `WB_SMOKE_BROWSER=firefox|webkit` 切换内核。断言收集 / 汇总 / `wait_for` 与按域名注入对应脚本的公共逻辑统一在 `diagnostic/_harness.py`（`make_checker` / `summary` / `wait_for` / `script_path_for_host`）。脚本清单与说明见 [diagnostic/README.md](../diagnostic/README.md)。
 - **质量门禁**：`npm run lint`（ESLint，按分片自动收集跨分片声明与 CSS 常量）、`npm run lint:py`（ruff，配置见 `pyproject.toml`，历史 `diagnostic/archive/` 不纳入）、`npm run test:coverage`（Node 内置覆盖率，行覆盖率阈值 80%）；覆盖率只统计能被 Node 直接 `require` 的纯模块（`util.js` / `timing.js` / `set-version.js`），VM 中运行的构建产物由浏览器冒烟回归覆盖，二者不可互相替代。CI 在浏览器冒烟 job 额外执行 `python -m compileall -q diagnostic`。
 - 修改页面选择器或模块行为时，优先在对应冒烟脚本补一条本地夹具断言，避免依赖线上页面（真实站点脚本放在 `diagnostic/live/`，一次性排查脚本放在 `diagnostic/archive/`）。
 
@@ -108,11 +108,12 @@ defineModule({
 ```
 web-customizer-userjs/
 ├── src/
-│   ├── header.user.js               聚合版 UserScript 元数据 + IIFE 开头
+│   ├── header-backtotop.user.js     通用回到顶部脚本头部元数据（全站 @match）
 │   ├── header-zhihu.user.js         知乎专版头部元数据（@name / @namespace / @match / 更新地址）
 │   ├── header-xueqiu.user.js        雪球专版头部
 │   ├── header-bilibili.user.js      B站专版头部
 │   ├── header-x.user.js             X 专版头部
+│   ├── header-douyin.user.js        抖音专版头部
 │   ├── footer.user.js               扩展点说明 + IIFE 结尾
 │   ├── core/
 │   │   ├── util.js                  纯函数工具（域名匹配 / 设置校验 / 模块声明检查 / 集数标识等，可被单测直接 require）
@@ -139,6 +140,7 @@ web-customizer-userjs/
 │       ├── xueqiu-wide.js           雪球优化：隐藏右侧栏并拉宽正文 + 防页面自动跳顶（含 scrollGuard 并入钩子）
 │       ├── xueqiu-nav.js            雪球优化内部子能力：精简左侧导航（随 xueqiuWide 开关生效）
 │       ├── x-sidebar.js             X（推特）隐藏右侧栏（document-start 预注入 + 面板开关）
+│       ├── douyin-wide.js           抖音优化：左侧入口独立精简、视频页清爽、推广隐藏（含旧 douyinNavHide 迁移）
 │       ├── zhihu-contract.js        知乎结构契约表 / 选择器 / 共享状态 / 几何兜底实例
 │       ├── zhihu-base.css           知乎基础样式（构建时编译为 WB_CSS_ZHIHU_BASE）
 │       ├── zhihu-width.css          知乎动态宽度样式模板（编译为 WB_CSS_ZHIHU_WIDTH）
@@ -149,7 +151,7 @@ web-customizer-userjs/
 │       ├── zhihu-diag.js            结构契约自检与诊断快照（__wbZhDiag）
 │       └── zhihu-wide.js            知乎模块声明与激活 / 清理入口
 ├── test/                            纯函数、配置迁移矩阵、调度器、产物声明与版本一致性单元测试（node --test）
-├── build.js                         构建脚本：按目标清单拼接 src/ → 聚合版 + 四个平台专版（含断言）
+├── build.js                         构建脚本：按目标清单拼接 src/ → 通用回到顶部 + 五个平台专版（含断言）
 ├── scripts/
 │   ├── release-notes.js             从 CHANGELOG 抽取当前版本说明（Release workflow 用）
 │   ├── set-version.js               版本号唯一来源入口：同步 package.json / lock / README 徽章并校验 CHANGELOG
@@ -173,11 +175,12 @@ web-customizer-userjs/
 ├── .prettierrc.json / .prettierignore Prettier 配置（格式化 build.js / scripts / test 等独立文件）
 ├── .editorconfig                    编辑器基础格式约定（UTF-8 / LF / 2 空格缩进）
 ├── .gitattributes                   行尾统一为 LF（产物由源文件逐字拼接，行尾必须一致）
-├── web-customizer.user.js           聚合版产物（安装与分发用）
+├── web-customizer-backtotop.user.js 通用回到顶部产物（安装与分发用）
 ├── web-customizer-zhihu.user.js     知乎专版产物
 ├── web-customizer-xueqiu.user.js    雪球专版产物
 ├── web-customizer-bilibili.user.js  B站专版产物
 ├── web-customizer-x.user.js         X 专版产物
+├── web-customizer-douyin.user.js    抖音专版产物
 ├── package.json                     脚本入口、devDependencies 与唯一手写版本号 version
 ├── package-lock.json                开发依赖锁定（npm ci）
 ├── README.md / CONTRIBUTING.md / SECURITY.md / CODE_OF_CONDUCT.md / CHANGELOG.md / LICENSE

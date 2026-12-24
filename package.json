@@ -1,8 +1,8 @@
 {
   "name": "web-customizer-userjs",
-  "version": "2.39.0",
+  "version": "2.41.0",
   "private": true,
-  "description": "网页定制化脚本工具箱（Tampermonkey 用户脚本，聚合版 + 平台专版）",
+  "description": "网页定制化脚本工具箱（Tampermonkey 用户脚本，通用回到顶部 + 平台专版）",
   "license": "MIT",
   "author": "spirodelazz",
   "engines": {

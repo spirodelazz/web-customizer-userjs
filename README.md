@@ -4,22 +4,22 @@
 
 **模块化的网页定制工具箱 · Tampermonkey 用户脚本**
 
-[![Version](https://img.shields.io/badge/version-2.39.0-0078D4.svg)](web-customizer.user.js)
+[![Version](https://img.shields.io/badge/version-2.41.0-0078D4.svg)](web-customizer-backtotop.user.js)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Tampermonkey](https://img.shields.io/badge/requires-Tampermonkey-00485B.svg)](https://www.tampermonkey.net/)
 [![CI](https://github.com/spirodelazz/web-customizer-userjs/actions/workflows/ci.yml/badge.svg)](https://github.com/spirodelazz/web-customizer-userjs/actions/workflows/ci.yml)
 
 </div>
 
-一组运行在 Tampermonkey 中的用户脚本，定位为网页定制化工具箱。仓库同时提供**聚合版**与按平台拆分的**平台专版**：聚合版包含全部模块；平台专版只包含对应平台模块与框架，`@match` 仅限该平台域名。每个功能模块拥有独立的配置命名空间、启用开关与专属设置，设置面板的模块区块自动生成。
+一组运行在 Tampermonkey 中的用户脚本，定位为网页定制化工具箱。仓库按职责提供六个独立脚本：一个全站通用的**回到顶部**脚本，以及五个按平台拆分的**平台专版**。每个脚本只包含自身模块与框架，`@match` 精确限定作用域；每个功能模块拥有独立的配置命名空间、启用开关与专属设置，设置面板的模块区块自动生成。
 
-按网站划分内置六个模块：回到顶部悬浮球（全站）、B 站随机播放、B 站视频页优化（隐藏右侧栏 + 扩宽视频）、雪球优化（隐藏右侧栏 + 精简左侧导航 + 防跳顶）、X（推特）隐藏右侧栏、知乎优化（隐藏左右侧栏 + 自定义内容宽度 + 简约卡片式排版）；每个网站对应一个专版脚本。
+按网站划分内置七个模块：回到顶部悬浮球（通用全站脚本）、抖音优化（左侧入口独立精简 + 视频页清爽 + 推广隐藏）、B 站随机播放、B 站视频页优化（隐藏右侧栏 + 扩宽视频）、雪球优化（隐藏右侧栏 + 精简左侧导航 + 防跳顶）、X（推特）隐藏右侧栏、知乎优化（隐藏左右侧栏 + 自定义内容宽度 + 简约卡片式排版）。
 
 ## 文档
 
 | 文档 | 内容 |
 | --- | --- |
-| [使用说明](docs/usage.md) | 各模块功能与行为、常用操作、设置面板、平台专版与互斥、隐私与权限 |
+| [使用说明](docs/usage.md) | 各模块功能与行为、常用操作、设置面板、脚本清单与共存、隐私与权限 |
 | [设置与配置](docs/settings.md) | 配置结构、自动生成的模块 / 设置项表、黑名单规则、旧版配置迁移、备份恢复 |
 | [架构说明](docs/architecture.md) | 构建管线、模块注册与生命周期、统一调度与变更过滤、共享几何识别、样式与主题 |
 | [开发指南](docs/development.md) | 环境与命令、源码约定、扩展新模块 / 新平台、测试体系、项目结构、版本发布 |
@@ -32,6 +32,7 @@
 | 模块 | ID | 作用域 | 说明 |
 | --- | --- | --- | --- |
 | 回到顶部 | `backToTop` | 全站 | 可拖拽悬浮球 + 滚动进度环，支持模块黑名单与位置重置 |
+| 抖音优化 | `douyinWide` | douyin.com | 「精选 / AI抖音 / 直播 / 放映厅 / 短剧 / 小游戏」六个左侧入口独立开关；视频详情页清爽模式隐藏整个右侧栏（作者信息 / 合集 / 推荐）并让播放器随左列加宽；隐藏下载 / APP 推广与顶部营销入口（充钻石 / 客户端 / 壁纸），保留通知 / 消息 / 投稿；document-start 预注入无首屏闪烁 |
 | 雪球优化 | `xueqiuWide` | 雪球 | 隐藏右侧栏并拉宽正文（逐页规则 + 几何兜底）、精简左侧导航（隐藏行情 / 基金 / 私募 / 我的资产 / 创作者中心）、站点重渲染自动还原滚动位置（防跳顶） |
 | 随机播放 | `biliRandom` | B 站 | 合集 / 分P 随机播放，视频列表页、UP 主投稿页注入随机播放按钮并连播打乱顺序 |
 | B 站视频页优化 | `biliWide` | B 站 | 隐藏视频页右侧栏的弹幕列表 / 视频选集 / 推荐（保留 UP 主信息）；UP 主信息叠到首行右侧，顶部「标题 + UP 主」行与下方视频区同宽，视频区默认按视口 77% 居中展示（窄屏回落 560px），进入视频与站内换集时自动滚动到视频区顶部（可关闭），可自定义视频宽度 |
@@ -45,25 +46,22 @@
 **方式一：从 GitHub 安装（推荐）**
 
 1. Chrome / Edge 安装 [Tampermonkey](https://www.tampermonkey.net/)。
-2. 打开安装链接：[web-customizer.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer.user.js)。
-3. Tampermonkey 弹出安装页后点「安装」，之后自动从仓库获取更新。
+2. 按需打开下方脚本对应的安装链接，Tampermonkey 弹出安装页后点「安装」，之后自动从仓库获取更新。
 
 **方式二：手动粘贴**
 
-在 Tampermonkey 中「添加新脚本」，清空默认内容后粘贴 `web-customizer.user.js` 全文，`Ctrl + S` 保存。也可在「实用工具」页选择「从文件导入」。
+在 Tampermonkey 中「添加新脚本」，清空默认内容后粘贴所需脚本全文，`Ctrl + S` 保存。也可在「实用工具」页选择「从文件导入」。
 
-**方式三：只安装某个平台的专版**
-
-平台专版只包含该平台的功能模块与框架，不包含全站「回到顶部悬浮球」；设置面板从 Tampermonkey 菜单「⚙️ 设置 / 管理黑名单」打开。配置保存在各脚本自己的存储空间里，与聚合版互不影响。
-
-| 专版 | 文件 | 适用站点 | 包含模块 |
+| 脚本 | 文件 | 适用站点 | 包含模块 |
 | --- | --- | --- | --- |
+| 通用 · 回到顶部 | [web-customizer-backtotop.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-backtotop.user.js) | 全站 `*://*/*` | 回到顶部悬浮球 |
+| 抖音 | [web-customizer-douyin.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-douyin.user.js) | `*.douyin.com` | 抖音优化（左侧入口 / 视频页清爽 / 推广隐藏） |
 | 知乎 | [web-customizer-zhihu.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-zhihu.user.js) | `*.zhihu.com` | 知乎优化 |
 | 雪球 | [web-customizer-xueqiu.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-xueqiu.user.js) | `*.xueqiu.com` | 雪球优化（含精简左侧导航） |
 | B站 | [web-customizer-bilibili.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-bilibili.user.js) | `www.bilibili.com`、`space.bilibili.com` | B站随机播放、视频页优化 |
 | X（推特） | [web-customizer-x.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-x.user.js) | `*.x.com`、`*.twitter.com` | X 隐藏右侧栏 |
 
-> 同一个页面只会有一个「网页助手」脚本生效：聚合版与对应平台专版同时安装时，先加载者照常初始化，后加载者检测到页面已有宿主后整体让位（不创建面板与样式、不注册菜单、不重复绑定监听）；建议只安装其中一种。
+> 通用回到顶部脚本与任一平台专版可以同时安装：前者使用独立 Shadow 宿主，二者同页共存、互不阻塞。平台专版的作用域域名互不重叠，每个平台只需安装对应的一份；同一脚本重复加载时，后加载者检测到宿主已存在会整体让位。
 >
 > 浏览器基线：建议使用 Chrome / Edge 105+、Firefox 121+、Safari 15.4+（支持 `:has()` 与 `aspect-ratio`）；旧浏览器会丢弃部分增强规则，详见 [常见问题](docs/faq.md)。
 
@@ -71,7 +69,7 @@
 
 - **网络行为**：除 B 站视频列表页随机播放需要向 B 站接口 `api.bilibili.com/x/v1/medialist/resource/list` 发起带当前站点 Cookie 的分页请求以读取完整列表外，脚本不发起其他网络请求、不加载远程代码、不采集或上传任何数据，其余逻辑均在页面本地运行。
 - **本地存储**：设置保存在 Tampermonkey 的脚本存储（`GM_getValue` / `GM_setValue`）；B 站随机播放顺序与列表缓存使用浏览器 `sessionStorage` / `localStorage`（仅本机，关闭标签页或清理浏览器数据即清除）。
-- **权限最小化**：基础权限为 `GM_getValue`、`GM_setValue`、`GM_registerMenuCommand`；`unsafeWindow` 仅在聚合版、B站专版与知乎专版申请（B 站用于接管 `window.player` 与读取 `__INITIAL_STATE__`，知乎用于页面世界的路由 `history` 钩子），雪球 / X 专版不申请。
+- **权限最小化**：基础权限为 `GM_getValue`、`GM_setValue`、`GM_registerMenuCommand`；`unsafeWindow` 仅在 B站专版与知乎专版申请（B 站用于接管 `window.player` 与读取 `__INITIAL_STATE__`，知乎用于页面世界的路由 `history` 钩子），回到顶部 / 雪球 / X / 抖音脚本不申请。
 - **本机地址禁用**：`localhost`、内网 IP、`*.local` 等地址上所有功能自动禁用。
 - 发现安全或权限相关问题请按 [SECURITY.md](SECURITY.md) 私密反馈，不要公开提交 Issue。
 
@@ -81,7 +79,7 @@
 
 ```bash
 npm ci
-node build.js && node --check web-customizer.user.js
+node build.js && for f in web-customizer*.user.js; do node --check "$f"; done
 npm run lint && npm run format:check && npm run docs:check && npm test
 npm run test:browser   # 需要 Python 3 + playwright
 ```

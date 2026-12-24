@@ -13,10 +13,13 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from _harness import DEFAULT_CONFIG, US_PATH, launch, make_checker, summary
-
-with open(US_PATH, encoding="utf-8") as f:
-    SCRIPT = f.read()
+from _harness import (
+    DEFAULT_CONFIG,
+    launch,
+    make_checker,
+    script_path_for_host,
+    summary,
+)
 
 ZH_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
 html,body{margin:0;font:14px/1.5 sans-serif}
@@ -141,7 +144,9 @@ def open_page(browser, host, path, html, cfg, width=1400, height=900):
     """)
     def handle(route):
         if route.request.url.endswith("/us.js"):
-            route.fulfill(status=200, content_type="application/javascript; charset=utf-8", body=SCRIPT)
+            script = Path(script_path_for_host(host)).read_text(encoding="utf-8")
+            route.fulfill(status=200, content_type="application/javascript; charset=utf-8",
+                          body=script)
         else:
             route.fulfill(status=200, content_type="text/html; charset=utf-8", body=html)
     ctx.route("https://%s/**" % host, handle)
@@ -156,7 +161,7 @@ def open_page(browser, host, path, html, cfg, width=1400, height=900):
 def set_module(pg, mod_id, on):
     pg.evaluate("""([id, on]) => {
       window.__gmMenu['⚙️ 设置 / 管理黑名单']();
-      const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
+      const root = document.querySelector('[id^="wb-customizer-shadow-host"]').shadowRoot;
       const cb = root.querySelector('input[data-mod-enable="' + id + '"]');
       cb.checked = on;
       root.querySelector('button[data-act="save"]').click();
@@ -167,7 +172,7 @@ def set_module(pg, mod_id, on):
 def set_module_bool(pg, mod_id, key, checked):
     pg.evaluate("""([id, key, checked]) => {
       window.__gmMenu['⚙️ 设置 / 管理黑名单']();
-      const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
+      const root = document.querySelector('[id^="wb-customizer-shadow-host"]').shadowRoot;
       const cb = root.querySelector(
         'input[data-mod-setting="' + id + '"][data-setting-key="' + key + '"]');
       cb.checked = checked;
@@ -226,18 +231,17 @@ with sync_playwright() as p:
 
             # UI 重建：旧激活被停用、新激活重新注册，资源不叠加
             pg.evaluate("""() => {
-              const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
-              root.querySelector('#wb-ball').remove();
+              document.querySelector('[id^="wb-customizer-shadow-host"]').remove();
               window.dispatchEvent(new Event('scroll'));
             }""")
             pg.wait_for_timeout(1300)  # 重建后新激活的周期任务需跑过「滚动停手 0.5s」再改写布局
             c = counters(pg)
             st = pg.evaluate("""() => ({
-              ball: !!document.querySelector('#wb-customizer-shadow-host').shadowRoot.querySelector('#wb-ball'),
+              host: !!document.querySelector('[id^="wb-customizer-shadow-host"]'),
               side: getComputedStyle(document.querySelector('.css-side')).display
             })""")
             check("A6 UI 重建后模块重新激活且无资源泄漏",
-                  st["ball"] and st["side"] == "none" and c == {"intervals": 1, "obs": 1}, [st, c])
+                  st["host"] and st["side"] == "none" and c == {"intervals": 1, "obs": 1}, [st, c])
             ctx.close()
         except Exception as e:
             check("A 知乎生命周期", False, repr(e))
@@ -390,10 +394,10 @@ with sync_playwright() as p:
             ctx, pg = open_page(browser, "example.com", "/", GENERIC_HTML, copy.deepcopy(DEFAULT_CONFIG))
             pg.evaluate("window.scrollTo(0, 600)")
             pg.wait_for_timeout(250)
-            vis = pg.evaluate("""() => !!document.querySelector('#wb-customizer-shadow-host').shadowRoot.querySelector('#wb-ball.visible')""")
+            vis = pg.evaluate("""() => !!document.querySelector('#wb-customizer-shadow-host-backtotop').shadowRoot.querySelector('#wb-ball.visible')""")
             check("D1 滚动后悬浮球显示", vis, vis)
             a11y = pg.evaluate("""() => {
-              const root = document.querySelector('#wb-customizer-shadow-host').shadowRoot;
+              const root = document.querySelector('#wb-customizer-shadow-host-backtotop').shadowRoot;
               const ball = root.querySelector('#wb-ball');
               const toast = root.querySelector('.wb-toast');
               return {
@@ -409,34 +413,35 @@ with sync_playwright() as p:
                            "toastRole": "status", "toastLive": "polite"}, a11y)
 
             set_module(pg, "backToTop", False)
-            vis = pg.evaluate("""() => !!document.querySelector('#wb-customizer-shadow-host').shadowRoot.querySelector('#wb-ball.visible')""")
+            vis = pg.evaluate("""() => !!document.querySelector('#wb-customizer-shadow-host-backtotop').shadowRoot.querySelector('#wb-ball.visible')""")
             check("D2 停用回到顶部：悬浮球立即隐藏", not vis, vis)
             hidden_attrs = pg.evaluate("""() => {
-              const ball = document.querySelector('#wb-customizer-shadow-host').shadowRoot.querySelector('#wb-ball');
+              const ball = document.querySelector('#wb-customizer-shadow-host-backtotop').shadowRoot.querySelector('#wb-ball');
               return {tabIndex: ball.tabIndex, hidden: ball.getAttribute('aria-hidden')};
             }""")
             check("D2b 停用后悬浮球移出 Tab 顺序并从读屏隐藏",
                   hidden_attrs == {"tabIndex": -1, "hidden": "true"}, hidden_attrs)
             pg.evaluate("window.scrollTo(0, 900)")
             pg.wait_for_timeout(250)
-            vis = pg.evaluate("""() => !!document.querySelector('#wb-customizer-shadow-host').shadowRoot.querySelector('#wb-ball.visible')""")
+            vis = pg.evaluate("""() => !!document.querySelector('#wb-customizer-shadow-host-backtotop').shadowRoot.querySelector('#wb-ball.visible')""")
             check("D3 停用期间滚动不再显示悬浮球", not vis, vis)
 
             # 清空 Shadow 内容后滚动：框架自愈重建，不依赖回到顶部是否启用
             pg.evaluate("""() => {
-              document.getElementById('wb-customizer-shadow-host').shadowRoot.innerHTML = '';
+              const host = document.getElementById('wb-customizer-shadow-host-backtotop');
+              host.shadowRoot.querySelector('#wb-ball').remove();
               window.scrollTo(0, 1000);
               window.dispatchEvent(new Event('scroll'));
             }""")
             pg.wait_for_timeout(300)
             st = pg.evaluate("""() => {
-              const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
+              const root = document.querySelector('#wb-customizer-shadow-host-backtotop').shadowRoot;
               return { ball: !!root.querySelector('#wb-ball'), visible: !!root.querySelector('#wb-ball.visible') };
             }""")
             check("D4 回到顶部停用时滚动仍会自愈重建宿主", st == {"ball": True, "visible": False}, st)
 
             set_module(pg, "backToTop", True)
-            vis = pg.evaluate("""() => !!document.querySelector('#wb-customizer-shadow-host').shadowRoot.querySelector('#wb-ball.visible')""")
+            vis = pg.evaluate("""() => !!document.querySelector('#wb-customizer-shadow-host-backtotop').shadowRoot.querySelector('#wb-ball.visible')""")
             check("D5 重新启用：刷新后按当前滚动位置显示悬浮球", vis, vis)
             ctx.close()
         except Exception as e:

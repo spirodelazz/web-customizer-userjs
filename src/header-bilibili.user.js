@@ -21,3 +21,4 @@
 
 (function () {
   "use strict";
+  var WB_TARGET_ID = "bilibili";

@@ -13,10 +13,15 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from _harness import DEFAULT_CONFIG, GM_STUBS, US_PATH, launch, make_checker, summary, wait_for
-
-with open(US_PATH, encoding="utf-8") as f:
-    US = f.read()
+from _harness import (
+    DEFAULT_CONFIG,
+    GM_STUBS,
+    launch,
+    make_checker,
+    script_path_for_host,
+    summary,
+    wait_for,
+)
 
 ZH_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
 html,body{margin:0;font:14px/1.5 sans-serif}
@@ -706,7 +711,9 @@ def open_page(browser, host, path, html, cfg, width=1400, height=900):
 
     def handle(route):
         if route.request.url.endswith("/us.js"):
-            route.fulfill(status=200, content_type="application/javascript; charset=utf-8", body=US)
+            script = Path(script_path_for_host(host)).read_text(encoding="utf-8")
+            route.fulfill(status=200, content_type="application/javascript; charset=utf-8",
+                          body=script)
         else:
             route.fulfill(status=200, content_type="text/html; charset=utf-8", body=html)
 

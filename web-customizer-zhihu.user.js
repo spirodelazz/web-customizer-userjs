@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页助手 · 知乎
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs#zhihu
-// @version      2.39.0
+// @version      2.41.0
 // @description  网页助手知乎专版：隐藏左右侧栏、自定义中间内容宽度（默认 850px 居中）、左侧导航永久隐藏并保留右下角创作按钮、简约卡片式分隔回答。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
@@ -21,6 +21,7 @@
 
 (function () {
   "use strict";
+  var WB_TARGET_ID = "zhihu";
   /* ==========================================================
    * 一、纯函数工具（不碰 DOM / location / 存储）
    * ----------------------------------------------------------
@@ -481,7 +482,11 @@
   var BALL_SIZE = 44;
   var RING_RADIUS = 20;
   var RING_LEN = 2 * Math.PI * RING_RADIUS;
-  var HOST_ID = "wb-customizer-shadow-host";
+  // 通用回到顶部脚本与平台专版可能同页安装：前者使用独立宿主共存，后者按互斥的
+  // @match 域名运行并继续共用原宿主 id（同一变体重复加载时仍由 init 让位）
+  var HOST_ID = WB_TARGET_ID === "backtotop"
+    ? "wb-customizer-shadow-host-backtotop"
+    : "wb-customizer-shadow-host";
 
   var shadow = null, ball = null, ringBar = null, panel = null, toastEl = null;
   var toastTimer = null;

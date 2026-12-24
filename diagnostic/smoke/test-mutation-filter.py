@@ -13,10 +13,14 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from _harness import DEFAULT_CONFIG, GM_STUBS, US_PATH, launch, make_checker, summary
-
-with open(US_PATH, encoding="utf-8") as f:
-    SCRIPT = f.read()
+from _harness import (
+    DEFAULT_CONFIG,
+    GM_STUBS,
+    launch,
+    make_checker,
+    script_path_for_host,
+    summary,
+)
 
 # 记录调度器创建的合并定时器延迟（知乎 / 雪球优化 500ms，雪球导航 400ms）
 INSTRUMENT = r"""
@@ -92,7 +96,9 @@ def open_page(browser, host, path, html, cfg):
 
     def handle(route):
         if route.request.url.endswith("/us.js"):
-            route.fulfill(status=200, content_type="application/javascript; charset=utf-8", body=SCRIPT)
+            script = Path(script_path_for_host(host)).read_text(encoding="utf-8")
+            route.fulfill(status=200, content_type="application/javascript; charset=utf-8",
+                          body=script)
         else:
             route.fulfill(status=200, content_type="text/html; charset=utf-8", body=html)
 

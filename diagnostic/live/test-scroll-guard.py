@@ -1,7 +1,7 @@
 """验证「防页面自动跳顶」模块：模拟站点重渲染导致的高度塌陷，看位置是否被还原
 
 用法：
-    docker cp web-customizer.user.js webpool:/tmp/wb.user.js
+    docker cp web-customizer-xueqiu.user.js webpool:/tmp/wb.user.js
     docker cp diagnostic/live/test-scroll-guard.py webpool:/tmp/test_guard.py
     docker exec webpool python /tmp/test_guard.py
 

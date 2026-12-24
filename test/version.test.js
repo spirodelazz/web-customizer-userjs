@@ -53,20 +53,22 @@ test("updateReadmeBadge：替换版本徽章，缺失徽章返回 null", functio
 test("版本单一来源：头部源码不写 @version，全部产物注入值与 package.json 一致", function () {
   var version = JSON.parse(read("package.json")).version;
   [
-    "src/header.user.js",
+    "src/header-backtotop.user.js",
     "src/header-zhihu.user.js",
     "src/header-xueqiu.user.js",
     "src/header-bilibili.user.js",
-    "src/header-x.user.js"
+    "src/header-x.user.js",
+    "src/header-douyin.user.js"
   ].forEach(function (file) {
     assert.equal(/^\/\/ @version\b/m.test(read(file)), false, file + " 不应手写 @version");
   });
   [
-    "web-customizer.user.js",
+    "web-customizer-backtotop.user.js",
     "web-customizer-zhihu.user.js",
     "web-customizer-xueqiu.user.js",
     "web-customizer-bilibili.user.js",
-    "web-customizer-x.user.js"
+    "web-customizer-x.user.js",
+    "web-customizer-douyin.user.js"
   ].forEach(function (file) {
     var m = read(file).match(/^\/\/ @version\s+(\S+)/m);
     assert.ok(m, file + " 缺少 @version");

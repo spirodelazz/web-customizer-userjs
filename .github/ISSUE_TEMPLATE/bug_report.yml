@@ -20,11 +20,12 @@ body:
     attributes:
       label: 使用的脚本
       options:
-        - 聚合版 web-customizer.user.js
+        - 通用回到顶部 web-customizer-backtotop.user.js
         - 知乎专版 web-customizer-zhihu.user.js
         - 雪球专版 web-customizer-xueqiu.user.js
         - B站专版 web-customizer-bilibili.user.js
         - X 专版 web-customizer-x.user.js
+        - 抖音专版 web-customizer-douyin.user.js
     validations:
       required: true
   - type: input

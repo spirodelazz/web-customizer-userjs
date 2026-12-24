@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-const ARTIFACT = path.join(__dirname, "..", "web-customizer.user.js");
+const ARTIFACT = path.join(__dirname, "..", "web-customizer-bilibili.user.js");
 const STATE_KEY = "wb_bili_list_shuffle_v1";
 
 function makeStorage() {
@@ -95,7 +95,7 @@ function loadRuntime() {
   sandbox.fetch = function () {
     return sandbox.__fetch.apply(null, arguments);
   };
-  vm.runInNewContext(probe, sandbox, { filename: "web-customizer.user.js" });
+  vm.runInNewContext(probe, sandbox, { filename: "web-customizer-bilibili.user.js" });
   return { sandbox, session, local, location };
 }
 

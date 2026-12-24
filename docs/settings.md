@@ -14,12 +14,15 @@
     xueqiuWide:   { enabled: true, middleWidth: 0, maxWidth: 1000,
                     jumpGuard: true, minJump: 1200, quietMs: 800, hideSideNav: true },
     xSidebarHide: { enabled: true, mainWidth: 720, collapseSideNav: true, hideNavExtras: true },
+    douyinWide:   { enabled: true, hideDiscover: true, hideAiSearch: true, hideLive: true,
+                    hideTheater: true, hideSeries: true, hideGames: true,
+                    videoClean: true, hidePromo: true },
     zhihuWide:    { enabled: true, contentWidth: 850, hideSideNav: true, cardStyle: true }
   }
 }
 ```
 
-各平台专版只保留本平台模块的命名空间，读写时只规范化已注册模块，其它字段自动忽略。
+每个独立脚本只保留自身注册模块的命名空间，读写时只规范化已注册模块，其它字段自动忽略；下例展示六个脚本合并后的完整模块集合。
 
 ## 模块与设置项
 
@@ -35,6 +38,7 @@
 | 📺 B站视频页优化（隐藏右侧栏 / 扩宽视频） | `biliWide` | `www.bilibili.com` | — |
 | 📈 雪球优化（隐藏右侧栏 / 精简左侧导航 / 防跳顶） | `xueqiuWide` | `xueqiu.com` | — |
 | 🐦 X（推特）隐藏右侧栏 | `xSidebarHide` | `x.com`、`twitter.com` | — |
+| 🎵 抖音优化（精简左侧入口 / 视频页清爽） | `douyinWide` | `douyin.com` | — |
 | 📘 知乎优化（隐藏左右侧栏 / 自定义内容宽度） | `zhihuWide` | `zhihu.com` | 输出知乎布局诊断快照（Console + 剪贴板） |
 
 ### 设置项与默认值
@@ -54,6 +58,14 @@
 | xSidebarHide | `mainWidth` | 主栏宽度 (px，0=X 默认)： | number | `720` | min 0 ~ max 1600，步进 10 |
 | xSidebarHide | `collapseSideNav` | 折叠左侧导航为图标窄栏 | boolean | `true` | true / false |
 | xSidebarHide | `hideNavExtras` | 隐藏左侧导航 Chat / Calls / Grok | boolean | `true` | true / false |
+| douyinWide | `hideDiscover` | 隐藏左侧「精选」 | boolean | `true` | true / false |
+| douyinWide | `hideAiSearch` | 隐藏左侧「AI抖音」 | boolean | `true` | true / false |
+| douyinWide | `hideLive` | 隐藏左侧「直播」 | boolean | `true` | true / false |
+| douyinWide | `hideTheater` | 隐藏左侧「放映厅」 | boolean | `true` | true / false |
+| douyinWide | `hideSeries` | 隐藏左侧「短剧」 | boolean | `true` | true / false |
+| douyinWide | `hideGames` | 隐藏左侧「小游戏」 | boolean | `true` | true / false |
+| douyinWide | `videoClean` | 视频页清爽模式（隐藏右侧栏并加宽播放器） | boolean | `true` | true / false |
+| douyinWide | `hidePromo` | 隐藏下载 / APP 推广与顶部营销入口（充钻石 / 客户端 / 壁纸） | boolean | `true` | true / false |
 | zhihuWide | `contentWidth` | 中间内容宽度 (px，0=自适应铺满)： | number | `850` | min 0 ~ max 2000，步进 10 |
 | zhihuWide | `hideSideNav` | 隐藏左侧导航（创作按钮移到右下角） | boolean | `true` | true / false |
 | zhihuWide | `cardStyle` | 卡片式分隔回答 / 动态 | boolean | `true` | true / false |

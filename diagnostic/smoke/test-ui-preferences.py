@@ -15,10 +15,14 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from _harness import DEFAULT_CONFIG, GM_STUBS, US_PATH, launch, make_checker, summary
-
-with open(US_PATH, encoding="utf-8") as f:
-    SCRIPT = f.read()
+from _harness import (
+    DEFAULT_CONFIG,
+    GM_STUBS,
+    launch,
+    make_checker,
+    script_path_for_host,
+    summary,
+)
 
 INSTRUMENT = r"""
 window.__gmMenu = {};
@@ -72,7 +76,9 @@ def open_page(browser, host, html, cfg):
 
     def handle(route):
         if route.request.url.endswith("/us.js"):
-            route.fulfill(status=200, content_type="application/javascript; charset=utf-8", body=SCRIPT)
+            script = Path(script_path_for_host(host)).read_text(encoding="utf-8")
+            route.fulfill(status=200, content_type="application/javascript; charset=utf-8",
+                          body=script)
         else:
             route.fulfill(status=200, content_type="text/html; charset=utf-8", body=html)
 
@@ -81,7 +87,8 @@ def open_page(browser, host, html, cfg):
     pg.on("pageerror", lambda e: errors.append("%s: %s" % (host, e)))
     pg.goto("https://%s/" % host, wait_until="load")
     pg.add_script_tag(url="https://%s/us.js" % host)
-    pg.wait_for_function("() => !!document.getElementById('wb-customizer-shadow-host')")
+    pg.wait_for_function(
+        "() => !!document.querySelector('[id^=\"wb-customizer-shadow-host\"]')")
     pg.wait_for_timeout(150)
     return ctx, pg
 
@@ -130,7 +137,8 @@ with sync_playwright() as p:
     try:
         # ---------- A: 浅色页面：自动主题、键盘焦点、调试开关、手动深色 ----------
         try:
-            ctx, pg = open_page(browser, "example.com", LIGHT_HTML, copy.deepcopy(DEFAULT_CONFIG))
+            ctx, pg = open_page(browser, "www.zhihu.com", LIGHT_HTML,
+                                copy.deepcopy(DEFAULT_CONFIG))
             st = panel_state(pg)
             check("A1 浅色页面 auto 解析为浅色并写到宿主",
                   st["theme"] == "light" and st["colorScheme"] == "light", st)
@@ -184,17 +192,17 @@ with sync_playwright() as p:
                   st["debugChecked"] is True and saved["debug"] is True
                   and any("设置已保存" in s for s in logs), {"saved": saved["debug"], "logs": logs[:4]})
 
-            # 停用回到顶部：生命周期输出「停用模块 backToTop」
+            # 停用知乎模块：生命周期输出「停用模块 zhihuWide」
             pg.evaluate("window.__debugLogs.length = 0")
-            set_panel_and_save(pg, mod_enable=("backToTop", False))
+            set_panel_and_save(pg, mod_enable=("zhihuWide", False))
             logs = pg.evaluate("window.__debugLogs")
             check("A5 调试开启时停用模块输出生命周期日志",
-                  any("停用模块 backToTop" in s for s in logs), logs[:5])
+                  any("停用模块 zhihuWide" in s for s in logs), logs[:5])
 
             # 关闭调试后再启用模块：不再有调试输出
             set_panel_and_save(pg, debug=False)
             pg.evaluate("window.__debugLogs.length = 0")
-            set_panel_and_save(pg, mod_enable=("backToTop", True))
+            set_panel_and_save(pg, mod_enable=("zhihuWide", True))
             logs = pg.evaluate("window.__debugLogs")
             saved = pg.evaluate("window.__store['wb_web_customizer_config_v2']")
             check("A6 关闭调试日志后保存 / 模块激活均静默",
@@ -258,7 +266,8 @@ with sync_playwright() as p:
 
         # ---------- B: 深色页面 auto 跟随页面；手动浅色覆盖 ----------
         try:
-            ctx, pg = open_page(browser, "dark.example.com", DARK_HTML, copy.deepcopy(DEFAULT_CONFIG))
+            ctx, pg = open_page(browser, "www.zhihu.com", DARK_HTML,
+                                copy.deepcopy(DEFAULT_CONFIG))
             st = panel_state(pg)
             check("B1 深色页面 auto 跟随页面背景解析为深色",
                   st["theme"] == "dark" and st["colorScheme"] == "dark", st)
@@ -298,7 +307,7 @@ with sync_playwright() as p:
 
         # ---------- E: 配置导出 / 导入 / 恢复默认 ----------
         try:
-            ctx, pg = open_page(browser, "light.example.com", LIGHT_HTML,
+            ctx, pg = open_page(browser, "www.zhihu.com", LIGHT_HTML,
                                 copy.deepcopy(DEFAULT_CONFIG))
             open_panel(pg)
             with pg.expect_download() as dl:
@@ -401,7 +410,7 @@ with sync_playwright() as p:
         except Exception as e:  # noqa: BLE001
             check("E 配置备份与重置", False, repr(e))
 
-        # ---------- F: 面板交互（本站过滤 / 折叠 / 搜索 / 黑名单标签 / 模块重置） ----------
+        # ---------- F: 面板交互（本站模块 / 折叠 / 搜索 / 黑名单标签 / 模块重置） ----------
         try:
             ctx, pg = open_page(browser, "www.zhihu.com", ZH_HTML,
                                 copy.deepcopy(DEFAULT_CONFIG))
@@ -413,69 +422,88 @@ with sync_playwright() as p:
                 return !!sec && !sec.hidden;
               };
               return {
-                site: { back: vis('backToTop'), zhihu: vis('zhihuWide'), bili: vis('biliRandom') },
+                site: { zhihu: vis('zhihuWide') },
+                hasBack: !!root.querySelector('section[data-module="backToTop"]'),
+                hasBili: !!root.querySelector('section[data-module="biliRandom"]'),
                 summary: root.querySelector('[data-role="panel-summary"]').textContent
               };
             }""")
-            check("F1 默认只看本站适用模块，头部显示生效摘要",
-                  st["site"] == {"back": True, "zhihu": True, "bili": False}
-                  and "本站生效" in st["summary"], st)
+            check("F1 独立脚本只包含自身模块，头部显示本站生效摘要",
+                  st["site"] == {"zhihu": True} and not st["hasBack"] and not st["hasBili"]
+                  and st["summary"] == "本站生效 1 / 1", st)
 
-            pg.locator('button[data-act="filter-all"]').click()
-            pg.locator('button[data-act="toggle:backToTop"]').click()
+            pg.locator('button[data-act="toggle:zhihuWide"]').click()
             pg.wait_for_timeout(120)
             st = pg.evaluate("""() => {
               const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
-              const sec = root.querySelector('section[data-module="backToTop"]');
+              const sec = root.querySelector('section[data-module="zhihuWide"]');
               return {
-                biliVisible: !root.querySelector('section[data-module="biliRandom"]').hidden,
                 bodyHidden: sec.querySelector('[data-role="mod-body"]').hidden,
                 expanded: sec.querySelector('.wb-mod-toggle').getAttribute('aria-expanded')
               };
             }""")
-            check("F2 全部模块显示非适用模块，模块可折叠",
-                  st["biliVisible"] and st["bodyHidden"] and st["expanded"] == "false", st)
+            check("F2 模块卡片可折叠", st["bodyHidden"] and st["expanded"] == "false", st)
 
             search = pg.locator('input[data-role="panel-search"]')
-            search.fill("雪球")
+            search.fill("知乎")
             pg.wait_for_timeout(120)
             st = pg.evaluate("""() => {
               const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
-              const sec = root.querySelector('section[data-module="xueqiuWide"]');
+              const sec = root.querySelector('section[data-module="zhihuWide"]');
               return {
-                xqVisible: !!sec && !sec.hidden,
-                xqBodyHidden: sec.querySelector('[data-role="mod-body"]').hidden,
-                biliHidden: root.querySelector('section[data-module="biliRandom"]').hidden
+                visible: !!sec && !sec.hidden,
+                bodyHidden: sec.querySelector('[data-role="mod-body"]').hidden
               };
             }""")
-            check("F3 搜索跨全部模块匹配并自动展开结果",
-                  st["xqVisible"] and not st["xqBodyHidden"] and st["biliHidden"], st)
+            search.fill("雪球")
+            pg.wait_for_timeout(120)
+            hidden = pg.evaluate("""() => {
+              const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
+              const sec = root.querySelector('section[data-module="zhihuWide"]');
+              return !sec || sec.hidden;
+            }""")
+            check("F3 搜索命中当前模块并自动展开，不匹配时隐藏",
+                  st["visible"] and not st["bodyHidden"] and hidden, {"match": st, "hidden": hidden})
             search.fill("")
             pg.wait_for_timeout(80)
-            pg.locator('button[data-act="toggle:backToTop"]').click()
-            pg.wait_for_timeout(80)
 
-            # 黑名单标签：输入回车添加、点击 × 移除
-            tag_input = pg.locator('input[data-role="blacklist-input"][data-for="backToTop"]')
+            # 黑名单标签在通用回到顶部脚本中验证：输入回车添加、点击 × 移除
+            ctx_bt, pg_bt = open_page(browser, "example.com", LIGHT_HTML,
+                                      copy.deepcopy(DEFAULT_CONFIG))
+            open_panel(pg_bt)
+            tag_input = pg_bt.locator('input[data-role="blacklist-input"][data-for="backToTop"]')
             tag_input.fill("example.com")
             tag_input.press("Enter")
-            pg.wait_for_timeout(100)
-            tag_count = pg.evaluate("""() => {
-              const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
+            pg_bt.wait_for_timeout(100)
+            tag_count = pg_bt.evaluate("""() => {
+              const root = document.querySelector(
+                '[id^="wb-customizer-shadow-host"]').shadowRoot;
               return root.querySelectorAll('[data-role="blacklist-tags"][data-for="backToTop"] .wb-tag').length;
             }""")
-            pg.locator('[data-role="blacklist-tags"][data-for="backToTop"] .wb-tag-x').click()
-            pg.wait_for_timeout(100)
-            tag_after = pg.evaluate("""() => {
-              const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
+            pg_bt.locator('[data-role="blacklist-tags"][data-for="backToTop"] .wb-tag-x').click()
+            pg_bt.wait_for_timeout(100)
+            tag_after = pg_bt.evaluate("""() => {
+              const root = document.querySelector(
+                '[id^="wb-customizer-shadow-host"]').shadowRoot;
               return {
                 tags: root.querySelectorAll('[data-role="blacklist-tags"][data-for="backToTop"] .wb-tag').length,
                 text: root.querySelector('textarea[data-mod-blacklist="backToTop"]').value
               };
             }""")
+            ctx_bt.close()
             check("F4 黑名单支持标签添加与移除并同步多行文本",
                   tag_count == 1 and tag_after["tags"] == 0 and tag_after["text"] == "",
                   {"count": tag_count, "after": tag_after})
+
+            # 搜索清除后会恢复原折叠状态，展开模块卡片以继续操作内部控件
+            pg.evaluate("""() => {
+              const root = document.getElementById('wb-customizer-shadow-host').shadowRoot;
+              const sec = root.querySelector('section[data-module="zhihuWide"]');
+              if (sec.querySelector('[data-role="mod-body"]').hidden) {
+                sec.querySelector('.wb-mod-toggle').click();
+              }
+            }""")
+            pg.wait_for_timeout(100)
 
             # 单模块恢复默认：只改控件并标记未保存
             pg.evaluate("""() => {
@@ -532,7 +560,7 @@ with sync_playwright() as p:
               };
             }""")
             check("F7 统一 SVG 图标：模块徽章全部为内联 svg 且无 emoji 文本",
-                  icons["count"] >= 5 and icons["svgs"] == icons["count"]
+                  icons["count"] == 1 and icons["svgs"] == icons["count"]
                   and icons["texts"] == [], icons)
 
             chrome = pg.evaluate("""() => {
@@ -553,7 +581,7 @@ with sync_playwright() as p:
               };
             }""")
             check("F8 折叠箭头为无边框 SVG 图标，分段/链接按钮变体样式不被基础按钮覆盖",
-                  chrome["count"] >= 5 and chrome["svgs"] == chrome["count"]
+                  chrome["count"] == 1 and chrome["svgs"] == chrome["count"]
                   and chrome["texts"] == []
                   and chrome["border"] == "0px" and chrome["padding"] == "0px"
                   and chrome["w"] == "26px" and chrome["h"] == "26px"

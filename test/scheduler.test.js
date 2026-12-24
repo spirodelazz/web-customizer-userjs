@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-const ARTIFACT = path.join(__dirname, "..", "web-customizer.user.js");
+const ARTIFACT = path.join(__dirname, "..", "web-customizer-backtotop.user.js");
 
 function loadScheduler() {
   const src = fs.readFileSync(ARTIFACT, "utf8");
@@ -107,7 +107,7 @@ function loadScheduler() {
     }
   };
   sandbox.window = sandbox;
-  vm.runInNewContext(probe, sandbox, { filename: "web-customizer.user.js" });
+  vm.runInNewContext(probe, sandbox, { filename: "web-customizer-backtotop.user.js" });
   return {
     sched: sandbox.__wbSched,
     timers,

@@ -26,9 +26,11 @@ def script_for(host):
         return ROOT / "web-customizer-xueqiu.user.js"
     if "bilibili.com" in host:
         return ROOT / "web-customizer-bilibili.user.js"
+    if "douyin.com" in host:
+        return ROOT / "web-customizer-douyin.user.js"
     if host.endswith("x.com") or host.endswith("twitter.com"):
         return ROOT / "web-customizer-x.user.js"
-    return ROOT / "web-customizer.user.js"
+    return ROOT / "web-customizer-backtotop.user.js"
 
 
 def load_snapshots():

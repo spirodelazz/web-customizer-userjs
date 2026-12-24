@@ -16,7 +16,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-US_PATH = ROOT / "web-customizer.user.js"
+US_PATH = ROOT / "web-customizer-bilibili.user.js"
 URL = sys.argv[1] if len(sys.argv) > 1 else \
     "https://www.bilibili.com/list/3493093607213343?sort_field=pubtime&bvid=BV1H8sd64E7b"
 
