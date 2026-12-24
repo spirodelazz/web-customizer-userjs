@@ -11,10 +11,13 @@
     zhScanHit = false;
     zhDisplayDirty = true;
     zhMeasureDirty = true;
+    zhRouteGraceUntil = 0;
     zhLastRoute = location.pathname + location.search;
     var zhOffRoutes = wbWatchRoutes(function (source) { zhOnRouteChange(source); });
     var zhOffLinks = wbWatchLinks(zhIsQuestionUrl, zhOnQuestionLinkClick);
     var zhOffTabs = zhWatchTabClicks();
+    var zhOffDoubleClick = zhWatchDoubleClickCollapse();
+    var zhOffSideClick = zhWatchSideClickCollapse();
     zhPublishDiag(true);
     var offResize = observeLayoutResize(function () {
       zhDisplayDirty = true;
@@ -22,24 +25,31 @@
       zhSchedule();
     });
     var offTask = everyTask(function () {
-      wbSafeRun("xueqiuWide", zhWatchdog);
+      wbSafeRun("zhihuWide", zhWatchdog);
     }, 4000);
     var offMutation = onBodyMutation(function () { zhSchedule(); }, zhMutationsRelevant);
-    wbSafeRun("xueqiuWide", zhApply);
+    var offAutoCollapse = onBodyMutation(function () {
+      zhAutoCollapseSoon();
+    }, zhCollapseMutationsRelevant);
+    wbSafeRun("zhihuWide", zhApply);
     return function () {
       offResize();
       offTask();
       offMutation();
+      offAutoCollapse();
       zhCancelSchedule();
+      zhCancelAutoCollapse();
       if (zhAnticipateTimer) {
         clearTimeout(zhAnticipateTimer);
         zhAnticipateTimer = null;
       }
       zhOffTabs();
+      zhOffDoubleClick();
+      zhOffSideClick();
       zhOffLinks();
       zhOffRoutes();
       zhPublishDiag(false);
-      wbSafeRun("xueqiuWide", zhRemoveAll);
+      wbSafeRun("zhihuWide", zhRemoveAll);
     };
   }
 

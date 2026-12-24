@@ -52,7 +52,7 @@
   }
 
   var zhApplyFrame = wbRafThrottle(function () {
-    wbSafeRun("xueqiuWide", zhApply);
+    wbSafeRun("zhihuWide", zhApply);
   });
   var zhApplyDebounced = wbDebounce(function () {
     zhApplyFrame();
@@ -61,7 +61,12 @@
   function zhRemoveAll() {
     zhGeo.clearAll();
     zhClearShellMarks();
+    zhClearRailMarks();
     zhClearCreateMarks();
+    zhClearQuestionMeasureVars();
+    zhCancelAutoCollapse();
+    zhClearAutoSeenMarks();
+    zhResetWidthCache();
     var ids = [ZH_EARLY_ID, ZH_STYLE_ID, ZH_DYN_ID];
     for (var j = 0; j < ids.length; j++) {
       var s = document.getElementById(ids[j]);
@@ -69,8 +74,13 @@
     }
     zhNavAttr("");
     var root = document.documentElement;
-    if (root && root.getAttribute("data-wb-zh-card")) {
+    if (root) {
       root.removeAttribute("data-wb-zh-card");
+      root.removeAttribute("data-wb-zh-card-feed");
+      root.removeAttribute("data-wb-zh-card-answer");
+      root.removeAttribute("data-wb-zh-reader-font");
+      root.removeAttribute("data-wb-zh-reader-line");
+      root.removeAttribute("data-wb-zh-page");
     }
     if (root && root.hasAttribute("data-wb-zh-new")) {
       root.removeAttribute("data-wb-zh-new");
@@ -81,11 +91,14 @@
     if (root && root.style) {
       root.style.removeProperty("--wb-zh-qhead-left");
       root.style.removeProperty("--wb-zh-sbw");
+      root.style.removeProperty("--wb-zh-reader-font-size");
+      root.style.removeProperty("--wb-zh-reader-line-height");
     }
     zhNewUi = false;
     zhCheckAt = 0;
     zhScanAt = 0;
     zhScanHit = false;
+    zhRouteGraceUntil = 0;
     zhDisplayDirty = true;
     zhMeasureDirty = true;
     zhMeasuredRow = null;
@@ -114,8 +127,14 @@
     zhUpdateWidthCss();
     zhSyncNavMode();
     zhSyncCardMode();
+    zhSyncReaderMode();
     zhSyncQuestionFlag();
-    zhSyncQuestionHeadOffset(false);
+    if (zhCurrentPageType() === "question" || zhAnticipateTimer) {
+      zhSyncQuestionHeadOffset(false);
+    } else {
+      zhClearQuestionMeasureVars();
+    }
+    zhAutoCollapseSoon();
     zhRecordDiagEvent("apply");
     // 用户滚动 / 触底加载期间不改写布局，停手 0.5s 后再补做；路由切换（displayDirty）
     // 时不等滚动停止，立即收口外壳，避免新页面首帧闪现原生布局
@@ -190,12 +209,13 @@
     // 同页 Tab 切换（关注 ↔ 推荐 ↔ 热榜、用户主页 / 搜索分类 Tab 等）站点不会
     // 重置滚动位置，切过去后主动回到顶部；前进 / 后退（popstate）保留原行为
     if (source !== "popstate" && zhIsTabSwitchRoute(prevRoute, path)) {
-      wbSafeRun("xueqiuWide", zhScrollToTop);
+      wbSafeRun("zhihuWide", zhScrollToTop);
     }
     zhDisplayDirty = true;
     zhMeasureDirty = true;
+    zhClearAutoSeenMarks();
     zhCheckAt = 0;
     zhScanAt = 0;
     zhRecordDiagEvent("route");
-    wbSafeRun("xueqiuWide", zhApply);
+    wbSafeRun("zhihuWide", zhApply);
   }

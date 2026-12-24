@@ -32,6 +32,39 @@
     });
   }
 
+  // 页面类型对应的宽度覆盖键；搜索 / 热榜 / 专栏列表与首页共用 feedWidth
+  function zhPageWidthKey(page) {
+    if (page === "question") return "questionWidth";
+    if (page === "feed" || page === "search") return "feedWidth";
+    if (page === "profile") return "profileWidth";
+    if (page === "article") return "articleWidth";
+    return "";
+  }
+
+  function zhResolveWidthForPage(m, page) {
+    m = m || {};
+    var w = parseFiniteNumber(m.contentWidth);
+    if (w === null) w = ZH_WIDE_DEFAULTS.contentWidth;
+    var key = zhPageWidthKey(page);
+    if (key) {
+      var ov = parseFiniteNumber(m[key]);
+      if (ov !== null && ov > 0) w = ov;
+    }
+    return w > 0 ? w : 0;
+  }
+
+  function zhResolveWidthForConfig(m) {
+    return zhResolveWidthForPage(m, zhClassifyRoute(location.pathname));
+  }
+
+  var zhLastWidth = null;
+  var zhLastWidthCss = "";
+
+  function zhResetWidthCache() {
+    zhLastWidth = null;
+    zhLastWidthCss = "";
+  }
+
   function zhUpdateWidthCss(forcedW) {
     if (!document.head) return;
     var w;
@@ -39,18 +72,21 @@
       w = forcedW;
     } else {
       var m = (config && config.modules.zhihuWide) || {};
-      w = parseFloat(m.contentWidth);
-      if (isNaN(w) || w < 0) w = 0;
+      w = zhResolveWidthForConfig(m);
     }
+    if (w < 0) w = 0;
+    var el = document.getElementById(ZH_DYN_ID);
+    if (el && zhLastWidth === w && zhLastWidthCss && el.textContent === zhLastWidthCss) return;
     var wExpr = w > 0
       ? "max(320px,min(" + w + "px,calc(100vw - 48px)))"
       : "max(320px,calc(100vw - 48px))";
-    var css = zhWidthCssText(wExpr);
-    var el = document.getElementById(ZH_DYN_ID);
+    var css = zhLastWidth === w && zhLastWidthCss ? zhLastWidthCss : zhWidthCssText(wExpr);
     if (!el) {
       el = document.createElement("style");
       el.id = ZH_DYN_ID;
       document.head.appendChild(el);
     }
     if (el.textContent !== css) el.textContent = css;
+    zhLastWidth = w;
+    zhLastWidthCss = css;
   }

@@ -2,7 +2,7 @@
 // @name         网页助手 · 知乎
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs#zhihu
 // @version      2.42.0
-// @description  网页助手知乎专版：隐藏左右侧栏、自定义中间内容宽度（默认 850px 居中）、左侧导航永久隐藏并保留右下角创作按钮、简约卡片式分隔回答。
+// @description  网页助手知乎专版：隐藏左右侧栏、自定义中间内容宽度（默认 850px 居中，支持按页面覆盖）、左侧导航永久隐藏并保留右下角创作按钮、问题页 / 推荐页默认收起回答、双击或左键两侧快捷收起、简约卡片式分隔与可选阅读排版。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
 // @supportURL   https://github.com/spirodelazz/web-customizer-userjs/issues
@@ -1971,8 +1971,8 @@
   }
 
   /* ==========================================================
-   * 十五、模块：知乎优化（配置命名空间 modules.zhihuWide）
-   * 隐藏右侧栏 + 自定义中间内容宽度（内嵌能力，无独立开关）
+ * 十五、模块：知乎优化（配置命名空间 modules.zhihuWide）
+ * 隐藏右侧栏 + 自定义中间内容宽度（支持按页面类型覆盖）
    * ----------------------------------------------------------
    * 代码按职责拆分为同目录下多个分片（构建时按序拼接到同一 IIFE）：
    *   zhihu-contract.js  选择器 / 站点结构契约表 / 共享状态 / 几何兜底实例
@@ -1992,9 +1992,11 @@
    *    宽 ≥900px、高 ≥200px、子元素 ≤40）扫描「左宽右窄且垂直并排」的两列，
    *    给侧栏 / 主栏打上 data-wb-zh-side / data-wb-zh-main 标记。弹窗、抽屉
    *    内部一律跳过；标记复检 / 扫描降频（仅旧版 UI 启用）。
-   * 左侧导航（新版 LeanAppHeaderBar 外壳左栏 aside > nav）默认永久隐藏：
-   * 新版收口左栏槽位与外壳占位，旧版用 visibility 保留原生占位；隐藏导航里的
-   * 原生「创作」按钮保持可见并固定到右下角（替代看山悬浮按钮）。
+ * 左侧导航（新版 LeanAppHeaderBar 外壳左栏 aside > nav）默认永久隐藏：
+ * 运行期只作用于脚本识别并打上 data-wb-zh-rail="1" 的左导航（document-start
+ * 首帧尚无标记时由 data-wb-zh-nav="boot" 临时兜底）；新版收口左栏槽位与外壳
+ * 占位，旧版用 visibility 保留原生占位；隐藏导航里的原生「创作」按钮保持可见
+ * 并固定到右下角（替代看山悬浮按钮）。
    * 宽度设置写入动态样式：
    *   新版 UI 栏宽由 html CSS 变量驱动，直接覆写变量并同步主列 / 头部 / 主页；
    *   旧版 UI：0 = 自适应，>0（默认 850）= 固定宽度居中。
@@ -2003,8 +2005,16 @@
    *   顶栏 header.LeanAppHeaderBar 内的 .PageHeader 是滚动吸顶副本（绝对定位
    *   容器原生从 Logo 右侧开始且宽度偏窄，按 --wb-zh-qhead-left 对齐回答主列）。
    *   路由标记 html[data-wb-zh-q="1"] 由路径、点击预置与页面世界 history 钩子维持。
-   * 卡片式分隔：首页动态 / 问题页回答 / 个人主页动态 / 搜索卡片 / 热榜条目成为
-   * 独立简约卡片（12px 圆角 + 1px 细边框 + 12px 间距，无阴影与悬停动效）。
+ * 卡片式分隔：首页动态 / 问题页回答 / 个人主页动态 / 搜索卡片 / 热榜条目成为
+ * 独立简约卡片（12px 圆角 + 1px 细边框 + 12px 间距，无阴影与悬停动效），
+ * 信息流与问题回答可分别开关；另提供可选的字号 / 行高阅读排版。
+ * 问题页支持双击左键收起全部展开态回答（可在面板关闭），优先触发原生
+ * [data-zop-retract-question]「收起」按钮并兼容 .ContentItem-more，
+ * 跳过弹窗、输入区与交互控件。
+ * 问题页 / 推荐页支持进入后默认收起回答；推荐页另支持左键单击两侧空白处，
+ * 快捷收起当前可视回答及其已展开评论。
+ * 页面类型由 zhClassifyRoute() 统一判定并写入 html[data-wb-zh-page]，宽度覆盖、
+ * 路由联动、诊断与 CSS 作用域共用同一份页面状态。
    * 变更订阅按区域过滤：正文、卡片内部、评论区与弹窗刷新不触发防抖调度。
    * 模块关闭 / 非知乎域名时撤下样式表、标记与导航状态，页面还原原状。
    * ========================================================== */
@@ -2014,11 +2024,37 @@
 
   // 模块默认值与设置声明：defineModule 与 document-start 早期注入共用同一份元数据，
   // 避免早期配置解析各自维护默认值 / 类型 / 范围（如 contentWidth 0..2000）
-  var ZH_WIDE_DEFAULTS = { contentWidth: 850, hideSideNav: true, cardStyle: true };
+  var ZH_WIDE_DEFAULTS = {
+    contentWidth: 850,
+    questionWidth: 0,
+    feedWidth: 0,
+    profileWidth: 0,
+    articleWidth: 0,
+    hideSideNav: true,
+    doubleClickCollapse: true,
+    autoCollapseAnswers: true,
+    sideClickCollapse: true,
+    cardStyle: true,
+    feedCardStyle: true,
+    answerCardStyle: true,
+    readerFontSize: 0,
+    readerLineHeight: 0
+  };
   var ZH_WIDE_SETTINGS = [
-    { key: "contentWidth", label: "中间内容宽度 (px，0=自适应铺满)：", min: 0, max: 2000, step: 10 },
+    { key: "contentWidth", label: "全局默认内容宽度 (px，0=自适应铺满)：", min: 0, max: 2000, step: 10 },
+    { key: "questionWidth", label: "问题页覆盖宽度 (px，0=跟随全局)：", min: 0, max: 2000, step: 10 },
+    { key: "feedWidth", label: "首页 / 搜索 / 热榜 / 专栏列表覆盖宽度 (px，0=跟随全局)：", min: 0, max: 2000, step: 10 },
+    { key: "profileWidth", label: "用户 / 机构主页覆盖宽度 (px，0=跟随全局)：", min: 0, max: 2000, step: 10 },
+    { key: "articleWidth", label: "专栏文章页覆盖宽度 (px，0=跟随全局)：", min: 0, max: 2000, step: 10 },
     { key: "hideSideNav", label: "隐藏左侧导航（创作按钮移到右下角）", type: "boolean" },
-    { key: "cardStyle", label: "卡片式分隔回答 / 动态", type: "boolean" }
+    { key: "doubleClickCollapse", label: "双击左键收起所有回答（问题页）", type: "boolean" },
+    { key: "autoCollapseAnswers", label: "默认收起回答（问题页 / 推荐页）", type: "boolean" },
+    { key: "sideClickCollapse", label: "推荐页单击两侧空白处收起当前回答 / 评论", type: "boolean" },
+    { key: "cardStyle", label: "总开关：卡片式分隔", type: "boolean" },
+    { key: "feedCardStyle", label: "信息流 / 搜索 / 热榜卡片样式", type: "boolean" },
+    { key: "answerCardStyle", label: "问题回答卡片样式", type: "boolean" },
+    { key: "readerFontSize", label: "回答 / 文章正文字号 (px，0=默认)：", min: 0, max: 24, step: 1 },
+    { key: "readerLineHeight", label: "回答 / 文章行高倍率 (0=默认，如 1.8)：", min: 0, max: 3, step: 0.1 }
   ];
 
   // 各页面右侧栏（含旧版 / 新版类名，只隐藏不删除 DOM）
@@ -2058,6 +2094,7 @@
     ".CollectionsDetailPage-mainColumn",
     ".HotList"
   ].join(",");
+  var ZH_MAIN_SELS = ZH_MAIN_SEL.split(",");
 
   // 外层布局容器：固定宽度时需要放开原有上限才能居中
   var ZH_CONTAINER_SEL = [
@@ -2089,6 +2126,49 @@
     ".QuestionPage .ViewAll"
   ].join(",");
 
+  // 问题页回答「收起」按钮作用域：真实知乎展开态使用
+  // [data-zop-retract-question]（底部固定栏 / 吸底悬浮栏），旧版或兼容路径
+  // 仍可能是 .RichContent 内的 .ContentItem-more「收起」按钮。
+  var ZH_ANSWER_COLLAPSE_SEL = [
+    "[data-zop-retract-question]",
+    ".QuestionPage .RichContent .ContentItem-more",
+    ".Question-mainColumn .RichContent .ContentItem-more",
+    "[data-wb-zh-main] .RichContent .ContentItem-more"
+  ].join(",");
+
+  // 双击收起手势的忽略区域：交互控件、编辑区、顶栏与弹窗不触发
+  var ZH_DBLCLICK_IGNORE_SEL = [
+    "a",
+    "button",
+    "input",
+    "textarea",
+    "select",
+    "option",
+    "label",
+    "summary",
+    "[contenteditable]",
+    '[role="button"]',
+    '[role="tab"]',
+    '[role="menuitem"]',
+    "header.LeanAppHeaderBar",
+    "header.AppHeader",
+    "#AnswerFormPortalContainer"
+  ].join(",");
+
+  // 自动收起观察器只关心回答内容 / 卡片节点新增，避免无关 DOM 变更触发扫描
+  var ZH_COLLAPSE_WATCH_SEL = [
+    ".RichContent",
+    ".RichContent-inner",
+    ".ContentItem",
+    ".AnswerItem",
+    ".AnswerCard",
+    ".TopstoryItem",
+    ".List-item",
+    "[data-zop-retract-question]",
+    ".ContentItem-more",
+    ".Comments-container"
+  ].join(",");
+
   var ZH_DENY_SEL = '[role="dialog"],[aria-modal="true"],[class*="Modal"],' +
     '[class*="modal"],[class*="Drawer"],[class*="drawer"],[class*="Popup"],' +
     '[class*="popup"]';
@@ -2106,67 +2186,189 @@
   ].join(",");
 
   // 站点结构契约表：记录脚本依赖的关键 DOM 结构与对应选择器，诊断快照逐项输出
-  // 命中数量与首个元素矩形，站点改版时一眼看出断在哪一项
+  // 命中数量、所属页面组与首个元素矩形，站点改版时一眼看出哪类页面断在哪一项
   var ZH_STRUCTURE = [
     {
+      group: "common",
       key: "topbar",
       label: "新版顶栏",
       sel: "header.LeanAppHeaderBar",
       note: "新版 UI 应用栏（旧版为 header.AppHeader）"
     },
     {
+      group: "common",
+      key: "topbarOld",
+      label: "旧版顶栏",
+      sel: "header.AppHeader",
+      note: "旧版 UI 应用栏"
+    },
+    {
+      group: "question",
       key: "topbarRow",
       label: "顶栏内容行",
       sel: "header.LeanAppHeaderBar > div",
       note: "自带滚动条补偿负外边距，宽度通常比 clientWidth 大（记入 --wb-zh-sbw）"
     },
     {
+      group: "question",
       key: "pageHeaderCopy",
       label: "顶栏 .PageHeader（吸顶头部副本）",
       sel: "header.LeanAppHeaderBar .PageHeader",
       note: "滚动吸顶用副本，首屏常被顶栏 overflow 裁剪，不是首屏可见头部"
     },
     {
+      group: "question",
       key: "pageHeaderWrap",
       label: "顶栏 PageHeader 定位容器",
       sel: "header.LeanAppHeaderBar > div > div:has(.PageHeader)",
       note: "原生从 Logo 右侧开始；脚本按回答主列左边界对齐并约束宽度"
     },
     {
+      group: "question",
       key: "visibleQuestionHeader",
       label: "首屏可见问题头部",
       sel: ".QuestionPage > div:has(> h1)",
       note: "QuestionPage 直接子级、直接包含 h1 的整块（标题 / 描述 / 操作栏）"
     },
     {
+      group: "question",
       key: "mainColumn",
       label: "回答主列",
       sel: ".Question-mainColumn",
       note: "按配置宽度 --wb-zh-w 居中"
     },
     {
+      group: "common",
       key: "leftRail",
       label: "左侧导航",
       sel: "aside:has(nav)",
-      note: "默认隐藏；内含的原生创作按钮移固定到右下角"
+      note: "默认隐藏；脚本识别后会打上 data-wb-zh-rail='1'，仅该标记参与稳定态隐藏"
     },
     {
+      group: "common",
+      key: "railMark",
+      label: "左侧导航标记",
+      sel: "[data-wb-zh-rail='1']",
+      note: "稳定态左导航隐藏 / 创作按钮定位的唯一作用域"
+    },
+    {
+      group: "feed",
       key: "hotList",
       label: "热榜主列",
       sel: ".HotList",
       note: "按配置宽度居中并套用卡片样式"
     },
     {
+      group: "common",
       key: "shell",
       label: "新版外壳标记",
       sel: "[data-wb-zh-shell='1']",
       note: "从左侧导航与主列共同祖先识别，左栏槽位零宽、主区占满"
     },
     {
+      group: "common",
       key: "createButton",
       label: "原生创作按钮",
       sel: "[data-wb-zh-create='1']",
       note: "隐藏左导航中保持可见并固定右下角"
+    },
+    {
+      group: "question",
+      key: "questionPage",
+      label: "问题页外框",
+      sel: ".QuestionPage",
+      note: "按配置宽度 + 两侧原生 padding 收进版心并居中"
+    },
+    {
+      group: "question",
+      key: "questionSide",
+      label: "问题页右侧栏",
+      sel: ".Question-sideColumn,.Question-sidebar,.QuestionHeader-side",
+      note: "精确选择器与几何兜底共同隐藏"
+    },
+    {
+      group: "question",
+      key: "questionEditor",
+      label: "写回答编辑器门户",
+      sel: "#AnswerFormPortalContainer",
+      note: "按版心宽度与两侧留白对齐问题头部 / 回答列"
+    },
+    {
+      group: "feed",
+      key: "topstoryMain",
+      label: "首页主列",
+      sel: ".Topstory-mainColumn",
+      note: "首页关注 / 推荐信息流主列"
+    },
+    {
+      group: "feed",
+      key: "topstoryContainer",
+      label: "首页外壳",
+      sel: ".Topstory-container",
+      note: "隐藏右侧栏后放开原宽度上限"
+    },
+    {
+      group: "feed",
+      key: "hotItem",
+      label: "热榜条目",
+      sel: ".HotItem",
+      note: "铺满主列并套用卡片样式"
+    },
+    {
+      group: "profile",
+      key: "profileMain",
+      label: "用户主页主列",
+      sel: ".Profile-mainColumn",
+      note: "动态列表所在主列"
+    },
+    {
+      group: "profile",
+      key: "profileContainer",
+      label: "用户主页外壳",
+      sel: ".Profile-main",
+      note: "主列 + 头部同宽居中"
+    },
+    {
+      group: "profile",
+      key: "profileHeader",
+      label: "用户主页头部",
+      sel: "#ProfileHeader",
+      note: "头部外框与吸顶头部插槽对齐"
+    },
+    {
+      group: "search",
+      key: "searchMain",
+      label: "搜索主列",
+      sel: ".SearchMain",
+      note: "搜索结果主列"
+    },
+    {
+      group: "search",
+      key: "searchContainer",
+      label: "搜索外壳",
+      sel: ".Search-container",
+      note: "搜索主列 + 右侧栏容器"
+    },
+    {
+      group: "article",
+      key: "postMain",
+      label: "专栏文章主列",
+      sel: ".Post-Main",
+      note: "专栏文章正文列"
+    },
+    {
+      group: "article",
+      key: "postContent",
+      label: "专栏文章正文",
+      sel: ".Post-RichTextContainer",
+      note: "正文宽度与阅读排版作用域"
+    },
+    {
+      group: "other",
+      key: "collectionsMain",
+      label: "收藏页主列",
+      sel: ".CollectionsDetailPage-mainColumn",
+      note: "收藏详情主列"
     }
   ];
 
@@ -2186,6 +2388,7 @@
   var zhScanHit = false;    // 上次扫描是否命中（未命中降频）
   var zhDisplayDirty = true; // 窗口缩放 / 路由切换后需重新判定主栏 display
   var zhCreateEl = null;    // 隐藏左导航里的原生「创作」按钮（固定到右下角）
+  var zhRailEl = null;      // 已识别的左侧导航（稳定态 CSS 只作用于该元素标记）
   var zhNewUi = false;      // 当前页面是否为新版 LeanAppHeaderBar + CSS 变量布局
   var zhLastRoute = null;   // 最近一次应用样式时的路由（pathname + search）
   var zhAnticipateTimer = null; // 点击问题链接预置路由标记后的校验定时器
@@ -2196,8 +2399,8 @@
   var zhMeasuredMain = null;
   var zhDiagEvents = [];    // 诊断事件环形缓冲（路由 / 应用状态变化各记一条）
   var zhDiagLastKey = "";   // 上一条诊断事件的去重 key
-  var WB_CSS_ZHIHU_BASE = "/* ==========================================================\n * 知乎模块基础样式（构建时编译为 WB_CSS_ZHIHU_BASE）\n * 占位符 __ZH_xxx__ 由 zhihu-style.js 的 zhBaseCssText() 按结构契约表替换\n * ========================================================== */\n\n/* 新版问题页顶栏内的 .PageHeader（滚动吸顶副本）：绝对定位容器原生从 Logo\n * 右侧（x=83）开始、父级顶栏内容行比可视版心多出滚动条宽（负外边距补偿）；\n * 宽度设为 --wb-zh-w，左边界优先用实测 --wb-zh-qhead-left 对齐回答主列，\n * 尚未测量时按「(父宽 - 滚动条补偿 - 配置宽) / 2」兜底。\n * 注意 .PageHeader 也是用户主页等页面吸顶头部的通用容器类名：这里的宽度 /\n * 居中规则仅适用于问题页，否则会把个人主页顶栏插槽压窄成内容宽导致操作按钮换行 */\nhtml[data-wb-zh-q=\"1\"] header.LeanAppHeaderBar > div > div:has(.PageHeader){left:var(--wb-zh-qhead-left,calc((100% - var(--wb-zh-sbw,0px) - var(--wb-zh-w)) / 2))!important;right:auto!important;width:var(--wb-zh-w)!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;transform:none!important;}\nhtml[data-wb-zh-q=\"1\"] header.LeanAppHeaderBar .PageHeader{left:0!important;right:0!important;width:auto!important;max-width:none!important;min-width:0!important;box-sizing:border-box!important;}\n/* 个人主页吸顶头部展开时（隐藏左导航后内容列会贴近左侧 Logo），与站点旧顶栏\n * 一致：隐藏站点 Logo，避免头像 / 头部背景与 Logo 重叠裁切 */\nheader.LeanAppHeaderBar > div:has(.PageHeader.is-shown .ProfileMain-header) > a[aria-label=\"知乎\"]{display:none!important;}\n/* 吸顶头部操作按钮不参与收缩，窄视口时让标签栏内部横向滚动，避免两个按钮被压成两行 */\nheader.LeanAppHeaderBar .PageHeader .ProfileMain-header .ProfileMain-contents{min-width:0!important;}\nheader.LeanAppHeaderBar .PageHeader .ProfileMain-header .ProfileMain-tabsWrapper{flex:0 1 656px!important;min-width:0!important;}\nheader.LeanAppHeaderBar .PageHeader .ProfileMain-header .ProfileMain-tabs{width:100%!important;max-width:656px!important;}\nheader.LeanAppHeaderBar .PageHeader .ProfileMain-header .ProfileMain-buttons{flex:0 0 auto!important;}\n/* 隐藏左侧导航后 --sidenav-width 归零，窄视口 / 内容接近视口宽时顶栏导航的 spacer 收成 0，\n * 「关注 / 热榜」等导航会顶到左侧 Logo 上；给顶栏内容行补足 Logo 右侧 8px 最小空隙，\n * 宽屏时此值为 0，不影响导航与正文列对齐 */\nhtml[data-wb-zh-new=\"1\"] header.LeanAppHeaderBar > div > div:first-of-type:not(:has(.PageHeader)){padding-left:max(0px,calc(72px - var(--sidenav-width) - var(--container-main-column-padding-x, 0px) - (100vw - 80px - var(--sidenav-width) - var(--container-width)) / 2))!important;}\n\n/* 精确类名隐藏右侧栏；几何兜底标记 [data-wb-zh-side] 同步隐藏 */\n__ZH_SIDE_SEL__{display:none!important;}\n[data-wb-zh-side]{display:none!important;}\n/* 兜底标记为原 display:block 的主栏改为 flow-root 重建 BFC */\n[data-wb-zh-main=\"block\"]{display:flow-root!important;}\n\n/* 左侧导航永久隐藏：旧版用 visibility 保留原生占位（--sidenav-width 参与版心计算），\n * 放开裁剪/层叠上下文便于内部创作按钮 fixed 到右下角 */\nhtml[data-wb-zh-nav=\"hide\"] aside:has(nav){visibility:hidden!important;pointer-events:none!important;overflow:visible!important;transform:none!important;filter:none!important;perspective:none!important;contain:none!important;will-change:auto!important;z-index:2147482000!important;}\nhtml[data-wb-zh-nav=\"hide\"] aside:has(nav) > div,\nhtml[data-wb-zh-nav=\"hide\"] aside:has(nav) nav{overflow:visible!important;transform:none!important;filter:none!important;perspective:none!important;contain:none!important;will-change:auto!important;}\n/* 新版 UI 左栏宽度由 --sidenav-width 参与布局，归零并收掉自身宽度（不依赖 data-wb-zh-new，预注入阶段即生效） */\nhtml[data-wb-zh-nav=\"hide\"]{--sidenav-width:0px!important;}\nhtml[data-wb-zh-nav=\"hide\"] aside:has(nav){width:0!important;min-width:0!important;max-width:0!important;flex:0 0 0!important;padding-left:0!important;padding-right:0!important;margin-left:0!important;margin-right:0!important;border-left:0!important;border-right:0!important;box-sizing:border-box!important;}\n\n/* 新版 UI 外壳（左侧导航 + 间隔 + 内容容器 + 右栏）：主内容区占满整行，左栏槽位零宽，其余占位项隐藏 */\nhtml[data-wb-zh-new=\"1\"] [data-wb-zh-shell=\"1\"]{display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;gap:0!important;column-gap:0!important;width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box!important;overflow-x:clip!important;}\nhtml[data-wb-zh-new=\"1\"] [data-wb-zh-shell=\"1\"] > [data-wb-zh-main-shell=\"1\"]{flex:1 1 100%!important;width:100%!important;min-width:0!important;max-width:100%!important;margin-left:0!important;margin-right:0!important;}\nhtml[data-wb-zh-new=\"1\"] [data-wb-zh-rail-slot=\"1\"]{flex:0 0 0!important;width:0!important;min-width:0!important;max-width:0!important;height:0!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;overflow:hidden!important;pointer-events:none!important;}\nhtml[data-wb-zh-new=\"1\"] [data-wb-zh-shell-extra=\"1\"]{display:none!important;}\n\n/* 左导航里的原生创作按钮：在 hidden 父级里重新可见，固定到右下角（原看山按钮位置） */\nhtml[data-wb-zh-nav=\"hide\"] aside:has(nav) [data-wb-zh-create=\"1\"]{visibility:visible!important;pointer-events:auto!important;position:fixed!important;right:24px!important;bottom:24px!important;left:auto!important;top:auto!important;margin:0!important;width:auto!important;min-width:0!important;max-width:none!important;height:auto!important;min-height:0!important;padding:10px 20px!important;border-radius:999px!important;box-sizing:border-box!important;z-index:2147483000!important;transform:none!important;opacity:1!important;box-shadow:0 6px 18px rgba(5,109,232,.32)!important;}\n/* 看山悬浮按钮隐藏，位置让给创作按钮（仅当已找到并标记原生创作按钮时才隐藏） */\nhtml[data-wb-zh-nav=\"hide\"]:has([data-wb-zh-create=\"1\"]) :is(__ZH_KANSHAN_SEL__){display:none!important;}\n\n/* 问题页内部仍按旧版心（约 694px）约束的子区块铺满所在容器 */\n__ZH_QUESTION_FILL_SEL__{width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;float:none!important;margin-left:0!important;margin-right:0!important;}\n/* 热榜列表 / 条目铺满内容宽度（原 .HotList-list / .HotItem 为定宽） */\n.HotList-list,.HotList .HotItem{width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;margin-left:0!important;margin-right:0!important;}\n\n/* 卡片式分隔：简约样式，每个回答 / 动态 / 热榜条目 / 搜索结果仅用圆角细边框与间距区分 */\nhtml[data-wb-zh-card=\"1\"] :is(.Topstory-mainColumn .TopstoryItem,.Question-mainColumn .List-item,.Question-mainColumn .AnswerCard,.QuestionPage .Card:has(.AnswerItem),[data-wb-zh-main] .List-item,[data-wb-zh-main] .AnswerCard,[data-wb-zh-main] .Card:has(.AnswerItem),.Profile-mainColumn .List-item,.ProfileMain .List-item,.SearchMain .SearchResult-Card,.HotList .HotItem,.HotList-list > section){border:1px solid rgba(128,128,128,.16)!important;border-radius:12px!important;margin-bottom:12px!important;padding:16px 18px!important;box-sizing:border-box!important;box-shadow:none!important;background-clip:padding-box!important;}\nhtml[data-wb-zh-card=\"1\"] .Topstory-mainColumn > .WriteArea{margin-bottom:12px!important;}\n";
-  var WB_CSS_ZHIHU_WIDTH = "/* ==========================================================\n * 知乎模块动态宽度样式（构建时编译为 WB_CSS_ZHIHU_WIDTH）\n * 占位符：__ZH_W__ 宽度表达式、__ZH_MAIN_SEL__ 主栏选择器、\n * __ZH_CONTAINER_SEL__ 外层容器选择器，由 zhihu-style.js 替换\n * 宽度规则不区分新旧版 UI、也不依赖 data-wb-zh-new 标记：旧版 UI 不使用这些\n * CSS 变量，覆写无副作用；document-start 预注入与后续动态样式完全一致，\n * 避免热榜 → 问题页跳转时闪现原生布局\n * ========================================================== */\n\n/* 页面组件栏宽由 html 上的 CSS 变量驱动，直接覆写变量；\n * --container-main-column-padding-x 不在 :root 清零：顶栏内的问题头部用它\n * 作为原生左右内边距，清零会让头部内容贴到页面最左侧；回答区所在\n * main.App-main 后代在下方按路由标记单独清零，避免宽度多出 80px。\n * --container-width 是页面的整宽（主列 + 两侧内边距 + 右栏），新版 UI 的\n * 外壳与顶栏插槽 spacer 都按它计算；若只写成主列宽，会少掉两侧 padding，\n * 顶栏内容区（如个人主页吸顶头部）被挤窄导致操作按钮换行偏移 */\n:root{--wb-zh-w:__ZH_W__!important;--wb-zh-pad-x:var(--container-main-column-padding-x, 0px);--wb-zh-container-w:calc(var(--wb-zh-w) + 2 * var(--wb-zh-pad-x));--container-width:var(--wb-zh-container-w)!important;--container-main-column-width:var(--wb-zh-w)!important;--right-sidebar-width:0px!important;--container-gap:0px!important;}\n/* 新版 UI 外壳左右各留 SafePadding(40px)，主区外层再含两侧 padding-x；\n * 窄视口 / 自适应模式要把这部分从主列可用宽度里扣除，避免外壳横向溢出 */\nhtml[data-wb-zh-new=\"1\"]{--wb-zh-w:max(320px,min(__ZH_W__,calc(100vw - 80px - 2 * var(--container-main-column-padding-x, 0px))))!important;}\n\n/* 外层容器 / 页面网格统一成单列，避免右侧栏隐藏后网格轨道仍占一半宽度 */\n:is(__ZH_CONTAINER_SEL__,.QuestionPage > div:has(.Question-mainColumn),.Profile-main,.Search-container,.CollectionsDetailPage,.CollectionsDetailPage > div:has(.CollectionsDetailPage-mainColumn),div:has(> .HotList)){width:100%!important;max-width:none!important;min-width:0!important;box-sizing:border-box!important;grid-template-columns:minmax(0,1fr)!important;column-gap:0!important;justify-content:center!important;padding-left:0!important;padding-right:0!important;margin-left:auto!important;margin-right:auto!important;}\n\n/* 问题页外框固定为「配置宽度 + 两侧原生内边距」并居中，而不是铺满视口；\n * 否则「写回答」展开的编辑器门户会按视口通栏铺开、左侧贴边 */\n.QuestionPage{width:var(--wb-zh-container-w)!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;grid-template-columns:minmax(0,1fr)!important;column-gap:0!important;justify-content:center!important;padding-left:0!important;padding-right:0!important;margin-left:auto!important;margin-right:auto!important;}\n\n/* 主栏按配置宽度居中；容器不够宽时允许收缩 */\n:is(__ZH_MAIN_SEL__,[data-wb-zh-main]){width:var(--wb-zh-w)!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;flex:0 1 var(--wb-zh-w)!important;float:none!important;padding-left:0!important;padding-right:0!important;margin-left:auto!important;margin-right:auto!important;}\n\n/* 列表 / 卡片容器原先写死的 694px 等定宽铺满主列 */\n:is(.Profile-mainColumn,.ProfileMain,.Topstory-mainColumn,.SearchMain) :is(.List,.List-item,.Card,.TopstoryItem,.SearchResult-Card){width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;margin-left:0!important;margin-right:0!important;}\n\n/* 问题页正文顶部可见的问题头部：位于 .QuestionPage 下、直接包含 h1 标题的整块\n * （顶栏内的 .PageHeader 是滚动吸顶副本，首屏被顶栏裁剪不可见）；约束到与\n * 回答主列相同的版心宽度并居中，使其左边界与回答列对齐 */\n.QuestionPage > div:has(> h1){width:var(--wb-zh-w)!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;margin-left:auto!important;margin-right:auto!important;}\n\n/* 「写回答」编辑器门户位于问题页内的固定容器中；按配置宽度收进版心并扣掉两侧原生内边距，\n * 使编辑器与问题头部 / 回答列同宽同左边界 */\n.QuestionPage #AnswerFormPortalContainer{width:auto!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;margin-left:var(--wb-zh-pad-x)!important;margin-right:var(--wb-zh-pad-x)!important;}\n\n/* 用户主页头部与主体同宽居中；头部外框原生包含左右 padding，\n * 宽度按「主列宽 + 2 × padding」计算，内部由站点自身的 margin 对齐主列 */\n.Profile-main,#ProfileHeader{width:calc(var(--wb-zh-w) + 2 * var(--container-main-column-padding-x, 0px))!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;padding-left:0!important;padding-right:0!important;margin-left:auto!important;margin-right:auto!important;}\n\n/* 问题页首屏（SSR）：语义类名尚未出现，但布局仍由布局变量驱动，且局部元素会\n * 重定义这些变量（如 --container-main-column-width:694px）遮蔽 :root 覆写；\n * 对 App-main 全部后代强制生效，首帧即按配置宽度渲染 */\nhtml[data-wb-zh-q=\"1\"] :is(main.App-main,main.App-main *,.QuestionPage,.QuestionPage *){--container-width:var(--wb-zh-w)!important;--container-main-column-width:var(--wb-zh-w)!important;--container-main-column-padding-x:0px!important;--right-sidebar-width:0px!important;--container-gap:0px!important;}\n";
+  var WB_CSS_ZHIHU_BASE = "/* ==========================================================\n * 知乎模块基础样式（构建时编译为 WB_CSS_ZHIHU_BASE）\n * 占位符 __ZH_xxx__ 由 zhihu-style.js 的 zhBaseCssText() 按结构契约表替换\n * ========================================================== */\n\n/* 新版问题页顶栏内的 .PageHeader（滚动吸顶副本）：绝对定位容器原生从 Logo\n * 右侧（x=83）开始、父级顶栏内容行比可视版心多出滚动条宽（负外边距补偿）；\n * 宽度设为 --wb-zh-w，左边界优先用实测 --wb-zh-qhead-left 对齐回答主列，\n * 尚未测量时按「(父宽 - 滚动条补偿 - 配置宽) / 2」兜底。\n * 注意 .PageHeader 也是用户主页等页面吸顶头部的通用容器类名：这里的宽度 /\n * 居中规则仅适用于问题页，否则会把个人主页顶栏插槽压窄成内容宽导致操作按钮换行 */\nhtml[data-wb-zh-q=\"1\"] header.LeanAppHeaderBar > div > div:has(.PageHeader){left:var(--wb-zh-qhead-left,calc((100% - var(--wb-zh-sbw,0px) - var(--wb-zh-w)) / 2))!important;right:auto!important;width:var(--wb-zh-w)!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;transform:none!important;}\nhtml[data-wb-zh-q=\"1\"] header.LeanAppHeaderBar .PageHeader{left:0!important;right:0!important;width:auto!important;max-width:none!important;min-width:0!important;box-sizing:border-box!important;}\n/* 个人主页吸顶头部展开时（隐藏左导航后内容列会贴近左侧 Logo），与站点旧顶栏\n * 一致：隐藏站点 Logo，避免头像 / 头部背景与 Logo 重叠裁切 */\nheader.LeanAppHeaderBar > div:has(.PageHeader.is-shown .ProfileMain-header) > a[aria-label=\"知乎\"]{display:none!important;}\n/* 吸顶头部操作按钮不参与收缩，窄视口时让标签栏内部横向滚动，避免两个按钮被压成两行 */\nheader.LeanAppHeaderBar .PageHeader .ProfileMain-header .ProfileMain-contents{min-width:0!important;}\nheader.LeanAppHeaderBar .PageHeader .ProfileMain-header .ProfileMain-tabsWrapper{flex:0 1 656px!important;min-width:0!important;}\nheader.LeanAppHeaderBar .PageHeader .ProfileMain-header .ProfileMain-tabs{width:100%!important;max-width:656px!important;}\nheader.LeanAppHeaderBar .PageHeader .ProfileMain-header .ProfileMain-buttons{flex:0 0 auto!important;}\n/* 隐藏左侧导航后 --sidenav-width 归零，窄视口 / 内容接近视口宽时顶栏导航的 spacer 收成 0，\n * 「关注 / 热榜」等导航会顶到左侧 Logo 上；给顶栏内容行补足 Logo 右侧 8px 最小空隙，\n * 宽屏时此值为 0，不影响导航与正文列对齐 */\nhtml[data-wb-zh-new=\"1\"] header.LeanAppHeaderBar > div > div:first-of-type:not(:has(.PageHeader)){padding-left:max(0px,calc(72px - var(--sidenav-width) - var(--container-main-column-padding-x, 0px) - (100vw - 80px - var(--sidenav-width) - var(--container-width)) / 2))!important;}\n\n/* 精确类名隐藏右侧栏；几何兜底标记 [data-wb-zh-side] 同步隐藏 */\n__ZH_SIDE_SEL__{display:none!important;}\n[data-wb-zh-side]{display:none!important;}\n/* 兜底标记为原 display:block 的主栏改为 flow-root 重建 BFC */\n[data-wb-zh-main=\"block\"]{display:flow-root!important;}\n\n/* 左侧导航永久隐藏：稳定态只作用于脚本识别并标记的左导航；document-start\n * 首帧尚无标记时用 data-wb-zh-nav=\"boot\" 临时兜底，运行期会切到 hide + rail 标记。\n * 旧版用 visibility 保留原生占位（--sidenav-width 参与版心计算），放开裁剪 /\n * 层叠上下文便于内部创作按钮 fixed 到右下角 */\nhtml[data-wb-zh-nav=\"hide\"] [data-wb-zh-rail=\"1\"],\nhtml[data-wb-zh-nav=\"boot\"] aside:has(nav):not([data-za-detail-view-path-module]){visibility:hidden!important;pointer-events:none!important;overflow:visible!important;transform:none!important;filter:none!important;perspective:none!important;contain:none!important;will-change:auto!important;z-index:2147482000!important;}\nhtml[data-wb-zh-nav=\"hide\"] [data-wb-zh-rail=\"1\"] > div,\nhtml[data-wb-zh-nav=\"hide\"] [data-wb-zh-rail=\"1\"] nav,\nhtml[data-wb-zh-nav=\"boot\"] aside:has(nav):not([data-za-detail-view-path-module]) > div,\nhtml[data-wb-zh-nav=\"boot\"] aside:has(nav):not([data-za-detail-view-path-module]) nav{overflow:visible!important;transform:none!important;filter:none!important;perspective:none!important;contain:none!important;will-change:auto!important;}\n/* 新版 UI 左栏宽度由 --sidenav-width 参与布局，归零并收掉自身宽度（不依赖 data-wb-zh-new，预注入阶段即生效） */\nhtml[data-wb-zh-nav=\"hide\"],\nhtml[data-wb-zh-nav=\"boot\"]{--sidenav-width:0px!important;}\nhtml[data-wb-zh-nav=\"hide\"] [data-wb-zh-rail=\"1\"],\nhtml[data-wb-zh-nav=\"boot\"] aside:has(nav):not([data-za-detail-view-path-module]){width:0!important;min-width:0!important;max-width:0!important;flex:0 0 0!important;padding-left:0!important;padding-right:0!important;margin-left:0!important;margin-right:0!important;border-left:0!important;border-right:0!important;box-sizing:border-box!important;}\n\n/* 新版 UI 外壳（左侧导航 + 间隔 + 内容容器 + 右栏）：主内容区占满整行，左栏槽位零宽，其余占位项隐藏 */\nhtml[data-wb-zh-new=\"1\"] [data-wb-zh-shell=\"1\"]{display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;gap:0!important;column-gap:0!important;width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box!important;overflow-x:clip!important;}\nhtml[data-wb-zh-new=\"1\"] [data-wb-zh-shell=\"1\"] > [data-wb-zh-main-shell=\"1\"]{flex:1 1 100%!important;width:100%!important;min-width:0!important;max-width:100%!important;margin-left:0!important;margin-right:0!important;}\nhtml[data-wb-zh-new=\"1\"] [data-wb-zh-rail-slot=\"1\"]{flex:0 0 0!important;width:0!important;min-width:0!important;max-width:0!important;height:0!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;overflow:hidden!important;pointer-events:none!important;}\nhtml[data-wb-zh-new=\"1\"] [data-wb-zh-shell-extra=\"1\"]{display:none!important;}\n\n/* 左导航里的原生创作按钮：在 hidden 父级里重新可见，固定到右下角（原看山按钮位置） */\nhtml[data-wb-zh-nav=\"hide\"] [data-wb-zh-rail=\"1\"] [data-wb-zh-create=\"1\"]{visibility:visible!important;pointer-events:auto!important;position:fixed!important;right:24px!important;bottom:24px!important;left:auto!important;top:auto!important;margin:0!important;width:auto!important;min-width:0!important;max-width:none!important;height:auto!important;min-height:0!important;padding:10px 20px!important;border-radius:999px!important;box-sizing:border-box!important;z-index:2147483000!important;transform:none!important;opacity:1!important;box-shadow:0 6px 18px rgba(5,109,232,.32)!important;}\n/* 看山悬浮按钮隐藏，位置让给创作按钮（仅当已找到并标记原生创作按钮时才隐藏） */\nhtml[data-wb-zh-nav=\"hide\"]:has([data-wb-zh-create=\"1\"]) :is(__ZH_KANSHAN_SEL__){display:none!important;}\n\n/* 问题页内部仍按旧版心（约 694px）约束的子区块铺满所在容器 */\n__ZH_QUESTION_FILL_SEL__{width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;float:none!important;margin-left:0!important;margin-right:0!important;}\n/* 热榜列表 / 条目铺满内容宽度（原 .HotList-list / .HotItem 为定宽） */\n.HotList-list,.HotList .HotItem{width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;margin-left:0!important;margin-right:0!important;}\n\n/* 卡片式分隔：信息流与问题回答可独立开关，统一简约样式 */\nhtml[data-wb-zh-card-answer=\"1\"] :is(.Question-mainColumn .List-item,.Question-mainColumn .AnswerCard,.QuestionPage .Card:has(.AnswerItem),[data-wb-zh-main] .List-item,[data-wb-zh-main] .AnswerCard,[data-wb-zh-main] .Card:has(.AnswerItem)){border:1px solid rgba(128,128,128,.16)!important;border-radius:12px!important;margin-bottom:12px!important;padding:16px 18px!important;box-sizing:border-box!important;box-shadow:none!important;background-clip:padding-box!important;}\nhtml[data-wb-zh-card-feed=\"1\"] :is(.Topstory-mainColumn .TopstoryItem,.Profile-mainColumn .List-item,.ProfileMain .List-item,.SearchMain .SearchResult-Card,.HotList .HotItem,.HotList-list > section){border:1px solid rgba(128,128,128,.16)!important;border-radius:12px!important;margin-bottom:12px!important;padding:16px 18px!important;box-sizing:border-box!important;box-shadow:none!important;background-clip:padding-box!important;}\nhtml[data-wb-zh-card-feed=\"1\"] .Topstory-mainColumn > .WriteArea{margin-bottom:12px!important;}\n\n/* 可选阅读排版：只作用于回答 / 文章正文，避开评论区与元信息 */\nhtml[data-wb-zh-reader-font=\"1\"] :is(.RichContent .RichText.ztext,.Post-RichText,.Post-RichText p){font-size:var(--wb-zh-reader-font-size)!important;}\nhtml[data-wb-zh-reader-line=\"1\"] :is(.RichContent .RichText.ztext,.Post-RichText,.Post-RichText p){line-height:var(--wb-zh-reader-line-height)!important;}\n";
+  var WB_CSS_ZHIHU_WIDTH = "/* ==========================================================\n * 知乎模块动态宽度样式（构建时编译为 WB_CSS_ZHIHU_WIDTH）\n * 占位符：__ZH_W__ 宽度表达式、__ZH_MAIN_SEL__ 主栏选择器、\n * __ZH_CONTAINER_SEL__ 外层容器选择器，由 zhihu-style.js 替换\n * 宽度规则不区分新旧版 UI、也不依赖 data-wb-zh-new 标记：旧版 UI 不使用这些\n * CSS 变量，覆写无副作用；document-start 预注入与后续动态样式完全一致，\n * 避免热榜 → 问题页跳转时闪现原生布局\n * ========================================================== */\n\n/* 页面组件栏宽由 html 上的 CSS 变量驱动，直接覆写变量；\n * --container-main-column-padding-x 不在 :root 清零：顶栏内的问题头部用它\n * 作为原生左右内边距，清零会让头部内容贴到页面最左侧；回答区所在\n * main.App-main 后代在下方按路由标记单独清零，避免宽度多出 80px。\n * --container-width 是页面的整宽（主列 + 两侧内边距 + 右栏），新版 UI 的\n * 外壳与顶栏插槽 spacer 都按它计算；若只写成主列宽，会少掉两侧 padding，\n * 顶栏内容区（如个人主页吸顶头部）被挤窄导致操作按钮换行偏移 */\n:root{--wb-zh-w:__ZH_W__!important;--wb-zh-pad-x:var(--container-main-column-padding-x, 0px);--wb-zh-container-w:calc(var(--wb-zh-w) + 2 * var(--wb-zh-pad-x));--container-width:var(--wb-zh-container-w)!important;--container-main-column-width:var(--wb-zh-w)!important;--right-sidebar-width:0px!important;--container-gap:0px!important;}\n/* 新版 UI 外壳左右各留 SafePadding(40px)，主区外层再含两侧 padding-x；\n * 窄视口 / 自适应模式要把这部分从主列可用宽度里扣除，避免外壳横向溢出 */\nhtml[data-wb-zh-new=\"1\"]{--wb-zh-w:max(320px,min(__ZH_W__,calc(100vw - 80px - 2 * var(--container-main-column-padding-x, 0px))))!important;}\n\n/* 外层容器 / 页面网格统一成单列，避免右侧栏隐藏后网格轨道仍占一半宽度 */\n:is(__ZH_CONTAINER_SEL__,.QuestionPage > div:has(.Question-mainColumn),.Profile-main,.Search-container,.CollectionsDetailPage,.CollectionsDetailPage > div:has(.CollectionsDetailPage-mainColumn),div:has(> .HotList)){width:100%!important;max-width:none!important;min-width:0!important;box-sizing:border-box!important;grid-template-columns:minmax(0,1fr)!important;column-gap:0!important;justify-content:center!important;padding-left:0!important;padding-right:0!important;margin-left:auto!important;margin-right:auto!important;}\n\n/* 问题页外框固定为「配置宽度 + 两侧原生内边距」并居中，而不是铺满视口；\n * 否则「写回答」展开的编辑器门户会按视口通栏铺开、左侧贴边 */\nhtml[data-wb-zh-page=\"question\"] .QuestionPage{width:var(--wb-zh-container-w)!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;grid-template-columns:minmax(0,1fr)!important;column-gap:0!important;justify-content:center!important;padding-left:0!important;padding-right:0!important;margin-left:auto!important;margin-right:auto!important;}\n\n/* 主栏按配置宽度居中；容器不够宽时允许收缩 */\n:is(__ZH_MAIN_SEL__,[data-wb-zh-main]){width:var(--wb-zh-w)!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;flex:0 1 var(--wb-zh-w)!important;float:none!important;padding-left:0!important;padding-right:0!important;margin-left:auto!important;margin-right:auto!important;}\n\n/* 列表 / 卡片容器原先写死的 694px 等定宽铺满主列 */\n:is(.Profile-mainColumn,.ProfileMain,.Topstory-mainColumn,.SearchMain) :is(.List,.List-item,.Card,.TopstoryItem,.SearchResult-Card){width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;margin-left:0!important;margin-right:0!important;}\n\n/* 问题页正文顶部可见的问题头部：位于 .QuestionPage 下、直接包含 h1 标题的整块\n * （顶栏内的 .PageHeader 是滚动吸顶副本，首屏被顶栏裁剪不可见）；约束到与\n * 回答主列相同的版心宽度并居中，使其左边界与回答列对齐 */\nhtml[data-wb-zh-page=\"question\"] .QuestionPage > div:has(> h1){width:var(--wb-zh-w)!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;margin-left:auto!important;margin-right:auto!important;}\n\n/* 「写回答」编辑器门户位于问题页内的固定容器中；按配置宽度收进版心并扣掉两侧原生内边距，\n * 使编辑器与问题头部 / 回答列同宽同左边界 */\nhtml[data-wb-zh-page=\"question\"] .QuestionPage #AnswerFormPortalContainer{width:auto!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;margin-left:var(--wb-zh-pad-x)!important;margin-right:var(--wb-zh-pad-x)!important;}\n\n/* 用户主页头部与主体同宽居中；头部外框原生包含左右 padding，\n * 宽度按「主列宽 + 2 × padding」计算，内部由站点自身的 margin 对齐主列 */\nhtml[data-wb-zh-page=\"profile\"] .Profile-main,\nhtml[data-wb-zh-page=\"profile\"] #ProfileHeader{width:calc(var(--wb-zh-w) + 2 * var(--container-main-column-padding-x, 0px))!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;padding-left:0!important;padding-right:0!important;margin-left:auto!important;margin-right:auto!important;}\n\n/* 问题页首屏（SSR）：语义类名尚未出现，但布局仍由布局变量驱动，且局部元素会\n * 重定义这些变量（如 --container-main-column-width:694px）遮蔽 :root 覆写；\n * 对 App-main 全部后代强制生效，首帧即按配置宽度渲染 */\nhtml[data-wb-zh-q=\"1\"] :is(main.App-main,main.App-main *,.QuestionPage,.QuestionPage *){--container-width:var(--wb-zh-w)!important;--container-main-column-width:var(--wb-zh-w)!important;--container-main-column-padding-x:0px!important;--right-sidebar-width:0px!important;--container-gap:0px!important;}\n";
   /* ---------------- 样式表注入（CSS 源文件在 zhihu-base.css / zhihu-width.css） ---------------- */
   // CSS 分片中的 __ZH_xxx__ 占位符按结构契约表替换为 JS 选择器 / 宽度表达式，
   // 避免在 CSS 与 JS 各维护一份选择器
@@ -2232,6 +2435,39 @@
     });
   }
 
+  // 页面类型对应的宽度覆盖键；搜索 / 热榜 / 专栏列表与首页共用 feedWidth
+  function zhPageWidthKey(page) {
+    if (page === "question") return "questionWidth";
+    if (page === "feed" || page === "search") return "feedWidth";
+    if (page === "profile") return "profileWidth";
+    if (page === "article") return "articleWidth";
+    return "";
+  }
+
+  function zhResolveWidthForPage(m, page) {
+    m = m || {};
+    var w = parseFiniteNumber(m.contentWidth);
+    if (w === null) w = ZH_WIDE_DEFAULTS.contentWidth;
+    var key = zhPageWidthKey(page);
+    if (key) {
+      var ov = parseFiniteNumber(m[key]);
+      if (ov !== null && ov > 0) w = ov;
+    }
+    return w > 0 ? w : 0;
+  }
+
+  function zhResolveWidthForConfig(m) {
+    return zhResolveWidthForPage(m, zhClassifyRoute(location.pathname));
+  }
+
+  var zhLastWidth = null;
+  var zhLastWidthCss = "";
+
+  function zhResetWidthCache() {
+    zhLastWidth = null;
+    zhLastWidthCss = "";
+  }
+
   function zhUpdateWidthCss(forcedW) {
     if (!document.head) return;
     var w;
@@ -2239,20 +2475,23 @@
       w = forcedW;
     } else {
       var m = (config && config.modules.zhihuWide) || {};
-      w = parseFloat(m.contentWidth);
-      if (isNaN(w) || w < 0) w = 0;
+      w = zhResolveWidthForConfig(m);
     }
+    if (w < 0) w = 0;
+    var el = document.getElementById(ZH_DYN_ID);
+    if (el && zhLastWidth === w && zhLastWidthCss && el.textContent === zhLastWidthCss) return;
     var wExpr = w > 0
       ? "max(320px,min(" + w + "px,calc(100vw - 48px)))"
       : "max(320px,calc(100vw - 48px))";
-    var css = zhWidthCssText(wExpr);
-    var el = document.getElementById(ZH_DYN_ID);
+    var css = zhLastWidth === w && zhLastWidthCss ? zhLastWidthCss : zhWidthCssText(wExpr);
     if (!el) {
       el = document.createElement("style");
       el.id = ZH_DYN_ID;
       document.head.appendChild(el);
     }
     if (el.textContent !== css) el.textContent = css;
+    zhLastWidth = w;
+    zhLastWidthCss = css;
   }
   /* ---------------- 新版 UI 外壳识别 / 左导航与创作按钮 / 卡片模式 ---------------- */
   function zhHasAttrMap() {
@@ -2279,6 +2518,21 @@
     }
   }
 
+  function zhClearRailMarks() {
+    var list = document.querySelectorAll("[data-wb-zh-rail]");
+    for (var i = 0; i < list.length; i++) list[i].removeAttribute("data-wb-zh-rail");
+    zhRailEl = null;
+  }
+
+  function zhMarkRail(rail) {
+    var list = document.querySelectorAll("[data-wb-zh-rail]");
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] !== rail) list[i].removeAttribute("data-wb-zh-rail");
+    }
+    if (rail) zhSetFlag(rail, "data-wb-zh-rail", true);
+    zhRailEl = rail || null;
+  }
+
   // 新版顶栏 header.LeanAppHeaderBar；旧版顶栏 header.AppHeader；两者都缺失时
   // 用「aside 左导航 + React #root / main.App-main」兜底（脚本自己也注入
   // --container-width 等变量，不能再拿变量是否存在做判据）
@@ -2303,7 +2557,7 @@
   }
 
   function zhFindMainRef() {
-    var sels = ZH_MAIN_SEL.split(",");
+    var sels = ZH_MAIN_SELS;
     for (var i = 0; i < sels.length; i++) {
       var list;
       try {
@@ -2322,12 +2576,19 @@
   }
 
   function zhFindLeftRail() {
+    if (zhRailEl && zhRailEl.isConnected &&
+        zhRailEl.querySelector("nav") &&
+        !(zhRailEl.closest && zhRailEl.closest(ZH_DENY_SEL)) &&
+        !zhRailEl.getAttribute("data-za-detail-view-path-module")) {
+      return zhRailEl;
+    }
     var list = document.querySelectorAll("aside");
     for (var i = 0; i < list.length; i++) {
       var el = list[i];
       if (el.getAttribute("data-za-detail-view-path-module")) continue;
       if (!el.querySelector("nav")) continue;
       if (el.closest && el.closest(ZH_DENY_SEL)) continue;
+      zhRailEl = el;
       return el;
     }
     return null;
@@ -2370,6 +2631,7 @@
   // 主内容区占据整行、其余占位项 / 右栏隐藏
   function zhMarkNewShell() {
     var rail = zhFindLeftRail();
+    if (rail && zhHideSideNavWanted()) zhMarkRail(rail);
     var mainRef = zhFindMainRef();
     var info = zhFindShell(rail, mainRef);
     var shell = info ? info.shell : null;
@@ -2420,12 +2682,12 @@
 
   // 在隐藏的左侧导航里找原生「创作」按钮（蓝色 + 创作）：优先文字精确匹配，
   // 其次 href 指向 /creator / aria-label 含创作；直接子级优先
-  function zhFindCreateButton() {
-    if (zhCreateEl && zhCreateEl.isConnected &&
+  function zhFindCreateButton(rail) {
+    rail = rail || zhFindLeftRail();
+    if (!rail) return null;
+    if (zhCreateEl && zhCreateEl.isConnected && rail.contains(zhCreateEl) &&
         zhCreateEl.getAttribute("data-wb-zh-create") === "1") return zhCreateEl;
-    var nav = null;
-    try { nav = document.querySelector("aside:has(nav) nav"); } catch (e) { nav = null; }
-    if (!nav) nav = document.querySelector("aside nav");
+    var nav = rail.querySelector("nav");
     if (!nav) return null;
     var list = nav.querySelectorAll("a,button");
     var best = null, bestScore = 0;
@@ -2461,33 +2723,109 @@
   function zhSyncNavMode() {
     if (!config || !isModuleEnabledHere("zhihuWide") || !zhHideSideNavWanted()) {
       zhNavAttr("");
+      zhClearRailMarks();
       zhClearCreateMarks();
       return;
     }
+    var rail = zhFindLeftRail();
     zhNavAttr("hide");
-    zhFindCreateButton();
+    if (rail) {
+      zhMarkRail(rail);
+      zhFindCreateButton(rail);
+    } else {
+      zhClearRailMarks();
+      zhClearCreateMarks();
+    }
   }
 
-  function zhCardStyleWanted() {
-    var m = (config && config.modules && config.modules.zhihuWide) || {};
-    return m.cardStyle !== false;
+  function zhCardModuleConfig() {
+    return (config && config.modules && config.modules.zhihuWide) || {};
+  }
+
+  function zhSyncCardAttrs(m) {
+    var root = document.documentElement;
+    if (!root) return;
+    m = m || {};
+    var master = m.cardStyle !== false;
+    var feed = master && m.feedCardStyle !== false;
+    var answer = master && m.answerCardStyle !== false;
+    zhSetFlag(root, "data-wb-zh-card", master);
+    zhSetFlag(root, "data-wb-zh-card-feed", feed);
+    zhSetFlag(root, "data-wb-zh-card-answer", answer);
   }
 
   function zhSyncCardMode() {
-    var root = document.documentElement;
-    if (!root) return;
-    if (!config || !isModuleEnabledHere("zhihuWide") || !zhCardStyleWanted()) {
-      if (root.getAttribute("data-wb-zh-card")) root.removeAttribute("data-wb-zh-card");
+    if (!config || !isModuleEnabledHere("zhihuWide")) {
+      zhSyncCardAttrs({ cardStyle: false });
       return;
     }
-    if (root.getAttribute("data-wb-zh-card") !== "1") root.setAttribute("data-wb-zh-card", "1");
+    zhSyncCardAttrs(zhCardModuleConfig());
+  }
+
+  function zhSyncReaderAttrs(m) {
+    var root = document.documentElement;
+    if (!root) return;
+    m = m || {};
+    var font = parseFiniteNumber(m.readerFontSize);
+    var line = parseFiniteNumber(m.readerLineHeight);
+    if (font !== null && font > 0) {
+      root.style.setProperty("--wb-zh-reader-font-size", font + "px");
+      zhSetFlag(root, "data-wb-zh-reader-font", true);
+    } else {
+      root.style.removeProperty("--wb-zh-reader-font-size");
+      zhSetFlag(root, "data-wb-zh-reader-font", false);
+    }
+    if (line !== null && line > 0) {
+      root.style.setProperty("--wb-zh-reader-line-height", String(line));
+      zhSetFlag(root, "data-wb-zh-reader-line", true);
+    } else {
+      root.style.removeProperty("--wb-zh-reader-line-height");
+      zhSetFlag(root, "data-wb-zh-reader-line", false);
+    }
+  }
+
+  function zhSyncReaderMode() {
+    if (!config || !isModuleEnabledHere("zhihuWide")) {
+      zhSyncReaderAttrs({});
+      return;
+    }
+    zhSyncReaderAttrs(zhCardModuleConfig());
   }
   /* ---------------- 问题路由标记 / 头部对齐测量 / 页面世界 history 钩子 ---------------- */
+  // 统一页面分类：宽度覆盖、路由标记、诊断与 CSS 作用域共用同一份判断。
+  function zhClassifyRoute(path) {
+    var raw = String(path || "/");
+    var cut = raw.search(/[?#]/);
+    if (cut >= 0) raw = raw.slice(0, cut);
+    var p = zhNormalizePath(raw);
+    if (/^\/question(?:\/|$)/.test(p)) return "question";
+    if (/^\/(?:people|org)(?:\/|$)/.test(p)) return "profile";
+    if (/^\/search(?:\/|$)/.test(p)) return "search";
+    if (/^\/p(?:\/|$)/.test(p)) return "article";
+    if (p === "/" || p === "/follow" || p === "/hot" || /^\/column(?:\/|$)/.test(p)) {
+      return "feed";
+    }
+    return "other";
+  }
+
+  function zhCurrentPageType() {
+    return zhClassifyRoute(location.pathname || "");
+  }
+
   // 问题页首屏（SSR）阶段语义类名（.Question-mainColumn / .QuestionPage）可能尚未出现，
   // 布局变量覆写规则挂在路由标记 html[data-wb-zh-q="1"] 上（document-start 置位，并由
   // 问题链接点击预置与页面世界 history 钩子维持）。
   function zhIsQuestionPath() {
-    return /^\/question(?:\/|$)/.test(location.pathname || "");
+    return zhCurrentPageType() === "question";
+  }
+
+  function zhSyncPageFlag() {
+    var root = document.documentElement;
+    if (!root) return;
+    var page = zhAnticipateTimer ? "question" : zhCurrentPageType();
+    if (root.getAttribute("data-wb-zh-page") !== page) {
+      root.setAttribute("data-wb-zh-page", page);
+    }
   }
 
   function zhSyncQuestionFlag() {
@@ -2500,6 +2838,55 @@
     } else if (root.hasAttribute("data-wb-zh-q")) {
       root.removeAttribute("data-wb-zh-q");
     }
+    zhSyncPageFlag();
+  }
+
+  var zhMeasureObs = null;
+  var zhMeasureObsEls = [];
+
+  function zhResetMeasureObserver() {
+    if (zhMeasureObs) {
+      try { zhMeasureObs.disconnect(); } catch (e) { /* ignore */ }
+    }
+    zhMeasureObs = null;
+    zhMeasureObsEls = [];
+  }
+
+  function zhObserveMeasureEls(els) {
+    if (typeof ResizeObserver !== "function") return;
+    var valid = [];
+    for (var i = 0; i < els.length; i++) {
+      if (els[i] && valid.indexOf(els[i]) < 0) valid.push(els[i]);
+    }
+    if (valid.length === zhMeasureObsEls.length) {
+      var same = true;
+      for (var j = 0; j < valid.length; j++) {
+        if (valid[j] !== zhMeasureObsEls[j]) { same = false; break; }
+      }
+      if (same) return;
+    }
+    zhResetMeasureObserver();
+    if (!valid.length) return;
+    try {
+      zhMeasureObs = new ResizeObserver(function () {
+        if (document.hidden) return;
+        zhMeasureDirty = true;
+        zhSchedule();
+      });
+      for (var k = 0; k < valid.length; k++) zhMeasureObs.observe(valid[k]);
+      zhMeasureObsEls = valid;
+    } catch (e) {
+      zhResetMeasureObserver();
+    }
+  }
+
+  function zhClearQuestionMeasureVars() {
+    var root = document.documentElement;
+    if (root && root.style) {
+      root.style.removeProperty("--wb-zh-qhead-left");
+      root.style.removeProperty("--wb-zh-sbw");
+    }
+    zhResetMeasureObserver();
   }
 
   // 顶栏 PageHeader 定位容器的居中补偿：父级顶栏内容行比可视版心多出滚动条宽
@@ -2519,6 +2906,7 @@
     zhMeasuredHead = head;
     zhMeasuredMain = main;
     zhMeasureDirty = false;
+    zhObserveMeasureEls([row, head, main]);
     if (row) {
       var r = row.getBoundingClientRect();
       var cw = root.clientWidth || 0;
@@ -2567,7 +2955,7 @@
 
   // 站内链接是否指向问题页（供共享 wbWatchLinks 判定）
   function zhIsQuestionUrl(url) {
-    return /^\/question(?:\/|$)/.test((url && url.pathname) || "");
+    return zhClassifyRoute((url && url.pathname) || "") === "question";
   }
 
   // 点击问题链接时：站点路由可能先渲染新页面再更新 URL，隔离沙箱里也拦不到
@@ -2577,12 +2965,20 @@
     if (url.pathname + url.search === wbRouteKey()) return;
     var root = document.documentElement;
     if (root && root.getAttribute("data-wb-zh-q") !== "1") root.setAttribute("data-wb-zh-q", "1");
+    if (root) root.setAttribute("data-wb-zh-page", "question");
+    var m = (config && config.modules && config.modules.zhihuWide) || ZH_WIDE_DEFAULTS;
+    wbSafeRun("zhihuWide", function () {
+      zhUpdateWidthCss(zhResolveWidthForPage(m, "question"));
+    });
     // 预置滚动条补偿变量，新页面首帧的头部 CSS 公式即可对准回答列
-    wbSafeRun("xueqiuWide", function () { zhSyncSbwVar(true); });
+    wbSafeRun("zhihuWide", function () { zhSyncSbwVar(true); });
     if (zhAnticipateTimer) clearTimeout(zhAnticipateTimer);
     zhAnticipateTimer = setTimeout(function () {
       zhAnticipateTimer = null;
-      try { zhSyncQuestionFlag(); } catch (err) { /* ignore */ }
+      try {
+        zhSyncQuestionFlag();
+        zhUpdateWidthCss();
+      } catch (err) { /* ignore */ }
     }, 400);
   }
 
@@ -2709,6 +3105,311 @@
     };
   }
 
+  /* ---------------- 回答收起：默认 / 双击 / 推荐页两侧快捷 ---------------- */
+  function zhDoubleClickCollapseWanted() {
+    var m = (config && config.modules && config.modules.zhihuWide) || {};
+    return m.doubleClickCollapse !== false;
+  }
+
+  function zhAutoCollapseWanted() {
+    var m = (config && config.modules && config.modules.zhihuWide) || {};
+    return m.autoCollapseAnswers !== false;
+  }
+
+  function zhSideClickCollapseWanted() {
+    var m = (config && config.modules && config.modules.zhihuWide) || {};
+    return m.sideClickCollapse !== false;
+  }
+
+  function zhCollapsePageScope() {
+    var page = zhCurrentPageType();
+    return page === "question" || page === "feed";
+  }
+
+  function zhAutoCollapseActive() {
+    return hostIs("zhihu.com") && isModuleEnabledHere("zhihuWide") &&
+      zhAutoCollapseWanted() && zhCollapsePageScope();
+  }
+
+  function zhIsCollapseButton(btn) {
+    if (!btn) return false;
+    if (btn.hasAttribute("data-zop-retract-question")) return true;
+    var txt = String(btn.textContent || "").replace(/\s+/g, "");
+    if (txt.indexOf("收起") >= 0) return true;
+    try {
+      return !!btn.querySelector(".ContentItem-arrowIcon.is-active");
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function zhAnswerRootOf(btn) {
+    if (!btn) return null;
+    if (btn.closest) {
+      var root = btn.closest(".RichContent");
+      if (root) return root;
+      root = btn.closest(".AnswerItem,.AnswerCard,.List-item,.TopstoryItem,.Card");
+      if (root) return root;
+    }
+    return btn;
+  }
+
+  function zhRootCollapsed(root) {
+    return !!(root && root.classList && root.classList.contains("is-collapsed"));
+  }
+
+  function zhHasLayoutBox(el) {
+    if (!el || !el.getBoundingClientRect) return false;
+    var r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  }
+
+  function zhInViewport(el) {
+    if (!el || !el.getBoundingClientRect) return false;
+    var r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return false;
+    var vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    var vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    return r.right > 0 && r.left < vw && r.bottom > 0 && r.top < vh;
+  }
+
+  function zhRootCollapseButton(root, preferVisible) {
+    if (!root || !root.querySelectorAll) return null;
+    if (zhRootCollapsed(root)) return null;
+    var list = root.querySelectorAll("[data-zop-retract-question],.ContentItem-more");
+    var first = null;
+    for (var i = 0; i < list.length; i++) {
+      var btn = list[i];
+      if (!btn || !btn.isConnected || btn.disabled) continue;
+      if (btn.closest && btn.closest(ZH_DENY_SEL)) continue;
+      if (!zhIsCollapseButton(btn)) continue;
+      if (preferVisible && zhInViewport(btn)) return btn;
+      if (!first) first = btn;
+    }
+    return first;
+  }
+
+  // 两阶段处理：先收集目标并完成布局读取，再统一点击，避免 click 后逐条
+  // 读取 rect 触发强制回流（回答较多时会造成明显延迟）。
+  function zhCollectCollapseTargets() {
+    var list = document.querySelectorAll(ZH_ANSWER_COLLAPSE_SEL);
+    if (!list.length) {
+      list = document.querySelectorAll(
+        "main.App-main [data-zop-retract-question],main.App-main .RichContent .ContentItem-more"
+      );
+    }
+    var seen = [];
+    var targets = [];
+    for (var i = 0; i < list.length; i++) {
+      var btn = list[i];
+      if (!btn || !btn.isConnected || btn.disabled) continue;
+      if (btn.closest && btn.closest(ZH_DENY_SEL)) continue;
+      var root = zhAnswerRootOf(btn);
+      if (seen.indexOf(root) >= 0) continue;
+      if (zhRootCollapsed(root)) {
+        seen.push(root);
+        continue;
+      }
+      if (!zhIsCollapseButton(btn)) continue;
+      if (!zhHasLayoutBox(btn)) continue;
+      seen.push(root);
+      targets.push(btn);
+    }
+    return targets;
+  }
+
+  // 只点击回答正文内、当前处于展开态的「收起」按钮；已收起回答直接跳过，
+  // 避免把「展开阅读全文」按钮反向点开。
+  function zhCollapseAllAnswers() {
+    var targets = zhCollectCollapseTargets();
+    for (var i = 0; i < targets.length; i++) {
+      if (targets[i].isConnected) targets[i].click();
+    }
+    return targets.length;
+  }
+
+  function zhAnswerRootsForPage() {
+    var page = zhCurrentPageType();
+    if (page === "question") {
+      var list = document.querySelectorAll(
+        ".QuestionPage .RichContent,.Question-mainColumn .RichContent,[data-wb-zh-main] .RichContent"
+      );
+      if (!list.length) list = document.querySelectorAll("main.App-main .RichContent");
+      return list;
+    }
+    if (page === "feed") {
+      return document.querySelectorAll(
+        ".TopstoryItem .RichContent,.AnswerCard .RichContent,.List-item .RichContent"
+      );
+    }
+    return [];
+  }
+
+  function zhAutoCollapsePass() {
+    if (!zhAutoCollapseActive()) return;
+    var roots = zhAnswerRootsForPage();
+    var targets = [];
+    for (var i = 0; i < roots.length; i++) {
+      var root = roots[i];
+      if (!root || !root.isConnected) continue;
+      if (root.closest && root.closest(ZH_DENY_SEL)) continue;
+      if (root.getAttribute("data-wb-zh-auto-seen") === "1") continue;
+      if (!zhHasLayoutBox(root)) continue;
+      root.setAttribute("data-wb-zh-auto-seen", "1");
+      if (zhRootCollapsed(root)) continue;
+      var btn = zhRootCollapseButton(root, false);
+      if (!btn || !zhHasLayoutBox(btn)) continue;
+      targets.push(btn);
+    }
+    for (var j = 0; j < targets.length; j++) {
+      if (targets[j].isConnected) targets[j].click();
+    }
+  }
+
+  var zhAutoCollapseFrame = wbRafThrottle(function () {
+    wbSafeRun("zhihuWide", zhAutoCollapsePass);
+  });
+
+  function zhAutoCollapseSoon() {
+    if (zhAutoCollapseActive()) zhAutoCollapseFrame();
+  }
+
+  function zhCancelAutoCollapse() {
+    zhAutoCollapseFrame.cancel();
+  }
+
+  function zhClearAutoSeenMarks() {
+    var list = document.querySelectorAll("[data-wb-zh-auto-seen]");
+    for (var i = 0; i < list.length; i++) list[i].removeAttribute("data-wb-zh-auto-seen");
+  }
+
+  function zhCollapseMutationsRelevant(records) {
+    if (!zhAutoCollapseActive()) return false;
+    for (var i = 0; i < records.length; i++) {
+      var rec = records[i];
+      if (!rec || rec.type !== "childList") continue;
+      var nodes = rec.addedNodes || [];
+      for (var j = 0; j < nodes.length; j++) {
+        var node = nodes[j];
+        if (!node || node.nodeType !== 1) continue;
+        if (node.matches && node.matches(ZH_COLLAPSE_WATCH_SEL)) return true;
+        if (node.querySelector && node.querySelector(ZH_COLLAPSE_WATCH_SEL)) return true;
+      }
+    }
+    return false;
+  }
+
+  function zhCommentCollapseButton(root) {
+    if (!root || !root.querySelectorAll) return null;
+    var list = root.querySelectorAll(
+      ".Comments-container button,.ContentItem-actions button,.ContentItem-action button,button.ContentItem-action"
+    );
+    var first = null;
+    for (var i = 0; i < list.length; i++) {
+      var btn = list[i];
+      if (!btn || !btn.isConnected || btn.disabled) continue;
+      if (btn.closest && btn.closest(ZH_DENY_SEL)) continue;
+      var txt = String(btn.textContent || "").replace(/\s+/g, "");
+      if (txt.indexOf("收起评论") < 0) continue;
+      if (zhInViewport(btn)) return btn;
+      if (!first) first = btn;
+    }
+    return first;
+  }
+
+  function zhFindCurrentFeedAnswerRoot() {
+    var sticky = document.querySelector(
+      ".ContentItem-actions.Sticky.RichContent-actions.is-fixed.is-bottom"
+    );
+    if (sticky && zhInViewport(sticky)) {
+      return sticky.closest(".RichContent") ||
+        sticky.closest(".TopstoryItem,.AnswerCard,.List-item,.Card") || sticky;
+    }
+    var list = document.querySelectorAll(".TopstoryItem,.AnswerCard,.List-item");
+    var vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    var mid = vh / 2;
+    var best = null, bestDist = Infinity;
+    for (var i = 0; i < list.length; i++) {
+      var root = list[i];
+      if (!root || (root.closest && root.closest(ZH_DENY_SEL))) continue;
+      var r = root.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0 || r.bottom <= 0 || r.top >= vh) continue;
+      var answerBtn = zhRootCollapseButton(root, true);
+      var commentBtn = zhCommentCollapseButton(root);
+      if (!answerBtn && !commentBtn) continue;
+      var center = (Math.max(r.top, 0) + Math.min(r.bottom, vh)) / 2;
+      var dist = Math.abs(center - mid);
+      if (dist < bestDist) {
+        best = root;
+        bestDist = dist;
+      }
+    }
+    return best;
+  }
+
+  function zhCollapseCurrentVisible() {
+    var root = zhFindCurrentFeedAnswerRoot();
+    if (!root) return false;
+    var did = false;
+    var commentBtn = zhCommentCollapseButton(root);
+    var answerBtn = zhRootCollapseButton(root, true);
+    if (commentBtn) {
+      commentBtn.click();
+      did = true;
+    }
+    if (answerBtn && answerBtn.isConnected) {
+      answerBtn.click();
+      did = true;
+    }
+    return did;
+  }
+
+  function zhWatchDoubleClickCollapse() {
+    var handler = function (e) {
+      if (!e || e.button !== 0 || e.defaultPrevented) return;
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (!hostIs("zhihu.com") || !isModuleEnabledHere("zhihuWide")) return;
+      if (!zhDoubleClickCollapseWanted() || zhCurrentPageType() !== "question") return;
+      var t = e.target;
+      if (!t || !t.closest) return;
+      if (t.closest(ZH_DBLCLICK_IGNORE_SEL) || t.closest(ZH_DENY_SEL)) return;
+      var collapsed = zhCollapseAllAnswers();
+      if (!collapsed) return;
+      try { e.preventDefault(); } catch (err) { /* ignore */ }
+      try {
+        var sel = window.getSelection && window.getSelection();
+        if (sel && sel.removeAllRanges) sel.removeAllRanges();
+      } catch (err) { /* ignore */ }
+      if (typeof toast === "function") toast("已收起 " + collapsed + " 条回答");
+    };
+    document.addEventListener("dblclick", handler, true);
+    return function () {
+      document.removeEventListener("dblclick", handler, true);
+    };
+  }
+
+  function zhWatchSideClickCollapse() {
+    var handler = function (e) {
+      if (!e || e.button !== 0 || e.detail !== 1 || e.defaultPrevented) return;
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (!hostIs("zhihu.com") || !isModuleEnabledHere("zhihuWide")) return;
+      if (!zhSideClickCollapseWanted() || zhCurrentPageType() !== "feed") return;
+      var t = e.target;
+      if (!t || !t.closest) return;
+      if (t.closest(ZH_DBLCLICK_IGNORE_SEL) || t.closest(ZH_DENY_SEL)) return;
+      if (t.closest(".RichContent,.ContentItem,.TopstoryItem,.AnswerCard,.List-item,.Comments-container,.Card,.Topstory-mainColumn")) {
+        return;
+      }
+      if (!t.closest("main.App-main,.Topstory-container,.Topstory,#root,body")) return;
+      if (!zhCollapseCurrentVisible()) return;
+      try { e.preventDefault(); } catch (err) { /* ignore */ }
+    };
+    document.addEventListener("click", handler, true);
+    return function () {
+      document.removeEventListener("click", handler, true);
+    };
+  }
+
   /* ---------------- document-start 早期预注入 ---------------- */
   function zhTryEarlyCss(w) {
     if (!document.head) return false;
@@ -2720,14 +3421,15 @@
   function zhApplyEarly(m) {
     var root = document.documentElement;
     if (!root) return false;
-    if (m.hideSideNav) zhNavAttr("hide");
-    if (m.cardStyle && !root.hasAttribute("data-wb-zh-card")) {
-      root.setAttribute("data-wb-zh-card", "1");
-    }
+    if (m.hideSideNav) zhNavAttr("boot");
+    zhSyncCardAttrs(m);
+    zhSyncReaderAttrs(m);
     zhSyncQuestionFlag(); // 首屏 SSR 阶段语义类名未出现，宽度 / 头部规则挂在路由标记上
-    wbSafeRun("xueqiuWide", function () { zhSyncSbwVar(); });
+    if (zhCurrentPageType() === "question") {
+      wbSafeRun("zhihuWide", function () { zhSyncSbwVar(); });
+    }
     zhLastRoute = wbRouteKey();
-    return zhTryEarlyCss(m.contentWidth);
+    return zhTryEarlyCss(zhResolveWidthForPage(m, zhCurrentPageType()));
   }
 
   // @run-at document-start：首帧前就写入关键样式（宽度变量 / 左导航隐藏 /
@@ -2798,7 +3500,7 @@
   }
 
   var zhApplyFrame = wbRafThrottle(function () {
-    wbSafeRun("xueqiuWide", zhApply);
+    wbSafeRun("zhihuWide", zhApply);
   });
   var zhApplyDebounced = wbDebounce(function () {
     zhApplyFrame();
@@ -2807,7 +3509,12 @@
   function zhRemoveAll() {
     zhGeo.clearAll();
     zhClearShellMarks();
+    zhClearRailMarks();
     zhClearCreateMarks();
+    zhClearQuestionMeasureVars();
+    zhCancelAutoCollapse();
+    zhClearAutoSeenMarks();
+    zhResetWidthCache();
     var ids = [ZH_EARLY_ID, ZH_STYLE_ID, ZH_DYN_ID];
     for (var j = 0; j < ids.length; j++) {
       var s = document.getElementById(ids[j]);
@@ -2815,8 +3522,13 @@
     }
     zhNavAttr("");
     var root = document.documentElement;
-    if (root && root.getAttribute("data-wb-zh-card")) {
+    if (root) {
       root.removeAttribute("data-wb-zh-card");
+      root.removeAttribute("data-wb-zh-card-feed");
+      root.removeAttribute("data-wb-zh-card-answer");
+      root.removeAttribute("data-wb-zh-reader-font");
+      root.removeAttribute("data-wb-zh-reader-line");
+      root.removeAttribute("data-wb-zh-page");
     }
     if (root && root.hasAttribute("data-wb-zh-new")) {
       root.removeAttribute("data-wb-zh-new");
@@ -2827,11 +3539,14 @@
     if (root && root.style) {
       root.style.removeProperty("--wb-zh-qhead-left");
       root.style.removeProperty("--wb-zh-sbw");
+      root.style.removeProperty("--wb-zh-reader-font-size");
+      root.style.removeProperty("--wb-zh-reader-line-height");
     }
     zhNewUi = false;
     zhCheckAt = 0;
     zhScanAt = 0;
     zhScanHit = false;
+    zhRouteGraceUntil = 0;
     zhDisplayDirty = true;
     zhMeasureDirty = true;
     zhMeasuredRow = null;
@@ -2860,8 +3575,14 @@
     zhUpdateWidthCss();
     zhSyncNavMode();
     zhSyncCardMode();
+    zhSyncReaderMode();
     zhSyncQuestionFlag();
-    zhSyncQuestionHeadOffset(false);
+    if (zhCurrentPageType() === "question" || zhAnticipateTimer) {
+      zhSyncQuestionHeadOffset(false);
+    } else {
+      zhClearQuestionMeasureVars();
+    }
+    zhAutoCollapseSoon();
     zhRecordDiagEvent("apply");
     // 用户滚动 / 触底加载期间不改写布局，停手 0.5s 后再补做；路由切换（displayDirty）
     // 时不等滚动停止，立即收口外壳，避免新页面首帧闪现原生布局
@@ -2936,14 +3657,15 @@
     // 同页 Tab 切换（关注 ↔ 推荐 ↔ 热榜、用户主页 / 搜索分类 Tab 等）站点不会
     // 重置滚动位置，切过去后主动回到顶部；前进 / 后退（popstate）保留原行为
     if (source !== "popstate" && zhIsTabSwitchRoute(prevRoute, path)) {
-      wbSafeRun("xueqiuWide", zhScrollToTop);
+      wbSafeRun("zhihuWide", zhScrollToTop);
     }
     zhDisplayDirty = true;
     zhMeasureDirty = true;
+    zhClearAutoSeenMarks();
     zhCheckAt = 0;
     zhScanAt = 0;
     zhRecordDiagEvent("route");
-    wbSafeRun("xueqiuWide", zhApply);
+    wbSafeRun("zhihuWide", zhApply);
   }
   /* ---------------- 结构契约自检与诊断快照 ---------------- */
   function zhRectBrief(el) {
@@ -2964,6 +3686,7 @@
       try { cs = first ? getComputedStyle(first) : null; } catch (e) { cs = null; }
       out[item.key] = {
         label: item.label,
+        group: item.group || "common",
         selector: item.sel,
         count: list.length,
         rect: zhRectBrief(first),
@@ -2972,6 +3695,21 @@
       };
     }
     return out;
+  }
+
+  function zhContractSummary(report, page) {
+    var groups = {};
+    var relevant = {};
+    for (var key in report) {
+      if (!Object.prototype.hasOwnProperty.call(report, key)) continue;
+      var item = report[key];
+      var group = item.group || "common";
+      if (!groups[group]) groups[group] = { items: 0, hits: 0 };
+      groups[group].items++;
+      if (item.count > 0) groups[group].hits++;
+      if (group === "common" || group === page) relevant[key] = item.count > 0;
+    }
+    return { page: page, groups: groups, relevant: relevant };
   }
 
   // 记录路由 / 应用状态变化（去重后压入环形缓冲，供诊断快照回溯时序）
@@ -2983,6 +3721,7 @@
       location.search,
       zhLastRoute || "",
       root.getAttribute("data-wb-zh-q") || "",
+      root.getAttribute("data-wb-zh-page") || "",
       root.getAttribute("data-wb-zh-new") || "",
       zhNewUi ? "1" : "0"
     ].join("|");
@@ -3000,8 +3739,13 @@
       newUi: zhNewUi,
       flags: {
         q: root.getAttribute("data-wb-zh-q"),
+        page: root.getAttribute("data-wb-zh-page"),
         nav: root.getAttribute("data-wb-zh-nav"),
         card: root.getAttribute("data-wb-zh-card"),
+        cardFeed: root.getAttribute("data-wb-zh-card-feed"),
+        cardAnswer: root.getAttribute("data-wb-zh-card-answer"),
+        readerFont: root.getAttribute("data-wb-zh-reader-font"),
+        readerLine: root.getAttribute("data-wb-zh-reader-line"),
         new: root.getAttribute("data-wb-zh-new")
       }
     });
@@ -3012,6 +3756,8 @@
     var root = document.documentElement;
     var style = getComputedStyle(root);
     var m = (config && config.modules && config.modules.zhihuWide) || {};
+    var pageType = zhCurrentPageType();
+    var structure = zhContractReport();
     var version = "?";
     try {
       version = (typeof GM_info === "object" && GM_info && GM_info.script && GM_info.script.version) || "?";
@@ -3028,19 +3774,33 @@
       module: {
         enabled: isModuleEnabledHere("zhihuWide"),
         contentWidth: m.contentWidth,
+        questionWidth: m.questionWidth,
+        feedWidth: m.feedWidth,
+        profileWidth: m.profileWidth,
+        articleWidth: m.articleWidth,
         hideSideNav: m.hideSideNav,
-        cardStyle: m.cardStyle
+        cardStyle: m.cardStyle,
+        feedCardStyle: m.feedCardStyle,
+        answerCardStyle: m.answerCardStyle,
+        readerFontSize: m.readerFontSize,
+        readerLineHeight: m.readerLineHeight
       },
       route: {
         pathname: location.pathname,
         search: location.search,
+        pageType: pageType,
         lastRoute: zhLastRoute,
         anticipatePending: !!zhAnticipateTimer
       },
       flags: {
         q: root.getAttribute("data-wb-zh-q"),
+        page: root.getAttribute("data-wb-zh-page"),
         nav: root.getAttribute("data-wb-zh-nav"),
         card: root.getAttribute("data-wb-zh-card"),
+        cardFeed: root.getAttribute("data-wb-zh-card-feed"),
+        cardAnswer: root.getAttribute("data-wb-zh-card-answer"),
+        readerFont: root.getAttribute("data-wb-zh-reader-font"),
+        readerLine: root.getAttribute("data-wb-zh-reader-line"),
         newUi: root.getAttribute("data-wb-zh-new")
       },
       vars: {
@@ -3049,7 +3809,9 @@
         mainColumnWidth: style.getPropertyValue("--container-main-column-width").trim(),
         mainColumnPaddingX: style.getPropertyValue("--container-main-column-padding-x").trim(),
         qheadLeft: root.style.getPropertyValue("--wb-zh-qhead-left"),
-        sbw: root.style.getPropertyValue("--wb-zh-sbw")
+        sbw: root.style.getPropertyValue("--wb-zh-sbw"),
+        readerFontSize: root.style.getPropertyValue("--wb-zh-reader-font-size"),
+        readerLineHeight: root.style.getPropertyValue("--wb-zh-reader-line-height")
       },
       styles: {
         base: !!document.getElementById(ZH_STYLE_ID),
@@ -3060,12 +3822,14 @@
         shell: document.querySelectorAll("[data-wb-zh-shell]").length,
         mainShell: document.querySelectorAll("[data-wb-zh-main-shell]").length,
         railSlot: document.querySelectorAll("[data-wb-zh-rail-slot]").length,
+        rail: document.querySelectorAll("[data-wb-zh-rail='1']").length,
         shellExtra: document.querySelectorAll("[data-wb-zh-shell-extra]").length,
         create: document.querySelectorAll("[data-wb-zh-create]").length,
         geoSide: document.querySelectorAll("[data-wb-zh-side]").length,
         geoMain: document.querySelectorAll("[data-wb-zh-main]").length
       },
-      structure: zhContractReport(),
+      contractSummary: zhContractSummary(structure, pageType),
+      structure: structure,
       events: zhDiagEvents.slice(-20)
     };
   }
@@ -3109,10 +3873,13 @@
     zhScanHit = false;
     zhDisplayDirty = true;
     zhMeasureDirty = true;
+    zhRouteGraceUntil = 0;
     zhLastRoute = location.pathname + location.search;
     var zhOffRoutes = wbWatchRoutes(function (source) { zhOnRouteChange(source); });
     var zhOffLinks = wbWatchLinks(zhIsQuestionUrl, zhOnQuestionLinkClick);
     var zhOffTabs = zhWatchTabClicks();
+    var zhOffDoubleClick = zhWatchDoubleClickCollapse();
+    var zhOffSideClick = zhWatchSideClickCollapse();
     zhPublishDiag(true);
     var offResize = observeLayoutResize(function () {
       zhDisplayDirty = true;
@@ -3120,24 +3887,31 @@
       zhSchedule();
     });
     var offTask = everyTask(function () {
-      wbSafeRun("xueqiuWide", zhWatchdog);
+      wbSafeRun("zhihuWide", zhWatchdog);
     }, 4000);
     var offMutation = onBodyMutation(function () { zhSchedule(); }, zhMutationsRelevant);
-    wbSafeRun("xueqiuWide", zhApply);
+    var offAutoCollapse = onBodyMutation(function () {
+      zhAutoCollapseSoon();
+    }, zhCollapseMutationsRelevant);
+    wbSafeRun("zhihuWide", zhApply);
     return function () {
       offResize();
       offTask();
       offMutation();
+      offAutoCollapse();
       zhCancelSchedule();
+      zhCancelAutoCollapse();
       if (zhAnticipateTimer) {
         clearTimeout(zhAnticipateTimer);
         zhAnticipateTimer = null;
       }
       zhOffTabs();
+      zhOffDoubleClick();
+      zhOffSideClick();
       zhOffLinks();
       zhOffRoutes();
       zhPublishDiag(false);
-      wbSafeRun("xueqiuWide", zhRemoveAll);
+      wbSafeRun("zhihuWide", zhRemoveAll);
     };
   }
 

@@ -23,6 +23,21 @@
     }
   }
 
+  function zhClearRailMarks() {
+    var list = document.querySelectorAll("[data-wb-zh-rail]");
+    for (var i = 0; i < list.length; i++) list[i].removeAttribute("data-wb-zh-rail");
+    zhRailEl = null;
+  }
+
+  function zhMarkRail(rail) {
+    var list = document.querySelectorAll("[data-wb-zh-rail]");
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] !== rail) list[i].removeAttribute("data-wb-zh-rail");
+    }
+    if (rail) zhSetFlag(rail, "data-wb-zh-rail", true);
+    zhRailEl = rail || null;
+  }
+
   // 新版顶栏 header.LeanAppHeaderBar；旧版顶栏 header.AppHeader；两者都缺失时
   // 用「aside 左导航 + React #root / main.App-main」兜底（脚本自己也注入
   // --container-width 等变量，不能再拿变量是否存在做判据）
@@ -47,7 +62,7 @@
   }
 
   function zhFindMainRef() {
-    var sels = ZH_MAIN_SEL.split(",");
+    var sels = ZH_MAIN_SELS;
     for (var i = 0; i < sels.length; i++) {
       var list;
       try {
@@ -66,12 +81,19 @@
   }
 
   function zhFindLeftRail() {
+    if (zhRailEl && zhRailEl.isConnected &&
+        zhRailEl.querySelector("nav") &&
+        !(zhRailEl.closest && zhRailEl.closest(ZH_DENY_SEL)) &&
+        !zhRailEl.getAttribute("data-za-detail-view-path-module")) {
+      return zhRailEl;
+    }
     var list = document.querySelectorAll("aside");
     for (var i = 0; i < list.length; i++) {
       var el = list[i];
       if (el.getAttribute("data-za-detail-view-path-module")) continue;
       if (!el.querySelector("nav")) continue;
       if (el.closest && el.closest(ZH_DENY_SEL)) continue;
+      zhRailEl = el;
       return el;
     }
     return null;
@@ -114,6 +136,7 @@
   // 主内容区占据整行、其余占位项 / 右栏隐藏
   function zhMarkNewShell() {
     var rail = zhFindLeftRail();
+    if (rail && zhHideSideNavWanted()) zhMarkRail(rail);
     var mainRef = zhFindMainRef();
     var info = zhFindShell(rail, mainRef);
     var shell = info ? info.shell : null;
@@ -164,12 +187,12 @@
 
   // 在隐藏的左侧导航里找原生「创作」按钮（蓝色 + 创作）：优先文字精确匹配，
   // 其次 href 指向 /creator / aria-label 含创作；直接子级优先
-  function zhFindCreateButton() {
-    if (zhCreateEl && zhCreateEl.isConnected &&
+  function zhFindCreateButton(rail) {
+    rail = rail || zhFindLeftRail();
+    if (!rail) return null;
+    if (zhCreateEl && zhCreateEl.isConnected && rail.contains(zhCreateEl) &&
         zhCreateEl.getAttribute("data-wb-zh-create") === "1") return zhCreateEl;
-    var nav = null;
-    try { nav = document.querySelector("aside:has(nav) nav"); } catch (e) { nav = null; }
-    if (!nav) nav = document.querySelector("aside nav");
+    var nav = rail.querySelector("nav");
     if (!nav) return null;
     var list = nav.querySelectorAll("a,button");
     var best = null, bestScore = 0;
@@ -205,24 +228,71 @@
   function zhSyncNavMode() {
     if (!config || !isModuleEnabledHere("zhihuWide") || !zhHideSideNavWanted()) {
       zhNavAttr("");
+      zhClearRailMarks();
       zhClearCreateMarks();
       return;
     }
+    var rail = zhFindLeftRail();
     zhNavAttr("hide");
-    zhFindCreateButton();
+    if (rail) {
+      zhMarkRail(rail);
+      zhFindCreateButton(rail);
+    } else {
+      zhClearRailMarks();
+      zhClearCreateMarks();
+    }
   }
 
-  function zhCardStyleWanted() {
-    var m = (config && config.modules && config.modules.zhihuWide) || {};
-    return m.cardStyle !== false;
+  function zhCardModuleConfig() {
+    return (config && config.modules && config.modules.zhihuWide) || {};
+  }
+
+  function zhSyncCardAttrs(m) {
+    var root = document.documentElement;
+    if (!root) return;
+    m = m || {};
+    var master = m.cardStyle !== false;
+    var feed = master && m.feedCardStyle !== false;
+    var answer = master && m.answerCardStyle !== false;
+    zhSetFlag(root, "data-wb-zh-card", master);
+    zhSetFlag(root, "data-wb-zh-card-feed", feed);
+    zhSetFlag(root, "data-wb-zh-card-answer", answer);
   }
 
   function zhSyncCardMode() {
-    var root = document.documentElement;
-    if (!root) return;
-    if (!config || !isModuleEnabledHere("zhihuWide") || !zhCardStyleWanted()) {
-      if (root.getAttribute("data-wb-zh-card")) root.removeAttribute("data-wb-zh-card");
+    if (!config || !isModuleEnabledHere("zhihuWide")) {
+      zhSyncCardAttrs({ cardStyle: false });
       return;
     }
-    if (root.getAttribute("data-wb-zh-card") !== "1") root.setAttribute("data-wb-zh-card", "1");
+    zhSyncCardAttrs(zhCardModuleConfig());
+  }
+
+  function zhSyncReaderAttrs(m) {
+    var root = document.documentElement;
+    if (!root) return;
+    m = m || {};
+    var font = parseFiniteNumber(m.readerFontSize);
+    var line = parseFiniteNumber(m.readerLineHeight);
+    if (font !== null && font > 0) {
+      root.style.setProperty("--wb-zh-reader-font-size", font + "px");
+      zhSetFlag(root, "data-wb-zh-reader-font", true);
+    } else {
+      root.style.removeProperty("--wb-zh-reader-font-size");
+      zhSetFlag(root, "data-wb-zh-reader-font", false);
+    }
+    if (line !== null && line > 0) {
+      root.style.setProperty("--wb-zh-reader-line-height", String(line));
+      zhSetFlag(root, "data-wb-zh-reader-line", true);
+    } else {
+      root.style.removeProperty("--wb-zh-reader-line-height");
+      zhSetFlag(root, "data-wb-zh-reader-line", false);
+    }
+  }
+
+  function zhSyncReaderMode() {
+    if (!config || !isModuleEnabledHere("zhihuWide")) {
+      zhSyncReaderAttrs({});
+      return;
+    }
+    zhSyncReaderAttrs(zhCardModuleConfig());
   }

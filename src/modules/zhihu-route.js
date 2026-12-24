@@ -1,9 +1,38 @@
   /* ---------------- 问题路由标记 / 头部对齐测量 / 页面世界 history 钩子 ---------------- */
+  // 统一页面分类：宽度覆盖、路由标记、诊断与 CSS 作用域共用同一份判断。
+  function zhClassifyRoute(path) {
+    var raw = String(path || "/");
+    var cut = raw.search(/[?#]/);
+    if (cut >= 0) raw = raw.slice(0, cut);
+    var p = zhNormalizePath(raw);
+    if (/^\/question(?:\/|$)/.test(p)) return "question";
+    if (/^\/(?:people|org)(?:\/|$)/.test(p)) return "profile";
+    if (/^\/search(?:\/|$)/.test(p)) return "search";
+    if (/^\/p(?:\/|$)/.test(p)) return "article";
+    if (p === "/" || p === "/follow" || p === "/hot" || /^\/column(?:\/|$)/.test(p)) {
+      return "feed";
+    }
+    return "other";
+  }
+
+  function zhCurrentPageType() {
+    return zhClassifyRoute(location.pathname || "");
+  }
+
   // 问题页首屏（SSR）阶段语义类名（.Question-mainColumn / .QuestionPage）可能尚未出现，
   // 布局变量覆写规则挂在路由标记 html[data-wb-zh-q="1"] 上（document-start 置位，并由
   // 问题链接点击预置与页面世界 history 钩子维持）。
   function zhIsQuestionPath() {
-    return /^\/question(?:\/|$)/.test(location.pathname || "");
+    return zhCurrentPageType() === "question";
+  }
+
+  function zhSyncPageFlag() {
+    var root = document.documentElement;
+    if (!root) return;
+    var page = zhAnticipateTimer ? "question" : zhCurrentPageType();
+    if (root.getAttribute("data-wb-zh-page") !== page) {
+      root.setAttribute("data-wb-zh-page", page);
+    }
   }
 
   function zhSyncQuestionFlag() {
@@ -16,6 +45,55 @@
     } else if (root.hasAttribute("data-wb-zh-q")) {
       root.removeAttribute("data-wb-zh-q");
     }
+    zhSyncPageFlag();
+  }
+
+  var zhMeasureObs = null;
+  var zhMeasureObsEls = [];
+
+  function zhResetMeasureObserver() {
+    if (zhMeasureObs) {
+      try { zhMeasureObs.disconnect(); } catch (e) { /* ignore */ }
+    }
+    zhMeasureObs = null;
+    zhMeasureObsEls = [];
+  }
+
+  function zhObserveMeasureEls(els) {
+    if (typeof ResizeObserver !== "function") return;
+    var valid = [];
+    for (var i = 0; i < els.length; i++) {
+      if (els[i] && valid.indexOf(els[i]) < 0) valid.push(els[i]);
+    }
+    if (valid.length === zhMeasureObsEls.length) {
+      var same = true;
+      for (var j = 0; j < valid.length; j++) {
+        if (valid[j] !== zhMeasureObsEls[j]) { same = false; break; }
+      }
+      if (same) return;
+    }
+    zhResetMeasureObserver();
+    if (!valid.length) return;
+    try {
+      zhMeasureObs = new ResizeObserver(function () {
+        if (document.hidden) return;
+        zhMeasureDirty = true;
+        zhSchedule();
+      });
+      for (var k = 0; k < valid.length; k++) zhMeasureObs.observe(valid[k]);
+      zhMeasureObsEls = valid;
+    } catch (e) {
+      zhResetMeasureObserver();
+    }
+  }
+
+  function zhClearQuestionMeasureVars() {
+    var root = document.documentElement;
+    if (root && root.style) {
+      root.style.removeProperty("--wb-zh-qhead-left");
+      root.style.removeProperty("--wb-zh-sbw");
+    }
+    zhResetMeasureObserver();
   }
 
   // 顶栏 PageHeader 定位容器的居中补偿：父级顶栏内容行比可视版心多出滚动条宽
@@ -35,6 +113,7 @@
     zhMeasuredHead = head;
     zhMeasuredMain = main;
     zhMeasureDirty = false;
+    zhObserveMeasureEls([row, head, main]);
     if (row) {
       var r = row.getBoundingClientRect();
       var cw = root.clientWidth || 0;
@@ -83,7 +162,7 @@
 
   // 站内链接是否指向问题页（供共享 wbWatchLinks 判定）
   function zhIsQuestionUrl(url) {
-    return /^\/question(?:\/|$)/.test((url && url.pathname) || "");
+    return zhClassifyRoute((url && url.pathname) || "") === "question";
   }
 
   // 点击问题链接时：站点路由可能先渲染新页面再更新 URL，隔离沙箱里也拦不到
@@ -93,12 +172,20 @@
     if (url.pathname + url.search === wbRouteKey()) return;
     var root = document.documentElement;
     if (root && root.getAttribute("data-wb-zh-q") !== "1") root.setAttribute("data-wb-zh-q", "1");
+    if (root) root.setAttribute("data-wb-zh-page", "question");
+    var m = (config && config.modules && config.modules.zhihuWide) || ZH_WIDE_DEFAULTS;
+    wbSafeRun("zhihuWide", function () {
+      zhUpdateWidthCss(zhResolveWidthForPage(m, "question"));
+    });
     // 预置滚动条补偿变量，新页面首帧的头部 CSS 公式即可对准回答列
-    wbSafeRun("xueqiuWide", function () { zhSyncSbwVar(true); });
+    wbSafeRun("zhihuWide", function () { zhSyncSbwVar(true); });
     if (zhAnticipateTimer) clearTimeout(zhAnticipateTimer);
     zhAnticipateTimer = setTimeout(function () {
       zhAnticipateTimer = null;
-      try { zhSyncQuestionFlag(); } catch (err) { /* ignore */ }
+      try {
+        zhSyncQuestionFlag();
+        zhUpdateWidthCss();
+      } catch (err) { /* ignore */ }
     }, 400);
   }
 
@@ -225,6 +312,311 @@
     };
   }
 
+  /* ---------------- 回答收起：默认 / 双击 / 推荐页两侧快捷 ---------------- */
+  function zhDoubleClickCollapseWanted() {
+    var m = (config && config.modules && config.modules.zhihuWide) || {};
+    return m.doubleClickCollapse !== false;
+  }
+
+  function zhAutoCollapseWanted() {
+    var m = (config && config.modules && config.modules.zhihuWide) || {};
+    return m.autoCollapseAnswers !== false;
+  }
+
+  function zhSideClickCollapseWanted() {
+    var m = (config && config.modules && config.modules.zhihuWide) || {};
+    return m.sideClickCollapse !== false;
+  }
+
+  function zhCollapsePageScope() {
+    var page = zhCurrentPageType();
+    return page === "question" || page === "feed";
+  }
+
+  function zhAutoCollapseActive() {
+    return hostIs("zhihu.com") && isModuleEnabledHere("zhihuWide") &&
+      zhAutoCollapseWanted() && zhCollapsePageScope();
+  }
+
+  function zhIsCollapseButton(btn) {
+    if (!btn) return false;
+    if (btn.hasAttribute("data-zop-retract-question")) return true;
+    var txt = String(btn.textContent || "").replace(/\s+/g, "");
+    if (txt.indexOf("收起") >= 0) return true;
+    try {
+      return !!btn.querySelector(".ContentItem-arrowIcon.is-active");
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function zhAnswerRootOf(btn) {
+    if (!btn) return null;
+    if (btn.closest) {
+      var root = btn.closest(".RichContent");
+      if (root) return root;
+      root = btn.closest(".AnswerItem,.AnswerCard,.List-item,.TopstoryItem,.Card");
+      if (root) return root;
+    }
+    return btn;
+  }
+
+  function zhRootCollapsed(root) {
+    return !!(root && root.classList && root.classList.contains("is-collapsed"));
+  }
+
+  function zhHasLayoutBox(el) {
+    if (!el || !el.getBoundingClientRect) return false;
+    var r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  }
+
+  function zhInViewport(el) {
+    if (!el || !el.getBoundingClientRect) return false;
+    var r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return false;
+    var vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    var vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    return r.right > 0 && r.left < vw && r.bottom > 0 && r.top < vh;
+  }
+
+  function zhRootCollapseButton(root, preferVisible) {
+    if (!root || !root.querySelectorAll) return null;
+    if (zhRootCollapsed(root)) return null;
+    var list = root.querySelectorAll("[data-zop-retract-question],.ContentItem-more");
+    var first = null;
+    for (var i = 0; i < list.length; i++) {
+      var btn = list[i];
+      if (!btn || !btn.isConnected || btn.disabled) continue;
+      if (btn.closest && btn.closest(ZH_DENY_SEL)) continue;
+      if (!zhIsCollapseButton(btn)) continue;
+      if (preferVisible && zhInViewport(btn)) return btn;
+      if (!first) first = btn;
+    }
+    return first;
+  }
+
+  // 两阶段处理：先收集目标并完成布局读取，再统一点击，避免 click 后逐条
+  // 读取 rect 触发强制回流（回答较多时会造成明显延迟）。
+  function zhCollectCollapseTargets() {
+    var list = document.querySelectorAll(ZH_ANSWER_COLLAPSE_SEL);
+    if (!list.length) {
+      list = document.querySelectorAll(
+        "main.App-main [data-zop-retract-question],main.App-main .RichContent .ContentItem-more"
+      );
+    }
+    var seen = [];
+    var targets = [];
+    for (var i = 0; i < list.length; i++) {
+      var btn = list[i];
+      if (!btn || !btn.isConnected || btn.disabled) continue;
+      if (btn.closest && btn.closest(ZH_DENY_SEL)) continue;
+      var root = zhAnswerRootOf(btn);
+      if (seen.indexOf(root) >= 0) continue;
+      if (zhRootCollapsed(root)) {
+        seen.push(root);
+        continue;
+      }
+      if (!zhIsCollapseButton(btn)) continue;
+      if (!zhHasLayoutBox(btn)) continue;
+      seen.push(root);
+      targets.push(btn);
+    }
+    return targets;
+  }
+
+  // 只点击回答正文内、当前处于展开态的「收起」按钮；已收起回答直接跳过，
+  // 避免把「展开阅读全文」按钮反向点开。
+  function zhCollapseAllAnswers() {
+    var targets = zhCollectCollapseTargets();
+    for (var i = 0; i < targets.length; i++) {
+      if (targets[i].isConnected) targets[i].click();
+    }
+    return targets.length;
+  }
+
+  function zhAnswerRootsForPage() {
+    var page = zhCurrentPageType();
+    if (page === "question") {
+      var list = document.querySelectorAll(
+        ".QuestionPage .RichContent,.Question-mainColumn .RichContent,[data-wb-zh-main] .RichContent"
+      );
+      if (!list.length) list = document.querySelectorAll("main.App-main .RichContent");
+      return list;
+    }
+    if (page === "feed") {
+      return document.querySelectorAll(
+        ".TopstoryItem .RichContent,.AnswerCard .RichContent,.List-item .RichContent"
+      );
+    }
+    return [];
+  }
+
+  function zhAutoCollapsePass() {
+    if (!zhAutoCollapseActive()) return;
+    var roots = zhAnswerRootsForPage();
+    var targets = [];
+    for (var i = 0; i < roots.length; i++) {
+      var root = roots[i];
+      if (!root || !root.isConnected) continue;
+      if (root.closest && root.closest(ZH_DENY_SEL)) continue;
+      if (root.getAttribute("data-wb-zh-auto-seen") === "1") continue;
+      if (!zhHasLayoutBox(root)) continue;
+      root.setAttribute("data-wb-zh-auto-seen", "1");
+      if (zhRootCollapsed(root)) continue;
+      var btn = zhRootCollapseButton(root, false);
+      if (!btn || !zhHasLayoutBox(btn)) continue;
+      targets.push(btn);
+    }
+    for (var j = 0; j < targets.length; j++) {
+      if (targets[j].isConnected) targets[j].click();
+    }
+  }
+
+  var zhAutoCollapseFrame = wbRafThrottle(function () {
+    wbSafeRun("zhihuWide", zhAutoCollapsePass);
+  });
+
+  function zhAutoCollapseSoon() {
+    if (zhAutoCollapseActive()) zhAutoCollapseFrame();
+  }
+
+  function zhCancelAutoCollapse() {
+    zhAutoCollapseFrame.cancel();
+  }
+
+  function zhClearAutoSeenMarks() {
+    var list = document.querySelectorAll("[data-wb-zh-auto-seen]");
+    for (var i = 0; i < list.length; i++) list[i].removeAttribute("data-wb-zh-auto-seen");
+  }
+
+  function zhCollapseMutationsRelevant(records) {
+    if (!zhAutoCollapseActive()) return false;
+    for (var i = 0; i < records.length; i++) {
+      var rec = records[i];
+      if (!rec || rec.type !== "childList") continue;
+      var nodes = rec.addedNodes || [];
+      for (var j = 0; j < nodes.length; j++) {
+        var node = nodes[j];
+        if (!node || node.nodeType !== 1) continue;
+        if (node.matches && node.matches(ZH_COLLAPSE_WATCH_SEL)) return true;
+        if (node.querySelector && node.querySelector(ZH_COLLAPSE_WATCH_SEL)) return true;
+      }
+    }
+    return false;
+  }
+
+  function zhCommentCollapseButton(root) {
+    if (!root || !root.querySelectorAll) return null;
+    var list = root.querySelectorAll(
+      ".Comments-container button,.ContentItem-actions button,.ContentItem-action button,button.ContentItem-action"
+    );
+    var first = null;
+    for (var i = 0; i < list.length; i++) {
+      var btn = list[i];
+      if (!btn || !btn.isConnected || btn.disabled) continue;
+      if (btn.closest && btn.closest(ZH_DENY_SEL)) continue;
+      var txt = String(btn.textContent || "").replace(/\s+/g, "");
+      if (txt.indexOf("收起评论") < 0) continue;
+      if (zhInViewport(btn)) return btn;
+      if (!first) first = btn;
+    }
+    return first;
+  }
+
+  function zhFindCurrentFeedAnswerRoot() {
+    var sticky = document.querySelector(
+      ".ContentItem-actions.Sticky.RichContent-actions.is-fixed.is-bottom"
+    );
+    if (sticky && zhInViewport(sticky)) {
+      return sticky.closest(".RichContent") ||
+        sticky.closest(".TopstoryItem,.AnswerCard,.List-item,.Card") || sticky;
+    }
+    var list = document.querySelectorAll(".TopstoryItem,.AnswerCard,.List-item");
+    var vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    var mid = vh / 2;
+    var best = null, bestDist = Infinity;
+    for (var i = 0; i < list.length; i++) {
+      var root = list[i];
+      if (!root || (root.closest && root.closest(ZH_DENY_SEL))) continue;
+      var r = root.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0 || r.bottom <= 0 || r.top >= vh) continue;
+      var answerBtn = zhRootCollapseButton(root, true);
+      var commentBtn = zhCommentCollapseButton(root);
+      if (!answerBtn && !commentBtn) continue;
+      var center = (Math.max(r.top, 0) + Math.min(r.bottom, vh)) / 2;
+      var dist = Math.abs(center - mid);
+      if (dist < bestDist) {
+        best = root;
+        bestDist = dist;
+      }
+    }
+    return best;
+  }
+
+  function zhCollapseCurrentVisible() {
+    var root = zhFindCurrentFeedAnswerRoot();
+    if (!root) return false;
+    var did = false;
+    var commentBtn = zhCommentCollapseButton(root);
+    var answerBtn = zhRootCollapseButton(root, true);
+    if (commentBtn) {
+      commentBtn.click();
+      did = true;
+    }
+    if (answerBtn && answerBtn.isConnected) {
+      answerBtn.click();
+      did = true;
+    }
+    return did;
+  }
+
+  function zhWatchDoubleClickCollapse() {
+    var handler = function (e) {
+      if (!e || e.button !== 0 || e.defaultPrevented) return;
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (!hostIs("zhihu.com") || !isModuleEnabledHere("zhihuWide")) return;
+      if (!zhDoubleClickCollapseWanted() || zhCurrentPageType() !== "question") return;
+      var t = e.target;
+      if (!t || !t.closest) return;
+      if (t.closest(ZH_DBLCLICK_IGNORE_SEL) || t.closest(ZH_DENY_SEL)) return;
+      var collapsed = zhCollapseAllAnswers();
+      if (!collapsed) return;
+      try { e.preventDefault(); } catch (err) { /* ignore */ }
+      try {
+        var sel = window.getSelection && window.getSelection();
+        if (sel && sel.removeAllRanges) sel.removeAllRanges();
+      } catch (err) { /* ignore */ }
+      if (typeof toast === "function") toast("已收起 " + collapsed + " 条回答");
+    };
+    document.addEventListener("dblclick", handler, true);
+    return function () {
+      document.removeEventListener("dblclick", handler, true);
+    };
+  }
+
+  function zhWatchSideClickCollapse() {
+    var handler = function (e) {
+      if (!e || e.button !== 0 || e.detail !== 1 || e.defaultPrevented) return;
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (!hostIs("zhihu.com") || !isModuleEnabledHere("zhihuWide")) return;
+      if (!zhSideClickCollapseWanted() || zhCurrentPageType() !== "feed") return;
+      var t = e.target;
+      if (!t || !t.closest) return;
+      if (t.closest(ZH_DBLCLICK_IGNORE_SEL) || t.closest(ZH_DENY_SEL)) return;
+      if (t.closest(".RichContent,.ContentItem,.TopstoryItem,.AnswerCard,.List-item,.Comments-container,.Card,.Topstory-mainColumn")) {
+        return;
+      }
+      if (!t.closest("main.App-main,.Topstory-container,.Topstory,#root,body")) return;
+      if (!zhCollapseCurrentVisible()) return;
+      try { e.preventDefault(); } catch (err) { /* ignore */ }
+    };
+    document.addEventListener("click", handler, true);
+    return function () {
+      document.removeEventListener("click", handler, true);
+    };
+  }
+
   /* ---------------- document-start 早期预注入 ---------------- */
   function zhTryEarlyCss(w) {
     if (!document.head) return false;
@@ -236,14 +628,15 @@
   function zhApplyEarly(m) {
     var root = document.documentElement;
     if (!root) return false;
-    if (m.hideSideNav) zhNavAttr("hide");
-    if (m.cardStyle && !root.hasAttribute("data-wb-zh-card")) {
-      root.setAttribute("data-wb-zh-card", "1");
-    }
+    if (m.hideSideNav) zhNavAttr("boot");
+    zhSyncCardAttrs(m);
+    zhSyncReaderAttrs(m);
     zhSyncQuestionFlag(); // 首屏 SSR 阶段语义类名未出现，宽度 / 头部规则挂在路由标记上
-    wbSafeRun("xueqiuWide", function () { zhSyncSbwVar(); });
+    if (zhCurrentPageType() === "question") {
+      wbSafeRun("zhihuWide", function () { zhSyncSbwVar(); });
+    }
     zhLastRoute = wbRouteKey();
-    return zhTryEarlyCss(m.contentWidth);
+    return zhTryEarlyCss(zhResolveWidthForPage(m, zhCurrentPageType()));
   }
 
   // @run-at document-start：首帧前就写入关键样式（宽度变量 / 左导航隐藏 /

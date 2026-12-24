@@ -1,19 +1,42 @@
   /* ==========================================================
    * 十九、模块：抖音优化（配置命名空间 modules.douyinWide）
    * ----------------------------------------------------------
-   * 左侧导航的「精选 / AI抖音 / 直播 / 放映厅 / 短剧 / 小游戏」各占
-   * 一行，外层行容器统一包着结构 `<行容器><div><div class="tab-xxx">…`。
-   * 只藏链接会留下 40px 空行和 2px 外边距，所以用 :has 精准摘掉行容器；
-   * 对应的语义类名是 tab-discover / tab-aisearch / tab-live / tab-vs /
-   * tab-series / tab-microgame（不是 CSS Module 哈希），每个入口可独立开关。
+   * 左侧导航默认整列隐藏：摘掉 #douyin-navigation（含内部
+   * [data-e2e="douyin-navigation"]），释放固定顶栏 #douyin-header 的左侧偏移
+   * 并让 #douyin-right-container 铺满。关闭整列隐藏后，仍可按语义类名
+   * tab-discover / tab-aisearch / tab-live / tab-vs / tab-series /
+   * tab-microgame（不是 CSS Module 哈希）独立摘掉行容器；外层行容器统一包着
+   * 结构 `<行容器><div><div class="tab-xxx">…`，只藏链接会留下空行和外边距。
    * 视频详情页使用稳定的 data-e2e 契约：隐藏右侧合集 / 推荐列并让左列
    * 填满版心，播放器随列宽等比展开；关闭清爽模式时原样恢复。
+   * 新版详情页右侧面板（#videoSideCard）使用 Semi Tabs 呈现 AI / TA的作品 /
+   * 评论 / 合集：默认隐藏 AI 标签，CSS 优先命中 AI 图标（35×22 viewBox）与
+   * 首个图标标签，文案变体由轻量标记函数在右侧面板内按精确文案打标隐藏，
+   * 其余标签保持可用。
    * 下载 / APP 推广入口与顶部营销入口没有稳定类名，由带过滤的轻量标记
    * 函数按文字识别；共用 body 观察器并只扫描顶部与左侧导航，不扫信息流。
    * 样式在 document-start 预注入，首帧即按最终布局渲染。
    * ========================================================== */
   var DY_WIDE_STYLE_ID = "wb-dy-wide-style";
   var DY_PROMO_ATTR = "data-wb-dy-promo";
+  var DY_AI_ATTR = "data-wb-dy-ai";
+  var DY_AI_PANEL_SEL =
+    "#videoSideCard,#relatedVideoCard,#chapterVideoSideCard,#chapterVideoCard,#layoutSideCard";
+  var DY_AI_KNOWN_TABS = [
+    "TA的作品",
+    "我的作品",
+    "TA的喜欢",
+    "TA的收藏",
+    "收藏夹",
+    "编辑精选",
+    "摘要",
+    "观看历史",
+    "评论",
+    "合集",
+    "短剧",
+    "相关推荐",
+    "热点"
+  ];
   var DY_NAV_TABS = [
     { key: "hideDiscover", name: "tab-discover" },
     { key: "hideAiSearch", name: "tab-aisearch" },
@@ -23,6 +46,7 @@
     { key: "hideGames", name: "tab-microgame" }
   ];
   var DY_DEFAULTS = {
+    hideSideNav: true,
     hideDiscover: true,
     hideAiSearch: true,
     hideLive: true,
@@ -30,9 +54,11 @@
     hideSeries: true,
     hideGames: true,
     videoClean: true,
+    hideRightAi: true,
     hidePromo: true
   };
   var DY_SETTINGS = [
+    { key: "hideSideNav", label: "隐藏整个左侧导航栏", type: "boolean" },
     { key: "hideDiscover", label: "隐藏左侧「精选」", type: "boolean" },
     { key: "hideAiSearch", label: "隐藏左侧「AI抖音」", type: "boolean" },
     { key: "hideLive", label: "隐藏左侧「直播」", type: "boolean" },
@@ -42,6 +68,11 @@
     {
       key: "videoClean",
       label: "视频页清爽模式（隐藏右侧栏并加宽播放器）",
+      type: "boolean"
+    },
+    {
+      key: "hideRightAi",
+      label: "隐藏右侧面板「AI」标签（保留 TA的作品 / 评论 / 合集）",
       type: "boolean"
     },
     {
@@ -73,6 +104,13 @@
   function douyinWideCss(m) {
     m = m || DY_DEFAULTS;
     var rules = [];
+    if (m.hideSideNav !== false) {
+      rules.push('#douyin-navigation,[data-e2e="douyin-navigation"]{display:none!important;}');
+      rules.push(
+        "#douyin-right-container{flex:1 1 auto!important;width:auto!important;min-width:0!important;}"
+      );
+      rules.push("#douyin-header{left:0!important;width:100%!important;}");
+    }
     var rowSelectors = [];
     DY_NAV_TABS.forEach(function (item) {
       if (m[item.key] !== false) rowSelectors.push("div:has(> div > ." + item.name + ")");
@@ -90,6 +128,21 @@
       );
       rules.push('[data-e2e="video-detail"]{padding-right:0!important;}');
     }
+    if (m.hideRightAi !== false) {
+      var aiRoots =
+        "#videoSideCard,#relatedVideoCard,#chapterVideoCard,#layoutSideCard," +
+        "[data-fullscreen-layout-side-card-content]";
+      var logoRules = [];
+      var firstIconRules = [];
+      aiRoots.split(",").forEach(function (root) {
+        logoRules.push(root + ' .semi-tabs-bar > .semi-tabs-tab:has(svg[viewBox="0 0 35 22"])');
+        firstIconRules.push(root + " .semi-tabs-bar > .semi-tabs-tab:first-child:has(svg)");
+      });
+      rules.push(
+        logoRules.join(",") + ',[data-wb-dy-ai="1"]{display:none!important;}'
+      );
+      rules.push(firstIconRules.join(",") + "{display:none!important;}");
+    }
     if (m.hidePromo !== false) {
       rules.push('[data-wb-dy-promo="1"]{display:none!important;}');
     }
@@ -99,6 +152,98 @@
   function douyinPromoWanted() {
     var m = (config && config.modules && config.modules.douyinWide) || DY_DEFAULTS;
     return m.hidePromo !== false;
+  }
+
+  function douyinAiWanted() {
+    var m = (config && config.modules && config.modules.douyinWide) || DY_DEFAULTS;
+    return m.hideRightAi !== false;
+  }
+
+  function douyinAiTabText(tab) {
+    return String((tab && tab.textContent) || "").replace(/\s+/g, "");
+  }
+
+  function douyinAiTabHasLogo(tab) {
+    return !!(tab && tab.querySelector && tab.querySelector('svg[viewBox="0 0 35 22"]'));
+  }
+
+  function douyinAiTabHasKnownSibling(tabs, self) {
+    for (var i = 0; i < tabs.length; i++) {
+      if (tabs[i] === self) continue;
+      var text = douyinAiTabText(tabs[i]);
+      for (var j = 0; j < DY_AI_KNOWN_TABS.length; j++) {
+        if (text.indexOf(DY_AI_KNOWN_TABS[j]) === 0) return true;
+      }
+    }
+    return false;
+  }
+
+  function douyinIsAiTab(tab, isFirst, tabs) {
+    if (douyinAiTabHasLogo(tab)) return true;
+    var text = douyinAiTabText(tab);
+    if (/^AI(抖音|搜索|助手|创作|问答|总结)?$/i.test(text)) return true;
+    return (
+      isFirst &&
+      !text &&
+      !!tab.querySelector("svg,img") &&
+      douyinAiTabHasKnownSibling(tabs, tab)
+    );
+  }
+
+  function douyinMarkRightAi() {
+    if (!document.body) return;
+    var roots = document.querySelectorAll(DY_AI_PANEL_SEL);
+    for (var i = 0; i < roots.length; i++) {
+      var tabs = roots[i].querySelectorAll(".semi-tabs-bar > .semi-tabs-tab");
+      for (var j = 0; j < tabs.length; j++) {
+        if (douyinIsAiTab(tabs[j], j === 0, tabs)) tabs[j].setAttribute(DY_AI_ATTR, "1");
+        else if (tabs[j].getAttribute(DY_AI_ATTR) === "1") tabs[j].removeAttribute(DY_AI_ATTR);
+      }
+    }
+  }
+
+  function douyinRestoreRightAi() {
+    var marked = document.querySelectorAll("[data-wb-dy-ai]");
+    for (var i = 0; i < marked.length; i++) marked[i].removeAttribute(DY_AI_ATTR);
+  }
+
+  function douyinAiNodeRelevant(node) {
+    if (!node || node.nodeType !== 1) return false;
+    if (
+      node.matches &&
+      node.matches(DY_AI_PANEL_SEL + ",.semi-tabs,.semi-tabs-bar,.semi-tabs-tab")
+    ) {
+      return true;
+    }
+    return !!(
+      node.querySelector &&
+      node.querySelector(DY_AI_PANEL_SEL + ",.semi-tabs-bar,.semi-tabs-tab")
+    );
+  }
+
+  function douyinAiMutationsRelevant(records) {
+    if (!records || !records.length) return false;
+    for (var i = 0; i < records.length; i++) {
+      var rec = records[i];
+      if (!rec || (rec.type && rec.type !== "childList")) continue;
+      var t = rec.target;
+      var tel = t && t.nodeType === 1 ? t : t && t.parentElement;
+      if (
+        tel &&
+        tel.matches &&
+        tel.matches(".semi-tabs,.semi-tabs-bar,.semi-tabs-tab")
+      ) {
+        return true;
+      }
+      var lists = [rec.addedNodes, rec.removedNodes];
+      for (var l = 0; l < lists.length; l++) {
+        var nodes = lists[l];
+        for (var k = 0; nodes && k < nodes.length; k++) {
+          if (douyinAiNodeRelevant(nodes[k])) return true;
+        }
+      }
+    }
+    return false;
   }
 
   function douyinFindTopBar() {
@@ -186,6 +331,8 @@
     else removePageStyle(DY_WIDE_STYLE_ID);
     if (m.hidePromo === false) douyinRestorePromo();
     else douyinMarkPromo();
+    if (m.hideRightAi === false) douyinRestoreRightAi();
+    else douyinMarkRightAi();
   }
 
   function douyinPromoMutationsRelevant(records) {
@@ -197,19 +344,27 @@
     });
   }
 
-  var douyinPromoScheduled = wbThrottle(function () {
-    wbSafeRun("douyinWide", douyinMarkPromo);
+  var douyinRefreshScheduled = wbThrottle(function () {
+    wbSafeRun("douyinWide", function () {
+      if (douyinPromoWanted()) douyinMarkPromo();
+      if (douyinAiWanted()) douyinMarkRightAi();
+    });
   }, 400);
 
   function activateDouyinWide() {
     if (!isDouyinHost()) return null;
     applyDouyinWide();
     var offMutation = onBodyMutation(function () {
-      if (douyinPromoWanted()) douyinPromoScheduled();
+      if (douyinPromoWanted()) douyinRefreshScheduled();
     }, douyinPromoMutationsRelevant);
+    var offAiMutation = onBodyMutation(function () {
+      if (douyinAiWanted()) douyinRefreshScheduled();
+    }, douyinAiMutationsRelevant);
     var onReady = function () {
       if (douyinPromoWanted()) wbSafeRun("douyinWide", douyinMarkPromo);
       else wbSafeRun("douyinWide", douyinRestorePromo);
+      if (douyinAiWanted()) wbSafeRun("douyinWide", douyinMarkRightAi);
+      else wbSafeRun("douyinWide", douyinRestoreRightAi);
     };
     if (document.readyState === "loading") {
       document.addEventListener("DOMContentLoaded", onReady, { once: true });
@@ -218,9 +373,11 @@
     }
     return function () {
       offMutation();
-      douyinPromoScheduled.cancel();
+      offAiMutation();
+      douyinRefreshScheduled.cancel();
       document.removeEventListener("DOMContentLoaded", onReady);
       wbSafeRun("douyinWide", douyinRestorePromo);
+      wbSafeRun("douyinWide", douyinRestoreRightAi);
       removePageStyle(DY_WIDE_STYLE_ID);
     };
   }

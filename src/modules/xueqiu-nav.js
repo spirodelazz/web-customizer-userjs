@@ -20,10 +20,26 @@
    * ========================================================== */
   var XQNAV_STYLE_ID = "wb-xq-nav-style";
 
-  // 要摘掉的入口
-  var XQNAV_HIDE = ["行情", "基金", "私募", "我的资产", "创作者中心"];
+  // 可独立开关的导航入口（配置键在模块 settings 中声明）
+  var XQNAV_ENTRIES = [
+    { key: "hideNavMarket", label: "行情" },
+    { key: "hideNavFund", label: "基金" },
+    { key: "hideNavPrivate", label: "私募" },
+    { key: "hideNavAssets", label: "我的资产" },
+    { key: "hideNavCreator", label: "创作者中心" }
+  ];
   // 只在个人导航里出现的标签，仅用于定位导航列本身（不做隐藏）
   var XQNAV_ANCHOR = ["我的消息", "我的资产", "创作者中心"];
+  // 锚点被站点改名时用来兜底识别导航列的已知入口文字（全部入口 + 锚点）
+  var XQNAV_KNOWN = (function () {
+    var base = ["我的消息"].concat(XQNAV_ANCHOR);
+    for (var i = 0; i < XQNAV_ENTRIES.length; i++) base.push(XQNAV_ENTRIES[i].label);
+    var out = [];
+    for (var j = 0; j < base.length; j++) {
+      if (out.indexOf(base[j]) < 0) out.push(base[j]);
+    }
+    return out;
+  })();
 
   var XQNAV_ROW_H = 64;       // 单个入口行的高度上限，超过就是整块容器而不是行
   var XQNAV_TAIL = 12;        // 行文字允许比标签多出的字数（未读数、金额等）
@@ -33,6 +49,7 @@
   var XQNAV_UP = 6;           // 命中文本后向上收集祖先的层数上限
   var XQNAV_TEXT_MAX = 32;    // 超过这个长度不可能是导航入口文字，直接跳过
   var XQNAV_MAX_TEXT_NODES = 20000; // 单次扫描的文本节点上限，防异常长页面拖死
+  var XQNAV_FALLBACK_MAX_HITS = 120; // 兜底扫描每个标签最多处理的命中条目（导航通常靠前）
 
   var xqnavBox = null;      // 最近一次确认的导航列（站点重渲染会换节点，用 isConnected 判活）
   var xqnavFrame = wbRafThrottle(function () {
@@ -112,8 +129,17 @@
     return null;
   }
 
-  // 找导航列：锚点标签的最近公共祖先 + 几何校验
-  function xqnavFindBox() {
+  // 候选导航列校验：尺寸够窄够高、且不位于弹窗 / 浮层内部
+  function xqnavBoxValid(box) {
+    if (!box || box === document.body || box === document.documentElement) return false;
+    if (box.closest && box.closest(XQ_DENY_SEL)) return false;
+    var r = box.getBoundingClientRect();
+    return r.width >= XQNAV_COL_MIN_W && r.width <= XQNAV_COL_MAX_W &&
+      r.height >= XQNAV_COL_MIN_H;
+  }
+
+  // 主定位：锚点标签的最近公共祖先 + 几何校验
+  function xqnavFindBoxByAnchors() {
     var hits = xqnavScanText(document.body, XQNAV_ANCHOR);
     var leaves = [];
     for (var k = 0; k < XQNAV_ANCHOR.length; k++) {
@@ -129,10 +155,73 @@
       box = xqnavCommonAncestor(box, leaves[c]);
       if (!box) return null;
     }
-    if (box === document.body || box === document.documentElement) return null;
-    var r = box.getBoundingClientRect();
-    if (r.width < XQNAV_COL_MIN_W || r.width > XQNAV_COL_MAX_W || r.height < XQNAV_COL_MIN_H) return null;
-    return box;
+    return xqnavBoxValid(box) ? box : null;
+  }
+
+  // 兜底定位：站点改掉「我的消息 / 我的资产 / 创作者中心」里的部分文案时，
+  // 改为收集所有已知入口文字命中的祖先容器，选包含已知入口种类最多、面积最小的窄高列。
+  function xqnavFindBoxByKnown() {
+    var hits = xqnavScanText(document.body, XQNAV_KNOWN);
+    var leavesByLabel = {};
+    var label;
+    var i, k;
+    for (i = 0; i < XQNAV_KNOWN.length; i++) {
+      label = XQNAV_KNOWN[i];
+      // 信息流里也可能出现「基金」等普通文字：只看前若干个命中，避免长页面
+      // 因大量无关文本做 O(n²) 去重与布局读取（导航列通常位于 DOM 前部）
+      var raw = hits[label] || [];
+      if (raw.length > XQNAV_FALLBACK_MAX_HITS) raw = raw.slice(0, XQNAV_FALLBACK_MAX_HITS);
+      leavesByLabel[label] = xqnavLeavesFrom(raw);
+    }
+    var candidates = [];
+    var validCache = [];
+    var isValid = function (el) {
+      for (var v = 0; v < validCache.length; v++) {
+        if (validCache[v].el === el) return validCache[v].ok;
+      }
+      var ok = xqnavBoxValid(el);
+      validCache.push({ el: el, ok: ok });
+      return ok;
+    };
+    var addCandidate = function (el) {
+      if (!el || candidates.indexOf(el) >= 0) return;
+      if (isValid(el)) candidates.push(el);
+    };
+    for (i = 0; i < XQNAV_KNOWN.length; i++) {
+      var leaves = leavesByLabel[XQNAV_KNOWN[i]];
+      for (k = 0; k < leaves.length && candidates.length < 120; k++) {
+        var n = leaves[k];
+        for (var up = 0; n && n !== document.body && up <= XQNAV_UP + 2; up++) {
+          addCandidate(n);
+          n = n.parentElement;
+        }
+      }
+    }
+    var best = null, bestCount = 0, bestArea = Infinity;
+    for (i = 0; i < candidates.length; i++) {
+      var box = candidates[i];
+      var count = 0;
+      for (k = 0; k < XQNAV_KNOWN.length; k++) {
+        var list = leavesByLabel[XQNAV_KNOWN[k]];
+        for (var j = 0; j < list.length; j++) {
+          if (box.contains(list[j])) { count++; break; }
+        }
+      }
+      if (count < 2) continue;
+      var r = box.getBoundingClientRect();
+      var area = r.width * r.height;
+      if (count > bestCount || (count === bestCount && area < bestArea)) {
+        best = box;
+        bestCount = count;
+        bestArea = area;
+      }
+    }
+    return best;
+  }
+
+  // 找导航列：优先锚点，站点改文案后回退到已知入口几何聚类
+  function xqnavFindBox() {
+    return xqnavFindBoxByAnchors() || xqnavFindBoxByKnown();
   }
 
   function xqnavEnsureCss() {
@@ -158,11 +247,21 @@
   // urgent：本轮由 DOM 变化 / 配置变化触发（有真实信号），可以越过退避窗口；
   // 周期任务没有信号，连续找不到时按 3→6→12→15s 退避，避免在未登录的页面上
   // 每 3 秒整页扫一次
+  // 当前应隐藏的入口标签：hideSideNav 是总开关，各入口布尔项默认开启
+  function xqnavActiveLabels() {
+    var m = (config && config.modules && config.modules.xueqiuWide) || {};
+    if (m.hideSideNav === false) return [];
+    var out = [];
+    for (var i = 0; i < XQNAV_ENTRIES.length; i++) {
+      if (m[XQNAV_ENTRIES[i].key] !== false) out.push(XQNAV_ENTRIES[i].label);
+    }
+    return out;
+  }
+
   // 模块关闭、黑名单生效或面板关闭「精简左侧导航」时都不打标
   function xqnavWanted() {
     if (!isModuleEnabledHere("xueqiuWide")) return false;
-    var m = (config && config.modules && config.modules.xueqiuWide) || {};
-    return m.hideSideNav !== false;
+    return xqnavActiveLabels().length > 0;
   }
 
   function xqnavApply(urgent) {
@@ -171,6 +270,7 @@
       xqnavRestore();
       return;
     }
+    var activeLabels = xqnavActiveLabels();
     xqnavEnsureCss();
     if (!xqnavBox || !xqnavBox.isConnected) {
       var now = Date.now();
@@ -188,17 +288,25 @@
       xqnavFindMiss = 0;
       xqnavNextFindAt = 0;
     }
-    // 一次 TreeWalker 同时收集全部隐藏标签，避免每个标签各遍历整棵导航子树
-    var hits = xqnavScanText(xqnavBox, XQNAV_HIDE);
-    for (var i = 0; i < XQNAV_HIDE.length; i++) {
-      var label = XQNAV_HIDE[i];
+    // 一次 TreeWalker 同时收集当前启用的隐藏标签，避免每个标签各遍历整棵导航子树
+    var hits = xqnavScanText(xqnavBox, activeLabels);
+    var keep = [];
+    for (var i = 0; i < activeLabels.length; i++) {
+      var label = activeLabels[i];
       var leaves = xqnavLeavesFrom(hits[label]);
       for (var j = 0; j < leaves.length; j++) {
         var row = xqnavRow(leaves[j], xqnavBox, label);
-        if (row && row.getAttribute("data-wb-xqnav") !== "1") {
+        if (!row) continue;
+        if (keep.indexOf(row) < 0) keep.push(row);
+        if (row.getAttribute("data-wb-xqnav") !== "1") {
           row.setAttribute("data-wb-xqnav", "1");
         }
       }
+    }
+    // 清理不再需要的旧标记（关闭某个入口，或入口文案变化后旧行匹配不到）
+    var marked = document.querySelectorAll("[data-wb-xqnav]");
+    for (var m = 0; m < marked.length; m++) {
+      if (keep.indexOf(marked[m]) < 0) marked[m].removeAttribute("data-wb-xqnav");
     }
   }
 

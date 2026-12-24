@@ -73,14 +73,24 @@ DEFAULT_CONFIG = {
         "biliRandom": {"enabled": True},
         "biliWide": {"enabled": True, "videoWidth": 0, "autoScroll": True},
         "xueqiuWide": {"enabled": True, "middleWidth": 0, "maxWidth": 1000,
+                       "postWidth": 0, "profileWidth": 0, "stockWidth": 0,
                        "jumpGuard": True, "minJump": 1200, "quietMs": 800,
-                       "hideSideNav": True},
+                       "hideSideNav": True,
+                       "hideNavMarket": True, "hideNavFund": True, "hideNavPrivate": True,
+                       "hideNavAssets": True, "hideNavCreator": True,
+                       "readerFontSize": 0, "readerLineHeight": 0},
         "xSidebarHide": {"enabled": True, "mainWidth": 720,
                          "collapseSideNav": True, "hideNavExtras": True},
-        "douyinWide": {"enabled": True, "hideDiscover": True, "hideAiSearch": True,
-                       "hideLive": True, "hideTheater": True, "hideSeries": True,
-                       "hideGames": True, "videoClean": True, "hidePromo": True},
-        "zhihuWide": {"enabled": True, "contentWidth": 850, "hideSideNav": True, "cardStyle": True}
+        "douyinWide": {"enabled": True, "hideSideNav": True, "hideDiscover": True,
+                       "hideAiSearch": True, "hideLive": True, "hideTheater": True,
+                       "hideSeries": True, "hideGames": True, "videoClean": True,
+                       "hideRightAi": True, "hidePromo": True},
+        "zhihuWide": {"enabled": True, "contentWidth": 850,
+                      "questionWidth": 0, "feedWidth": 0, "profileWidth": 0,
+                      "articleWidth": 0, "hideSideNav": True, "doubleClickCollapse": True,
+                      "autoCollapseAnswers": True, "sideClickCollapse": True, "cardStyle": True,
+                      "feedCardStyle": True, "answerCardStyle": True,
+                      "readerFontSize": 0, "readerLineHeight": 0}
     }
 }
 

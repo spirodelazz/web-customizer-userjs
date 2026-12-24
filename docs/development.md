@@ -145,7 +145,7 @@ web-customizer-userjs/
 │       ├── xueqiu-wide.js           雪球优化：隐藏右侧栏并拉宽正文 + 防页面自动跳顶（含 scrollGuard 并入钩子）
 │       ├── xueqiu-nav.js            雪球优化内部子能力：精简左侧导航（随 xueqiuWide 开关生效）
 │       ├── x-sidebar.js             X（推特）隐藏右侧栏（document-start 预注入 + 面板开关）
-│       ├── douyin-wide.js           抖音优化：左侧入口独立精简、视频页清爽、推广隐藏（含旧 douyinNavHide 迁移）
+│       ├── douyin-wide.js           抖音优化：左侧整栏默认隐藏、右侧面板隐藏 AI 标签、入口独立精简、视频页清爽、推广隐藏（含旧 douyinNavHide 迁移）
 │       ├── zhihu-contract.js        知乎结构契约表 / 选择器 / 共享状态 / 几何兜底实例
 │       ├── zhihu-base.css           知乎基础样式（构建时编译为 WB_CSS_ZHIHU_BASE）
 │       ├── zhihu-width.css          知乎动态宽度样式模板（编译为 WB_CSS_ZHIHU_WIDTH）

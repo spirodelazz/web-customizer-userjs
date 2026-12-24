@@ -52,6 +52,7 @@ html,body{margin:0;font:14px/1.5 sans-serif}
 .dlg-main{width:850px;height:500px;background:#fafafa}
 .dlg-side{width:300px;height:500px;background:#f0f0f0}
 aside{position:fixed;left:0;top:60px;width:72px;height:400px}
+#dlg-aside{position:static;left:auto;top:60px;width:auto;height:auto}
 </style></head><body>
 <aside><div><nav><a href="/creator" id="create">创作</a></nav></div></aside>
 <div class="CornerButtons--kanshan" id="kanshan">看山</div>
@@ -62,11 +63,105 @@ aside{position:fixed;left:0;top:60px;width:72px;height:400px}
   <div class="css-side">侧栏</div>
 </div>
 <div role="dialog" aria-modal="true" class="Modal-wrapper" id="dlg">
+  <aside id="dlg-aside"><nav><a href="/dialog">对话框导航</a></nav></aside>
   <div class="dlg-row">
     <div class="dlg-main">弹窗主区</div>
     <div class="dlg-side">弹窗侧区</div>
   </div>
 </div>
+</body></html>"""
+
+ZH_COLLAPSE_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;font:14px/1.5 sans-serif}
+.QuestionPage,.Question-mainColumn{width:850px;margin:0 auto}
+.AnswerCard{border:1px solid #eee;margin-bottom:12px;padding:12px}
+.RichContent{min-height:70px;background:#fff}
+#dlg{margin-top:20px;padding:12px;border:1px solid #ccc}
+</style></head><body>
+<div class="QuestionPage"><div class="Question-mainColumn" id="qmain">
+  <div class="Card AnswerCard" id="ans1"><div class="RichContent" id="rc1">
+    <div class="RichContent-inner" id="ans1-text">回答一正文</div>
+    <div class="ContentItem-actions"><button type="button" class="Button ContentItem-rightButton" id="retract1" data-zop-retract-question>收起</button></div>
+  </div></div>
+  <div class="Card AnswerCard" id="ans2"><div class="RichContent" id="rc2">
+    <div class="RichContent-inner" id="ans2-text">回答二正文</div>
+    <div class="ContentItem-actions"><button type="button" class="Button ContentItem-rightButton" id="retract2a" data-zop-retract-question>收起</button></div>
+    <div class="ContentItem-actions Sticky"><button type="button" class="Button ContentItem-rightButton" id="retract2b" data-zop-retract-question>收起</button></div>
+  </div></div>
+  <div class="Card AnswerCard" id="ans3"><div class="RichContent is-collapsed" id="rc3">
+    <div class="RichContent-inner" id="ans3-text">回答三正文</div>
+    <button type="button" class="Button ContentItem-more" id="more3">展开阅读全文</button>
+  </div></div>
+  <div class="Card AnswerCard" id="ans4"><div class="RichContent" id="rc4">
+    <div class="RichContent-inner" id="ans4-text">回答四正文</div>
+    <button type="button" class="Button ContentItem-more" id="more4">收起</button>
+  </div></div>
+  <button type="button" id="ignore-btn">忽略按钮</button>
+  <input id="ignore-input" value="输入框">
+</div></div>
+<div role="dialog" aria-modal="true" class="Modal-wrapper" id="dlg">
+  <div class="RichContent" id="dlgrc"><div class="RichContent-inner" id="dlg-text">弹窗正文</div>
+  <button type="button" class="ContentItem-more" id="more-dlg" data-zop-retract-question>收起</button></div>
+</div>
+<script>
+window.__moreClicks = [];
+document.querySelectorAll('[data-zop-retract-question], .ContentItem-more').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    window.__moreClicks.push(btn.id);
+    var root = btn.closest('.RichContent');
+    if (root && (btn.hasAttribute('data-zop-retract-question') || btn.textContent.indexOf('收起') >= 0)) {
+      root.classList.add('is-collapsed');
+    }
+  });
+});
+</script>
+</body></html>"""
+
+ZH_FEED_COLLAPSE_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;font:14px/1.5 sans-serif;background:#f5f5f5}
+.Topstory-container{display:flex;justify-content:center;width:100%;min-height:800px}
+.Topstory{width:100%;display:flex;justify-content:center}
+.Topstory-mainColumn{width:694px;padding-top:20px}
+.TopstoryItem{margin-bottom:12px;padding:12px;background:#fff}
+.RichContent{min-height:90px}
+.Comments-container{min-height:40px;margin-top:8px;background:#fafafa}
+</style></head><body>
+<div class="Topstory-container" id="feed-container">
+  <div class="Topstory" id="feed">
+    <div class="Topstory-mainColumn" id="feed-main">
+      <div class="Card TopstoryItem" id="feed-item1">
+        <div class="RichContent" id="feed-rc1">
+          <div class="RichContent-inner" id="feed-text1">推荐回答正文</div>
+          <div class="ContentItem-actions">
+            <button type="button" class="Button ContentItem-action" id="feed-comment1">收起评论</button>
+            <button type="button" class="Button ContentItem-rightButton" id="feed-answer1" data-zop-retract-question>收起</button>
+          </div>
+          <div class="Comments-container" id="feed-comments1">评论区</div>
+        </div>
+      </div>
+      <div class="Card TopstoryItem" id="feed-item2">
+        <div class="RichContent is-collapsed" id="feed-rc2">
+          <div class="RichContent-inner" id="feed-text2">推荐回答二</div>
+          <button type="button" class="Button ContentItem-more" id="feed-more2">展开阅读全文</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+window.__feedClicks = [];
+document.querySelectorAll('[data-zop-retract-question], .ContentItem-more, .ContentItem-action').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    window.__feedClicks.push(btn.id);
+    if (btn.hasAttribute('data-zop-retract-question')) {
+      var root = btn.closest('.RichContent');
+      if (root) root.classList.add('is-collapsed');
+    } else if (btn.textContent.indexOf('收起评论') >= 0) {
+      btn.textContent = '展开评论';
+    }
+  });
+});
+</script>
 </body></html>"""
 
 ZH_NEW_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
@@ -787,7 +882,11 @@ with sync_playwright() as p:
                 sideMark: side.getAttribute('data-wb-zh-side'),
                 sideDisplay: getComputedStyle(side).display,
                 mainW: Math.round(main.getBoundingClientRect().width),
-                pageSide: getComputedStyle(document.querySelector('.css-side')).display
+                pageSide: getComputedStyle(document.querySelector('.css-side')).display,
+                pageRailMark: document.querySelector('body > aside').getAttribute('data-wb-zh-rail'),
+                pageRailVis: getComputedStyle(document.querySelector('body > aside')).visibility,
+                dlgRailMark: document.querySelector('#dlg-aside').getAttribute('data-wb-zh-rail'),
+                dlgRailVis: getComputedStyle(document.querySelector('#dlg-aside')).visibility
               };
             }""")
             check("B1 弹窗内两列布局不被几何扫描误标",
@@ -796,9 +895,116 @@ with sync_playwright() as p:
             check("B2 弹窗侧区保持可见且尺寸不变",
                   st["sideDisplay"] != "none" and abs(st["mainW"] - 850) <= 2, st)
             check("B3 页面正常侧栏仍被隐藏", st["pageSide"] == "none", st)
+            check("B4 左导航仅隐藏已标记的页面导航，弹窗同类 aside 不误伤",
+                  st["pageRailMark"] == "1" and st["pageRailVis"] == "hidden"
+                  and st["dlgRailMark"] is None and st["dlgRailVis"] != "hidden", st)
             ctx.close()
         except Exception as e:  # noqa: BLE001
             check("B 弹窗不误伤", False, repr(e))
+
+        # ---- V: 默认收起 / 双击收起 / 推荐页两侧快捷收起 ----
+        try:
+            ctx, pg = open_page(browser, "www.zhihu.com", "/question/19550225",
+                                ZH_COLLAPSE_HTML, copy.deepcopy(DEFAULT_CONFIG), width=1200)
+            wait_for(pg, "() => window.__moreClicks.length >= 3")
+            st = pg.evaluate("""() => ({
+              clicks: window.__moreClicks.slice(),
+              seen: document.querySelectorAll('[data-wb-zh-auto-seen]').length
+            })""")
+            check("V0 问题页进入后默认自动收起回答，同一回答不重复点击且跳过已收起 / 弹窗",
+                  st["clicks"] == ["retract1", "retract2a", "more4"] and st["seen"] == 4, st)
+
+            pg.evaluate("""() => {
+              window.__moreClicks = [];
+              const root = document.getElementById('rc1');
+              root.classList.remove('is-collapsed');
+              const marker = document.createElement('div');
+              marker.className = 'RichContent-inner';
+              marker.textContent = '用户展开后的内容';
+              root.appendChild(marker);
+            }""")
+            pg.wait_for_timeout(120)
+            clicks = pg.evaluate("() => window.__moreClicks.slice()")
+            check("V0b 用户手动展开已自动处理过的回答后，不会再次被强制收起", clicks == [], clicks)
+            ctx.close()
+
+            cfg = copy.deepcopy(DEFAULT_CONFIG)
+            cfg["modules"]["zhihuWide"]["autoCollapseAnswers"] = False
+            ctx, pg = open_page(browser, "www.zhihu.com", "/question/19550225",
+                                ZH_COLLAPSE_HTML, cfg, width=1200)
+            wait_for(pg, "() => document.documentElement.getAttribute('data-wb-zh-page') === 'question'")
+            pg.wait_for_timeout(200)
+            pg.dblclick("#ans1-text")
+            pg.wait_for_timeout(80)
+            clicks = pg.evaluate("() => window.__moreClicks.slice()")
+            check("V1 双击回答正文收起全部展开态回答，同一回答不重复点击且跳过已收起 / 弹窗",
+                  clicks == ["retract1", "retract2a", "more4"], clicks)
+
+            pg.evaluate("() => { window.__moreClicks = []; }")
+            pg.dblclick("#ignore-input")
+            pg.wait_for_timeout(60)
+            pg.dblclick("#ignore-btn")
+            pg.wait_for_timeout(60)
+            pg.dblclick("#dlg-text")
+            pg.wait_for_timeout(60)
+            clicks = pg.evaluate("() => window.__moreClicks.slice()")
+            check("V2 双击输入框 / 按钮 / 弹窗不触发收起", clicks == [], clicks)
+            ctx.close()
+
+            cfg = copy.deepcopy(DEFAULT_CONFIG)
+            cfg["modules"]["zhihuWide"]["autoCollapseAnswers"] = False
+            cfg["modules"]["zhihuWide"]["doubleClickCollapse"] = False
+            ctx, pg = open_page(browser, "www.zhihu.com", "/question/19550225",
+                                ZH_COLLAPSE_HTML, cfg, width=1200)
+            wait_for(pg, "() => document.documentElement.getAttribute('data-wb-zh-page') === 'question'")
+            pg.wait_for_timeout(200)
+            pg.dblclick("#ans1-text")
+            pg.wait_for_timeout(80)
+            clicks = pg.evaluate("() => window.__moreClicks.slice()")
+            check("V3 面板关闭双击收起设置后不触发", clicks == [], clicks)
+            ctx.close()
+
+            ctx, pg = open_page(browser, "www.zhihu.com", "/",
+                                ZH_FEED_COLLAPSE_HTML, copy.deepcopy(DEFAULT_CONFIG), width=1200)
+            wait_for(pg, "() => window.__feedClicks.length >= 1")
+            clicks = pg.evaluate("() => window.__feedClicks.slice()")
+            check("V4 推荐页默认自动收起展开态回答，不误点评论收起按钮",
+                  clicks == ["feed-answer1"], clicks)
+            ctx.close()
+
+            cfg = copy.deepcopy(DEFAULT_CONFIG)
+            cfg["modules"]["zhihuWide"]["autoCollapseAnswers"] = False
+            ctx, pg = open_page(browser, "www.zhihu.com", "/",
+                                ZH_FEED_COLLAPSE_HTML, cfg, width=1200)
+            wait_for(pg, "() => document.documentElement.getAttribute('data-wb-zh-page') === 'feed'")
+            pg.wait_for_timeout(200)
+            pg.click("#feed-container", position={"x": 40, "y": 300})
+            pg.wait_for_timeout(100)
+            clicks = pg.evaluate("() => window.__feedClicks.slice()")
+            check("V5 推荐页左键单击左侧空白处，先收起当前回答评论再收起回答",
+                  clicks == ["feed-comment1", "feed-answer1"], clicks)
+
+            pg.evaluate("() => { window.__feedClicks = []; }")
+            pg.click("#feed-text1")
+            pg.wait_for_timeout(80)
+            clicks = pg.evaluate("() => window.__feedClicks.slice()")
+            check("V6 点击推荐页回答正文不会触发两侧快捷收起", clicks == [], clicks)
+            ctx.close()
+
+            cfg = copy.deepcopy(DEFAULT_CONFIG)
+            cfg["modules"]["zhihuWide"]["autoCollapseAnswers"] = False
+            cfg["modules"]["zhihuWide"]["sideClickCollapse"] = False
+            ctx, pg = open_page(browser, "www.zhihu.com", "/",
+                                ZH_FEED_COLLAPSE_HTML, cfg, width=1200)
+            wait_for(pg, "() => document.documentElement.getAttribute('data-wb-zh-page') === 'feed'")
+            pg.wait_for_timeout(200)
+            pg.click("#feed-container", position={"x": 40, "y": 300})
+            pg.wait_for_timeout(80)
+            clicks = pg.evaluate("() => window.__feedClicks.slice()")
+            check("V7 面板关闭推荐页两侧快捷收起后不触发", clicks == [], clicks)
+            ctx.close()
+        except Exception as e:  # noqa: BLE001
+            check("V 默认收起 / 双击 / 推荐页快捷收起", False, repr(e))
 
         # ---- C: 模块关闭时样式、标记、布局全部还原 ----
         try:
@@ -1194,6 +1400,77 @@ with sync_playwright() as p:
         except Exception as e:  # noqa: BLE001
             check("K 新版热榜页卡片式排版", False, repr(e))
 
+        # ---- U: 按页宽度、卡片拆分与阅读排版设置 ----
+        try:
+            cfg = copy.deepcopy(DEFAULT_CONFIG)
+            cfg["modules"]["zhihuWide"].update({
+                "contentWidth": 850,
+                "feedWidth": 920,
+                "feedCardStyle": False,
+                "answerCardStyle": True,
+                "readerFontSize": 18,
+                "readerLineHeight": 1.8
+            })
+            ctx, pg = open_page(browser, "www.zhihu.com", "/hot",
+                                ZH_NEWUI_HOT_HTML, cfg, width=1300)
+            wait_for(pg, "() => document.documentElement.getAttribute('data-wb-zh-new') === '1'"
+                         " && !!document.querySelector('#shell[data-wb-zh-shell]')")
+            pg.wait_for_timeout(300)
+            st = pg.evaluate("""() => {
+              const html = document.documentElement;
+              const root = getComputedStyle(html);
+              const item = getComputedStyle(document.querySelector('#hot1'));
+              return {
+                page: html.getAttribute('data-wb-zh-page'),
+                hotW: Math.round(document.querySelector('#hotlist').getBoundingClientRect().width),
+                card: html.getAttribute('data-wb-zh-card'),
+                cardFeed: html.getAttribute('data-wb-zh-card-feed'),
+                cardAnswer: html.getAttribute('data-wb-zh-card-answer'),
+                itemRadius: item.borderRadius,
+                itemBorderTop: item.borderTopWidth,
+                readerFont: html.getAttribute('data-wb-zh-reader-font'),
+                readerLine: html.getAttribute('data-wb-zh-reader-line'),
+                fontVar: root.getPropertyValue('--wb-zh-reader-font-size').trim(),
+                lineVar: root.getPropertyValue('--wb-zh-reader-line-height').trim()
+              };
+            }""")
+            check("U1 热榜按 feedWidth=920 渲染并写入页面分类",
+                  st["page"] == "feed" and abs(st["hotW"] - 920) <= 2, st)
+            check("U2 卡片可拆分：关闭信息流卡片后热榜恢复原样式，回答卡片开关保持独立",
+                  st["card"] == "1" and st["cardFeed"] is None and st["cardAnswer"] == "1"
+                  and st["itemRadius"] != "12px" and st["itemBorderTop"] == "0px", st)
+            check("U3 阅读排版变量仅在配置 > 0 时生效",
+                  st["readerFont"] == "1" and st["readerLine"] == "1"
+                  and st["fontVar"] == "18px" and st["lineVar"] == "1.8", st)
+            ctx.close()
+
+            cfg = copy.deepcopy(DEFAULT_CONFIG)
+            cfg["modules"]["zhihuWide"].update({
+                "contentWidth": 850,
+                "questionWidth": 760,
+                "feedWidth": 920
+            })
+            ctx, pg = open_page(browser, "www.zhihu.com", "/question/1170370671",
+                                ZH_NEWUI_HTML, cfg, width=1200)
+            wait_for(pg, "() => document.documentElement.getAttribute('data-wb-zh-page') === 'question'"
+                         " && !!document.querySelector('#shell[data-wb-zh-shell]')")
+            pg.wait_for_timeout(300)
+            st = pg.evaluate("""() => {
+              const r = document.querySelector('#qmaincol').getBoundingClientRect();
+              return {
+                page: document.documentElement.getAttribute('data-wb-zh-page'),
+                w: Math.round(r.width),
+                x: Math.round(r.left),
+                vw: document.documentElement.clientWidth
+              };
+            }""")
+            check("U4 问题页优先使用 questionWidth=760，不被 feedWidth 影响",
+                  st["page"] == "question" and abs(st["w"] - 760) <= 2
+                  and abs(st["x"] - round((st["vw"] - 760) / 2)) <= 2, st)
+            ctx.close()
+        except Exception as e:  # noqa: BLE001
+            check("U 按页宽度 / 卡片拆分 / 阅读排版", False, repr(e))
+
         # ---- L: 新版问题页顶栏头部保持铺满整行，回答主列按配置宽度居中 ----
         try:
             ctx, pg = open_page(browser, "www.zhihu.com", "/question/2117219070928015648",
@@ -1239,6 +1516,8 @@ with sync_playwright() as p:
                 structure: Object.keys(d.structure || {}),
                 visible: d.structure.visibleQuestionHeader,
                 main: d.structure.mainColumn,
+                pageType: d.route.pageType,
+                summary: d.contractSummary,
                 styles: d.styles,
                 events: (d.events || []).length,
                 flags: d.flags
@@ -1249,6 +1528,10 @@ with sync_playwright() as p:
                   and len(diag["structure"]) >= 10
                   and diag["visible"]["count"] == 1
                   and diag["visible"]["rect"]["x"] == diag["main"]["rect"]["x"]
+                  and diag["pageType"] == "question"
+                  and diag["summary"]["page"] == "question"
+                  and diag["summary"]["groups"]["question"]["hits"] >= 2
+                  and diag["summary"]["relevant"].get("mainColumn") is True
                   and diag["styles"]["base"] and diag["styles"]["dyn"]
                   and diag["events"] >= 1 and diag["flags"]["newUi"] == "1", diag)
             ctx.close()

@@ -122,7 +122,13 @@ html,body{margin:0;font:14px/1.5 sans-serif}
 #dy-left-col{flex:0 1 auto;width:942px;padding-right:20px;box-sizing:border-box}
 #dy-right-col{flex:0 1 auto;width:314px}
 #dy-player{width:100%;height:400px}
+#douyin-header{position:fixed;left:160px;right:0;top:0;height:56px}
+#videoSideCard,#relatedVideoCard{position:fixed;right:0;width:320px}
+#videoSideCard{top:60px}
+#relatedVideoCard{top:140px}
+.semi-tabs-bar{display:flex;gap:8px}
 </style></head><body>
+<div id="douyin-header">顶栏</div>
 <div class="dy-top">
   <input data-e2e="searchbar-input" id="dy-search" style="width:260px;height:38px">
   <div data-e2e="something-button" id="dy-top-diamond">充钻石</div>
@@ -151,6 +157,20 @@ html,body{margin:0;font:14px/1.5 sans-serif}
     <div data-e2e="detail-video-info">视频信息</div>
   </div>
   <div id="dy-right-col"><div data-e2e="related-video" id="dy-related">合集 / 推荐视频</div></div>
+</div>
+<div id="videoSideCard">
+  <div class="semi-tabs-bar" role="tablist">
+    <div class="semi-tabs-tab" id="dy-ai-icon-tab" role="tab"><span><svg viewBox="0 0 35 22" width="35" height="22"></svg></span></div>
+    <div class="semi-tabs-tab" id="dy-works-tab" role="tab">TA的作品</div>
+    <div class="semi-tabs-tab" id="dy-comment-tab" role="tab">评论</div>
+    <div class="semi-tabs-tab" id="dy-mix-tab" role="tab">合集</div>
+  </div>
+</div>
+<div id="relatedVideoCard">
+  <div class="semi-tabs-bar" role="tablist">
+    <div class="semi-tabs-tab" id="dy-ai-text-tab" role="tab">AI抖音</div>
+    <div class="semi-tabs-tab" id="dy-works-tab2" role="tab">TA的作品</div>
+  </div>
 </div>
 </body></html>"""
 
@@ -453,9 +473,20 @@ with sync_playwright() as p:
               };
               const hidden = ['discover', 'aisearch', 'live', 'vs', 'series', 'microgame'];
               const kept = ['recommend', 'follow', 'friend', 'user_self'];
+              const header = document.getElementById('douyin-header').getBoundingClientRect();
+              const side = document.getElementById('dy-side');
+              const sideRect = side.getBoundingClientRect();
               return {
                 hidden: Object.fromEntries(hidden.map(id => [id, row(id)])),
                 kept: Object.fromEntries(kept.map(id => [id, row(id)])),
+                sideDisplay: getComputedStyle(side).display,
+                sideWidth: Math.round(sideRect.width),
+                headerLeft: Math.round(header.left),
+                headerWidth: Math.round(header.width),
+                aiIcon: getComputedStyle(document.getElementById('dy-ai-icon-tab')).display,
+                aiText: getComputedStyle(document.getElementById('dy-ai-text-tab')).display,
+                keptTabs: ['dy-works-tab', 'dy-comment-tab', 'dy-mix-tab', 'dy-works-tab2']
+                  .map(id => getComputedStyle(document.getElementById(id)).display),
                 topPromo: ['diamond', 'client', 'wallpaper'].map(
                   id => getComputedStyle(document.getElementById('dy-top-' + id)).display),
                 topKept: ['notice', 'msg', 'post'].map(
@@ -464,9 +495,11 @@ with sync_playwright() as p:
                   document.getElementById('dy-download-promo')).display
               };
             }""")
-            check("H2 抖音默认：隐藏六个左侧入口与下载 / 顶部营销推广，保留其余导航与功能入口",
-                  all(v["display"] == "none" and v["h"] == 0 for v in dy_state["hidden"].values())
-                  and all(v["display"] != "none" and v["h"] == 40 for v in dy_state["kept"].values())
+            check("H2 抖音默认：隐藏整个左侧导航栏与右侧 AI 标签，保留其余标签及推广隐藏",
+                  dy_state["sideDisplay"] == "none" and dy_state["sideWidth"] == 0
+                  and dy_state["headerLeft"] == 0 and dy_state["headerWidth"] == 1280
+                  and dy_state["aiIcon"] == "none" and dy_state["aiText"] == "none"
+                  and all(d != "none" for d in dy_state["keptTabs"])
                   and all(d == "none" for d in dy_state["topPromo"])
                   and all(d != "none" for d in dy_state["topKept"])
                   and dy_state["downloadDisplay"] == "none",
@@ -488,32 +521,44 @@ with sync_playwright() as p:
               promo.style.cssText = 'position:fixed;left:0;bottom:44px;width:160px;height:44px';
               promo.textContent = '手机随时看更方便';
               document.getElementById('dy-side').appendChild(promo);
+              const panel = document.createElement('div');
+              panel.id = 'chapterVideoCard';
+              panel.innerHTML = '<div class="semi-tabs-bar" role="tablist">' +
+                '<div class="semi-tabs-tab" id="dy-ai-late-tab" role="tab">AI</div>' +
+                '<div class="semi-tabs-tab" role="tab">评论</div></div>';
+              document.body.appendChild(panel);
             }""")
             pg.wait_for_timeout(700)
             late_state = pg.evaluate("""() => ({
               top: ['diamond2', 'client2', 'wallpaper2'].map(
                 id => getComputedStyle(document.getElementById('dy-top-' + id)).display),
               download: getComputedStyle(
-                document.getElementById('dy-download-promo-late')).display
+                document.getElementById('dy-download-promo-late')).display,
+              aiLate: getComputedStyle(document.getElementById('dy-ai-late-tab')).display
             })""")
-            check("H2b 抖音延迟渲染推广入口：节流重扫后自动隐藏",
+            check("H2b 抖音延迟渲染推广入口与右侧 AI 标签：节流重扫后自动隐藏",
                   all(d == "none" for d in late_state["top"])
-                  and late_state["download"] == "none",
+                  and late_state["download"] == "none"
+                  and late_state["aiLate"] == "none",
                   late_state)
             ctx.close()
 
             cfg = copy.deepcopy(DEFAULT_CONFIG)
+            cfg["modules"]["douyinWide"]["hideSideNav"] = False
             cfg["modules"]["douyinWide"]["hideLive"] = False
             cfg["modules"]["douyinWide"]["hideGames"] = False
             ctx, pg = open_page(browser, "www.douyin.com", DOUYIN_HTML, DOUYIN, cfg,
                                 path="/jingxuan")
             partial = pg.evaluate("""() => ({
+              side: getComputedStyle(document.getElementById('dy-side')).display,
+              headerLeft: Math.round(document.getElementById('douyin-header').getBoundingClientRect().left),
               discover: getComputedStyle(document.getElementById('dy-row-discover')).display,
               live: getComputedStyle(document.getElementById('dy-row-live')).display,
               microgame: getComputedStyle(document.getElementById('dy-row-microgame')).display
             })""")
-            check("H3 抖音左侧入口独立开关：关闭直播 / 小游戏后仅对应入口恢复",
-                  partial["discover"] == "none"
+            check("H3 关闭整栏隐藏后：左侧入口独立开关生效，关闭直播 / 小游戏仅对应入口恢复",
+                  partial["side"] != "none" and partial["headerLeft"] == 160
+                  and partial["discover"] == "none"
                   and partial["live"] != "none" and partial["microgame"] != "none",
                   partial)
             ctx.close()
@@ -527,6 +572,9 @@ with sync_playwright() as p:
               return {
                 rows: hidden.map(id => getComputedStyle(
                   document.getElementById('dy-row-' + id)).display),
+                side: getComputedStyle(document.getElementById('dy-side')).display,
+                aiIcon: getComputedStyle(document.getElementById('dy-ai-icon-tab')).display,
+                aiText: getComputedStyle(document.getElementById('dy-ai-text-tab')).display,
                 promo: ['diamond', 'client', 'wallpaper'].map(
                   id => getComputedStyle(document.getElementById('dy-top-' + id)).display),
                 download: getComputedStyle(
@@ -536,6 +584,8 @@ with sync_playwright() as p:
             }""")
             check("H4 抖音模块关闭：移除样式并恢复全部入口与推广区域",
                   all(d != "none" for d in restore["rows"])
+                  and restore["side"] != "none"
+                  and restore["aiIcon"] != "none" and restore["aiText"] != "none"
                   and all(d != "none" for d in restore["promo"])
                   and restore["download"] != "none"
                   and not restore["hasStyle"],
@@ -582,23 +632,31 @@ with sync_playwright() as p:
                   id => getComputedStyle(document.getElementById('dy-top-' + id)).display),
                 download: getComputedStyle(
                   document.getElementById('dy-download-promo')).display,
+                aiIcon: getComputedStyle(document.getElementById('dy-ai-icon-tab')).display,
+                aiText: getComputedStyle(document.getElementById('dy-ai-text-tab')).display,
+                works: getComputedStyle(document.getElementById('dy-works-tab')).display,
                 marked: document.querySelectorAll('[data-wb-dy-promo]').length
               };
             }""")
-            check("H6 抖音视频页清爽 / 推广隐藏关闭后：恢复右侧栏、原列宽与全部推广入口",
+            check("H6 抖音视频页清爽 / 推广隐藏关闭后：恢复右侧栏、原列宽与全部推广入口，AI 标签仍隐藏",
                   opt_state["rightDisplay"] != "none"
                   and abs(opt_state["left"]["w"] - 942) <= 2
                   and abs(opt_state["right"]["w"] - 314) <= 2
+                  and opt_state["aiIcon"] == "none" and opt_state["aiText"] == "none"
+                  and opt_state["works"] != "none"
                   and all(d != "none" for d in opt_state["promo"])
                   and opt_state["download"] != "none"
                   and opt_state["marked"] == 0, opt_state)
             ctx.close()
 
             ctx, pg = open_page(browser, "live.douyin.com", DOUYIN_HTML, DOUYIN)
-            live_hidden = pg.evaluate("""() => ['discover', 'aisearch', 'live', 'vs', 'series', 'microgame']
-              .map(id => getComputedStyle(document.getElementById('dy-row-' + id)).display)""")
+            live_hidden = pg.evaluate("""() => ({
+              side: getComputedStyle(document.getElementById('dy-side')).display,
+              ai: getComputedStyle(document.getElementById('dy-ai-icon-tab')).display
+            })""")
             check("H7 抖音专版：douyin.com 子域名同样生效",
-                  all(d == "none" for d in live_hidden), live_hidden)
+                  live_hidden["side"] == "none" and live_hidden["ai"] == "none",
+                  live_hidden)
             ctx.close()
         except Exception as e:
             check("H 抖音专版流程", False, str(e))

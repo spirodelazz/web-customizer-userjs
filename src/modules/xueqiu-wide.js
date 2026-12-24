@@ -226,17 +226,40 @@
   var XQ_MAX_WIDTH_DEFAULT = 1000;   // ≈ 雪球自身版心宽度，隐藏侧栏后比原 680 宽但不变形
   var XQ_MIDDLE_MIN = 300;           // 中间栏宽度低于此值等同「拉满」（面板标签已写明）
   var XQ_CAP_MIN = 400;              // 正文最大宽度低于此值等同「不限」
-  // 被我们拉宽的两类主栏：几何兜底标记的、以及用户主页按类名放开的
+  // 被我们拉宽的主栏：几何兜底标记的、用户主页 / 个股页按类名放开的，
+  // 以及精确类名页（匿名首页 / 帖子详情 / 登录版首页）的主内容列。
   var XQ_MAIN_SEL = '[data-wb-xq-main],' +
     '[data-wb-xq-scope][class*="profiles__main__container"] > div:not([class*="profiles__side"]),' +
-    '[data-wb-xq-scope] [class*="stock__main"]';
+    '[data-wb-xq-scope] [class*="stock__main"],' +
+    '[data-wb-xq-scope] [class*="home__col--lf"],' +
+    '[data-wb-xq-scope] [class*="article__main"]';
+  // 帖子正文与信息流正文：仅在用户主动设置字号 / 行高时输出规则
+  var XQ_READER_SEL = '[data-wb-xq-scope] [class*="timeline__item__content"],' +
+    '[data-wb-xq-scope] [class*="timeline__item__forward__content"],' +
+    '[data-wb-xq-scope] .content--detail,' +
+    '[data-wb-xq-scope] [class*="article__main"] [class*="article__bd"],' +
+    '[data-wb-xq-scope] [class*="article__main"] [class*="article__content"]';
+
+  // 当前页生效的版心宽度：按页面类型优先取覆盖值，未设置（0 / <400）则跟随全局
+  function xqResolveCap(m) {
+    var cap = parseFloat(m.maxWidth);
+    if (isNaN(cap)) cap = XQ_MAX_WIDTH_DEFAULT;
+    var kind = xqPageKind(location.pathname);
+    var key = kind === "post" ? "postWidth"
+      : kind === "profile" ? "profileWidth"
+      : kind === "stock" ? "stockWidth" : "";
+    if (key) {
+      var ov = parseFloat(m[key]);
+      if (!isNaN(ov) && ov > XQ_CAP_MIN) return ov;
+    }
+    return cap;
+  }
 
   function updateXqDynCss() {
     if (!document.head) return;
     var m = (config && config.modules.xueqiuWide) || {};
     var w = parseFloat(m.middleWidth);
-    var cap = parseFloat(m.maxWidth);
-    if (isNaN(cap)) cap = XQ_MAX_WIDTH_DEFAULT;
+    var cap = xqResolveCap(m);
     var sel = '[data-wb-xq-scope] [class*="user__col--middle"]';
     var mid = (w > XQ_MIDDLE_MIN)
       ? sel + '{width:' + w + 'px!important;max-width:none!important;flex:0 0 auto!important;float:none!important;}'
@@ -246,8 +269,29 @@
       ? XQ_MAIN_SEL + '{max-width:' + cap + 'px!important;' +
         'margin-left:auto!important;margin-right:auto!important;}'
       : XQ_MAIN_SEL + '{max-width:none!important;}';
-    var css = mid + "\n" + capCss;
-    if (xqDynStyle && xqDynStyle.__wbCss === css && document.head.contains(xqDynStyle)) return;
+    // 登录版首页中间栏单独限宽：站点用 margin-left:180px 避让左侧固定导航，
+    // 不能和普通主栏一样加 auto 外边距（否则正文会滑到导航底下）
+    var midCap = (cap > XQ_CAP_MIN)
+      ? sel + '{max-width:' + cap + 'px!important;}' : '';
+    var extra = [];
+    var readerFont = parseFloat(m.readerFontSize);
+    var readerLine = parseFloat(m.readerLineHeight);
+    if (readerFont > 0) {
+      extra.push(XQ_READER_SEL + '{font-size:' + readerFont + 'px!important;}');
+    }
+    if (readerLine > 0) {
+      extra.push(XQ_READER_SEL + '{line-height:' + readerLine + '!important;}');
+    }
+    var css = [mid, midCap, capCss].concat(extra).join("\n");
+    if (xqDynStyle && xqDynStyle.__wbCss === css && document.head.contains(xqDynStyle)) {
+      // 基样式若被站点移除后重建会排到动态样式后面，同优先级下会盖掉版心规则；
+      // 发现顺序反了就搬回基样式之后
+      var baseStyle = document.getElementById(XQ_STYLE_ID);
+      if (baseStyle && (baseStyle.compareDocumentPosition(xqDynStyle) & 2)) {
+        document.head.appendChild(xqDynStyle);
+      }
+      return;
+    }
     if (!xqDynStyle || !document.head.contains(xqDynStyle)) {
       xqDynStyle = document.createElement("style");
       xqDynStyle.id = XQ_DYN_ID;
@@ -325,7 +369,9 @@
     guardLastH = document.documentElement.scrollHeight || 0;
     cancelGuardRestore();
     document.addEventListener("click", guardMarkUserAct, true);
-    document.addEventListener("keydown", guardMarkUserAct, true);
+    document.addEventListener("keydown", guardOnKeydown, true);
+    document.addEventListener("wheel", guardOnUserScrollIntent, { passive: true });
+    document.addEventListener("touchstart", guardOnUserScrollIntent, { passive: true });
     // 左侧导航精简属于同一模块能力，随模块一起注册周期任务 / 变更订阅
     var offNav = activateXqNav();
     var offResize = observeLayoutResize(function () {
@@ -355,7 +401,9 @@
       offTask();
       offMutation();
       document.removeEventListener("click", guardMarkUserAct, true);
-      document.removeEventListener("keydown", guardMarkUserAct, true);
+      document.removeEventListener("keydown", guardOnKeydown, true);
+      document.removeEventListener("wheel", guardOnUserScrollIntent, { passive: true });
+      document.removeEventListener("touchstart", guardOnUserScrollIntent, { passive: true });
       cancelXqWideSchedule();
       cancelGuardRestore();
       wbSafeRun("xueqiuWide", function () {
@@ -370,16 +418,20 @@
    * scrollTop 夹回 0 —— 页面「自己跳回顶部」，全过程没有任何 scrollTo /
    * scrollTop 赋值，油猴侧无法提前拦截，只能事后还原。判定条件（全部满足
    * 才动手）：
-   *   1) 一次滚动里位置下坠超过跳顶阈值（默认 1200px）且落到顶部 60px 内；
-   *   2) 文档高度同时塌陷了「下坠距离的一半」以上——这是区分「站点重渲染」
-   *      与「用户把滚动条拖到顶部 / 惯性回弹」的唯一可靠信号：后者位置同样
-   *      一次归零，但文档高度不变，不该被抢回来；
+   *   1) 一次滚动里位置下坠超过跳顶阈值（默认 1200px）；落到顶部 60px 内，
+   *      或长信息流虚拟化导致的非零落点（部分回退）；
+   *   2) 文档高度同时塌陷：回到顶部要求「下坠距离的一半」以上，非零落点要求
+   *      「下坠距离的 80% 且至少 1200px」——这是区分「站点重渲染」与「用户把
+   *      滚动条拖回顶部 / 惯性回弹」的唯一可靠信号：后者位置同样一次归零，
+   *      但文档高度不变，不该被抢回来；
    *   3) 不是我们自己（悬浮球/菜单）发起的回顶（guardSelfAt）；
-   *   4) 最近静默时间（默认 800ms）内用户没点过任何东西（排除站点自带的回顶按钮）；
+   *   4) 最近静默时间（默认 800ms）内用户没按过 Home / 点过明确的回顶控件；
+   *      普通点赞 / 展开等点击不再抑制还原；
    *   5) 地址没变（排除跳转与 SPA 路由切换）；
    *   6) 页面可见。
    * 还原最多重试约 1.2s：站点重渲染期间文档高度可能暂时为 0，一次性
-   * scrollTo 会被夹住，必须等内容恢复后再补位。
+   * scrollTo 会被夹住，必须等内容恢复后再补位；重试期间用户滚轮 / 触摸 / 按键
+   * 操作会立刻取消还原，避免和用户抢滚动条。
    * ========================================================== */
   var guardLastY = 0;       // 上一次已知滚动位置
   var guardLastH = 0;       // 上一次已知文档高度（判定是否真的塌陷）
@@ -427,6 +479,16 @@
     })();
   }
 
+  // 用户在自己的滚动行为里（滚轮 / 触摸 / 方向键）立刻放弃还原，
+  // 否则站点内容还没恢复时，游客侧会连续 1.2s 反复 scrollTo 把用户拽回去
+  function guardAbortByUser() {
+    if (!guardBusy && !guardRestoreTimer) return;
+    cancelGuardRestore();
+    guardLastY = window.pageYOffset || document.documentElement.scrollTop || 0;
+    guardLastH = document.documentElement.scrollHeight || 0;
+    guardLastHref = location.href;
+  }
+
   function guardOnScroll() {
     // 生效判定必须排在读布局之前：scroll 事件在每个站点、每次滚动都会分发到这里，
     // 而 documentElement.scrollHeight 是一次强制布局计算。判定放在后面，等于让
@@ -442,22 +504,145 @@
     var prevY = guardLastY, prevH = guardLastH;
     guardLastY = y; guardLastH = h;
     if (location.href !== guardLastHref) { guardLastHref = location.href; return; }
-    var dropY = prevY - y;
-    if (dropY < minJump || y > 60) return;                  // 不是「一大截直接归零」
-    // 文档高度没跟着塌陷 → 是用户把滚动条拖回顶部或惯性回弹，不能抢
-    if (prevH - h < Math.max(600, dropY * 0.5)) return;
+    // 位置下坠 + 文档高度同步塌陷才认定是站点重渲染（阈值判定在纯函数里，可单测）
+    if (!xqJumpShouldRestore(prevY, y, prevH, h, minJump)) return;
     if (Date.now() - guardSelfAt < 2000) return;            // 我们自己的回顶
-    if (Date.now() - guardLastActAt < quietMs) return;      // 用户刚点过/按过键（多为站内回顶按钮、Home 键）
+    if (Date.now() - guardLastActAt < quietMs) return;      // 用户刚按过 Home / 点过回顶控件
     guardTripped++;
     wbDebug("xueqiuWide", "阻止页面自动跳顶", { fromY: prevY, heightDrop: prevH - h });
     guardRestore(prevY);
     if (guardTripped === 1) toast("已阻止页面自动跳回顶部");
   }
 
-  // 点击与按键视为「用户主动操作」：站内自带回顶按钮、Home / Ctrl+Home
-  // 都会让位置一次性归零，这些都不该被还原（监听随模块激活挂上、停用撤下）
-  function guardMarkUserAct() {
-    guardLastActAt = Date.now();
+  // 只有「明确想回到顶部」的操作才进入静默：Home / Ctrl+Home，或点了文字 /
+  // 语义类名明确的回顶控件。普通点击（点赞 / 展开 / 评论）不应让防跳顶失效
+  function guardIsTopIntent(e) {
+    if (!e) return false;
+    if (e.type === "keydown") return e.key === "Home";
+    var t = e.target;
+    var el = t && t.nodeType === 1 ? t : (t && t.parentElement);
+    var btn = el && el.closest ? el.closest("a,button,[role='button']") : null;
+    if (!btn) return false;
+    var txt = String(btn.textContent || "").replace(/\s+/g, "");
+    if (txt.indexOf("顶部") >= 0 && txt.length <= 16) return true;
+    var meta = [
+      btn.id, btn.className, btn.getAttribute("title"), btn.getAttribute("aria-label")
+    ].join(" ");
+    return /(back[-_ ]?to[-_ ]?top|go[-_ ]?top|scroll[-_ ]?top|return[-_ ]?top)/i.test(meta);
+  }
+
+  function guardMarkUserAct(e) {
+    if (guardIsTopIntent(e)) guardLastActAt = Date.now();
+  }
+
+  function guardOnKeydown(e) {
+    if (guardBusy) guardAbortByUser();
+    guardMarkUserAct(e);
+  }
+
+  function guardOnUserScrollIntent() {
+    if (guardBusy) guardAbortByUser();
+  }
+
+  /* ---------------- 面板诊断动作：输出布局 / 导航 / 防跳顶状态 ---------------- */
+  function xqRectBrief(el) {
+    if (!el) return null;
+    var r = el.getBoundingClientRect();
+    return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
+  }
+
+  function xqCollectDiag() {
+    var m = (config && config.modules && config.modules.xueqiuWide) || {};
+    var kind = xqPageKind(location.pathname);
+    var mainSel = "[data-wb-xq-main]," +
+      "[data-wb-xq-scope][class*=\"profiles__main__container\"] > div:not([class*=\"profiles__side\"])," +
+      "[data-wb-xq-scope] [class*=\"stock__main\"]," +
+      "[data-wb-xq-scope] [class*=\"home__col--lf\"]," +
+      "[data-wb-xq-scope] [class*=\"article__main\"]";
+    var mainEl = null;
+    try { mainEl = document.querySelector(mainSel); } catch (e) { mainEl = null; }
+    var mainRect = xqRectBrief(mainEl);
+    var mainStyle = null;
+    try {
+      if (mainEl) {
+        var cs = getComputedStyle(mainEl);
+        mainStyle = { display: cs.display, maxWidth: cs.maxWidth };
+      }
+    } catch (e) { mainStyle = null; }
+    var sides = document.querySelectorAll(
+      "[class*=\"stock__side\"],[class*=\"profiles__side\"],[class*=\"user__col--right\"]," +
+      "[class*=\"user__col--rt\"],[class*=\"home__col--rt\"],[data-wb-xq-side]");
+    var visibleSides = 0;
+    for (var i = 0; i < sides.length; i++) {
+      var r = sides[i].getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && getComputedStyle(sides[i]).display !== "none") visibleSides++;
+    }
+    var settings = {};
+    for (var k in m) {
+      if (Object.prototype.hasOwnProperty.call(m, k)) settings[k] = m[k];
+    }
+    return {
+      time: new Date().toISOString(),
+      url: location.href,
+      version: wbVersion(),
+      viewport: {
+        innerWidth: window.innerWidth || 0,
+        clientWidth: document.documentElement ? document.documentElement.clientWidth : 0,
+        devicePixelRatio: window.devicePixelRatio || 1
+      },
+      page: { kind: kind, pathname: location.pathname, effectiveCap: xqResolveCap(m) },
+      module: {
+        enabledHere: isModuleEnabledHere("xueqiuWide"),
+        settings: settings
+      },
+      layout: {
+        scope: xqScopeEl ? {
+          connected: xqScopeEl.isConnected,
+          className: String(xqScopeEl.className || "").slice(0, 120),
+          rect: xqRectBrief(xqScopeEl)
+        } : null,
+        main: { className: mainEl ? String(mainEl.className || "").slice(0, 120) : null,
+                rect: mainRect, style: mainStyle },
+        visibleSides: visibleSides,
+        marks: {
+          scope: document.querySelectorAll("[data-wb-xq-scope]").length,
+          side: document.querySelectorAll("[data-wb-xq-side]").length,
+          main: document.querySelectorAll("[data-wb-xq-main]").length,
+          done: document.querySelectorAll("[data-wb-xq-done]").length,
+          home: document.querySelectorAll("[data-wb-xq-home]").length
+        },
+        styles: {
+          base: !!document.getElementById(XQ_STYLE_ID),
+          dyn: !!document.getElementById(XQ_DYN_ID)
+        }
+      },
+      nav: {
+        activeLabels: typeof xqnavActiveLabels === "function" ? xqnavActiveLabels() : [],
+        boxConnected: !!(xqnavBox && xqnavBox.isConnected),
+        box: xqRectBrief(xqnavBox),
+        marks: document.querySelectorAll("[data-wb-xqnav]").length
+      },
+      guard: {
+        busy: guardBusy,
+        tripped: guardTripped,
+        lastY: guardLastY,
+        lastH: guardLastH,
+        lastActAt: guardLastActAt
+      }
+    };
+  }
+
+  function xqLogDiag() {
+    var snap = xqCollectDiag();
+    var txt = JSON.stringify(snap, null, 1);
+    try { console.log("[网页助手][雪球诊断]\n" + txt); } catch (e) { /* ignore */ }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        var p = navigator.clipboard.writeText(txt);
+        if (p && p.catch) p.catch(function () { /* ignore */ });
+      }
+    } catch (e) { /* ignore */ }
+    return snap;
   }
 
   defineModule({
@@ -465,11 +650,21 @@
     label: "雪球优化（隐藏右侧栏 / 精简左侧导航 / 防跳顶）",
     icon: "📈",
     hosts: ["xueqiu.com"],
-    // middleWidth：登录版首页中间栏宽度，0 = 自动拉满
-    // maxWidth：拉宽后正文的版心宽度，0 = 不限制（拉满容器）
+    // middleWidth：登录版首页中间栏宽度，0 = 自动拉满（只作用于 user__col--middle）
+    // maxWidth：全局版心宽度，0 = 不限制（拉满容器）
+    // postWidth / profileWidth / stockWidth：按页面类型覆盖版心，0 = 跟随全局
     // jumpGuard / minJump / quietMs：防页面自动跳顶开关与判定阈值（默认 1200px / 800ms）
-    // hideSideNav：精简左侧导航（原独立 xueqiuNav 模块并入后的开关）
-    defaults: { middleWidth: 0, maxWidth: 1000, jumpGuard: true, minJump: 1200, quietMs: 800, hideSideNav: true },
+    // hideSideNav：精简左侧导航总开关（原独立 xueqiuNav 模块并入后的开关）
+    // hideNav*：各导航入口独立开关；readerFontSize / readerLineHeight：阅读排版（0 = 站点默认）
+    defaults: {
+      middleWidth: 0, maxWidth: 1000,
+      postWidth: 0, profileWidth: 0, stockWidth: 0,
+      jumpGuard: true, minJump: 1200, quietMs: 800,
+      hideSideNav: true,
+      hideNavMarket: true, hideNavFund: true, hideNavPrivate: true,
+      hideNavAssets: true, hideNavCreator: true,
+      readerFontSize: 0, readerLineHeight: 0
+    },
     migrate: function (m, ctx) {
       // 旧版独立 xueqiuNav 模块（2.36 前）的开关 / 黑名单并入 hideSideNav，已有新键优先
       var nav = ctx.legacyModules && ctx.legacyModules.xueqiuNav;
@@ -506,11 +701,24 @@
     settings: [
       // 拉宽后正文的版心宽度：容器是流式宽度时不设上限会让文字顶到屏幕两侧。
       // 两个下限（300 / 400）与 updateXqDynCss 里的判定共用同一组常量
-      { key: "middleWidth", label: "中间栏宽度 (px，0=拉满，≥300 生效)：", min: 0, max: 1600, step: 10 },
-      { key: "maxWidth", label: "正文最大宽度 (px，0=不限，≥400 生效)：", min: 0, max: 2400, step: 50 },
+      { key: "middleWidth", label: "登录版首页中间栏宽度 (px，0=自动拉满，≥300 生效)：", min: 0, max: 1600, step: 10 },
+      { key: "maxWidth", label: "正文最大宽度 / 全局版心 (px，0=不限，≥400 生效)：", min: 0, max: 2400, step: 50 },
+      { key: "postWidth", label: "帖子详情页宽度覆盖 (px，0=跟随全局，≥400 生效)：", min: 0, max: 2400, step: 50 },
+      { key: "profileWidth", label: "用户主页宽度覆盖 (px，0=跟随全局，≥400 生效)：", min: 0, max: 2400, step: 50 },
+      { key: "stockWidth", label: "个股 / 指数页宽度覆盖 (px，0=跟随全局，≥400 生效)：", min: 0, max: 2400, step: 50 },
       { key: "jumpGuard", label: "防页面自动跳顶", type: "boolean" },
       { key: "minJump", label: "跳顶判定下坠阈值 (px)：", min: 400, max: 8000, step: 100 },
-      { key: "quietMs", label: "点击 / 按键后静默 (ms)：", min: 0, max: 3000, step: 100 },
-      { key: "hideSideNav", label: "精简左侧导航（隐藏行情 / 基金 / 私募 / 我的资产 / 创作者中心）", type: "boolean" }
+      { key: "quietMs", label: "回顶操作后静默 (ms，仅 Home / 回顶按钮)：", min: 0, max: 3000, step: 100 },
+      { key: "hideSideNav", label: "精简左侧导航（总开关）", type: "boolean" },
+      { key: "hideNavMarket", label: "隐藏左侧导航「行情」", type: "boolean" },
+      { key: "hideNavFund", label: "隐藏左侧导航「基金」", type: "boolean" },
+      { key: "hideNavPrivate", label: "隐藏左侧导航「私募」", type: "boolean" },
+      { key: "hideNavAssets", label: "隐藏左侧导航「我的资产」", type: "boolean" },
+      { key: "hideNavCreator", label: "隐藏左侧导航「创作者中心」", type: "boolean" },
+      { key: "readerFontSize", label: "阅读正文字号 (px，0=默认，1–24 生效)：", min: 0, max: 24, step: 1 },
+      { key: "readerLineHeight", label: "阅读正文行高倍率 (0=默认，如 1.8)：", min: 0, max: 3, step: 0.1 }
+    ],
+    actions: [
+      { id: "diag", label: "输出雪球布局诊断（Console + 剪贴板）", run: function () { xqLogDiag(); } }
     ]
   });

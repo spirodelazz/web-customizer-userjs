@@ -48,6 +48,8 @@ function loadSandbox(store, file) {
       "  globalThis.__wbNormalizeConfig = normalizeConfig;",
       "  globalThis.__wbMigrateLegacy = migrateLegacy;",
       "  globalThis.__wbLoadConfig = loadConfig;",
+      "  globalThis.__wbZhClassifyRoute = typeof zhClassifyRoute === 'function' ? zhClassifyRoute : null;",
+      "  globalThis.__wbZhResolveWidthForPage = typeof zhResolveWidthForPage === 'function' ? zhResolveWidthForPage : null;",
       "  globalThis.__wbBiliWideCss = typeof biliWideCss === 'function' ? biliWideCss : null;",
       "  globalThis.__wbDouyinWideCss = typeof douyinWideCss === 'function' ? douyinWideCss : null;",
       "})();",
@@ -113,6 +115,128 @@ test("构建产物：知乎布尔设置声明与默认值一致", () => {
   assert.equal(card.type, "boolean");
   assert.equal(zh.defaults.hideSideNav, true);
   assert.equal(zh.defaults.cardStyle, true);
+});
+
+test("构建产物：知乎页面宽度 / 卡片拆分 / 阅读设置默认值", () => {
+  const defs = loadVariant("web-customizer-zhihu.user.js").__wbDefs;
+  const zh = defs.find((d) => d.id === "zhihuWide");
+  for (const key of ["questionWidth", "feedWidth", "profileWidth", "articleWidth"]) {
+    assert.equal(zh.defaults[key], 0, key + " 默认跟随全局");
+  }
+  assert.equal(zh.defaults.feedCardStyle, true);
+  assert.equal(zh.defaults.answerCardStyle, true);
+  assert.equal(zh.defaults.doubleClickCollapse, true);
+  assert.equal(zh.defaults.autoCollapseAnswers, true);
+  assert.equal(zh.defaults.sideClickCollapse, true);
+  assert.equal(zh.settings.find((s) => s.key === "doubleClickCollapse").type, "boolean");
+  assert.equal(zh.settings.find((s) => s.key === "autoCollapseAnswers").type, "boolean");
+  assert.equal(zh.settings.find((s) => s.key === "sideClickCollapse").type, "boolean");
+  assert.equal(zh.defaults.readerFontSize, 0);
+  assert.equal(zh.defaults.readerLineHeight, 0);
+  assert.equal(zh.settings.find((s) => s.key === "readerLineHeight").step, 0.1);
+});
+
+test("构建产物：雪球分项导航 / 按页宽度 / 阅读设置与诊断动作", () => {
+  const defs = loadVariant("web-customizer-xueqiu.user.js").__wbDefs;
+  const xq = defs.find((d) => d.id === "xueqiuWide");
+  assert.ok(xq, "应存在雪球模块");
+  for (const key of ["postWidth", "profileWidth", "stockWidth"]) {
+    assert.equal(xq.defaults[key], 0, key + " 默认跟随全局");
+    assert.equal(xq.settings.find((s) => s.key === key).type, undefined);
+  }
+  for (const key of [
+    "hideSideNav",
+    "hideNavMarket",
+    "hideNavFund",
+    "hideNavPrivate",
+    "hideNavAssets",
+    "hideNavCreator"
+  ]) {
+    assert.equal(xq.defaults[key], true, key + " 默认开启");
+    assert.equal(xq.settings.find((s) => s.key === key).type, "boolean");
+  }
+  assert.equal(xq.defaults.readerFontSize, 0);
+  assert.equal(xq.defaults.readerLineHeight, 0);
+  assert.equal(xq.settings.find((s) => s.key === "readerLineHeight").step, 0.1);
+  assert.ok(
+    xq.actions.some((a) => a.id === "diag"),
+    "应提供雪球布局诊断动作"
+  );
+
+  const norm = loadVariant("web-customizer-xueqiu.user.js").__wbNormalizeConfig;
+  const out = norm({
+    schema: SCHEMA,
+    modules: {
+      xueqiuWide: {
+        postWidth: "900",
+        readerFontSize: 99,
+        readerLineHeight: "bad",
+        hideNavMarket: "0"
+      }
+    }
+  }).modules["xueqiuWide"];
+  assert.equal(out.postWidth, 900);
+  assert.equal(out.readerFontSize, 24);
+  assert.equal(out.readerLineHeight, 0);
+  assert.equal(out.hideNavMarket, false);
+  assert.equal(out.hideNavFund, true);
+});
+
+test("知乎：统一页面分类与按页宽度解析", () => {
+  const sb = loadVariant("web-customizer-zhihu.user.js");
+  const classify = sb.__wbZhClassifyRoute;
+  const resolve = sb.__wbZhResolveWidthForPage;
+  assert.equal(typeof classify, "function");
+  assert.equal(typeof resolve, "function");
+  assert.equal(classify("/"), "feed");
+  assert.equal(classify("/follow"), "feed");
+  assert.equal(classify("/hot"), "feed");
+  assert.equal(classify("/column/design"), "feed");
+  assert.equal(classify("/question/123/answer/456"), "question");
+  assert.equal(classify("/people/huang-wei-yan-30/answers"), "profile");
+  assert.equal(classify("/org/zhihu"), "profile");
+  assert.equal(classify("/search?q=%E7%9F%A5%E4%B9%8E"), "search");
+  assert.equal(classify("/p/123456"), "article");
+  assert.equal(classify("/collections/123"), "other");
+
+  const cfg = {
+    contentWidth: 850,
+    questionWidth: 760,
+    feedWidth: 920,
+    profileWidth: 0,
+    articleWidth: 700
+  };
+  assert.equal(resolve(cfg, "question"), 760);
+  assert.equal(resolve(cfg, "feed"), 920);
+  assert.equal(resolve(cfg, "search"), 920);
+  assert.equal(resolve(cfg, "profile"), 850);
+  assert.equal(resolve(cfg, "article"), 700);
+  assert.equal(resolve({ ...cfg, questionWidth: 0 }, "question"), 850);
+  assert.equal(resolve({ ...cfg, contentWidth: 0, profileWidth: 960 }, "profile"), 960);
+  assert.equal(resolve({ ...cfg, contentWidth: 0, profileWidth: 0 }, "profile"), 0);
+});
+
+test("配置归一：知乎页面宽度与阅读排版设置夹取", () => {
+  const norm = loadVariant("web-customizer-zhihu.user.js").__wbNormalizeConfig;
+  const out = norm({
+    schema: SCHEMA,
+    modules: {
+      zhihuWide: {
+        questionWidth: 9999,
+        feedWidth: -10,
+        profileWidth: "720",
+        articleWidth: "bad",
+        readerFontSize: 99,
+        readerLineHeight: 5
+      }
+    }
+  });
+  assert.equal(out.modules.zhihuWide.questionWidth, 2000);
+  assert.equal(out.modules.zhihuWide.feedWidth, 0);
+  assert.equal(out.modules.zhihuWide.profileWidth, 720);
+  assert.equal(out.modules.zhihuWide.articleWidth, 0);
+  assert.equal(out.modules.zhihuWide.readerFontSize, 24);
+  assert.equal(out.modules.zhihuWide.readerLineHeight, 3);
 });
 
 test("构建产物：旧版 0/1 配置归一为布尔值", () => {
@@ -735,10 +859,24 @@ test("biliWide CSS：隐藏规则恒定，自适应与固定宽度互斥", () =>
   assert.ok(!fixed.includes("clamp(560px,77vw,100%)"), "固定宽度模式不叠加视口百分比宽度");
 });
 
-test("douyinWideCss：左侧入口独立开关、视频页清爽与推广隐藏规则", () => {
+test("douyinWideCss：默认隐藏左侧整栏、右侧面板隐藏 AI、视频页清爽与推广隐藏规则", () => {
   const css = loadVariant("web-customizer-douyin.user.js").__wbDouyinWideCss;
   assert.equal(typeof css, "function", "产物应可取出 douyinWideCss 纯函数");
   const text = css();
+  assert.ok(
+    text.includes('#douyin-navigation,[data-e2e="douyin-navigation"]{display:none!important;}'),
+    "默认应隐藏整个左侧导航栏"
+  );
+  assert.ok(
+    text.includes(
+      "#douyin-right-container{flex:1 1 auto!important;width:auto!important;min-width:0!important;}"
+    ),
+    "隐藏左栏后应让右侧主容器铺满"
+  );
+  assert.ok(
+    text.includes("#douyin-header{left:0!important;width:100%!important;}"),
+    "隐藏左栏后应释放固定顶栏的左侧偏移"
+  );
   for (const tab of [
     "tab-discover",
     "tab-aisearch",
@@ -754,16 +892,36 @@ test("douyinWideCss：左侧入口独立开关、视频页清爽与推广隐藏�
   }
   assert.ok(text.includes('[data-e2e="related-video"]'), "应隐藏视频页右侧合集 / 推荐列");
   assert.ok(text.includes("flex:1 1 auto!important"), "应让视频左列填满版心");
+  assert.ok(
+    text.includes('#videoSideCard .semi-tabs-bar > .semi-tabs-tab:has(svg[viewBox="0 0 35 22"])'),
+    "应通过 AI 图标隐藏右侧面板 AI 标签"
+  );
+  assert.ok(
+    text.includes("#videoSideCard .semi-tabs-bar > .semi-tabs-tab:first-child:has(svg)"),
+    "应兜底隐藏右侧面板首个图标标签"
+  );
+  assert.ok(text.includes('[data-wb-dy-ai="1"]'), "应隐藏已标记的右侧 AI 标签");
   assert.ok(text.includes('[data-wb-dy-promo="1"]'), "应隐藏已标记的推广入口");
 
-  const partial = css({ hideLive: false, hideGames: false, videoClean: false, hidePromo: false });
+  const partial = css({
+    hideSideNav: false,
+    hideLive: false,
+    hideGames: false,
+    videoClean: false,
+    hideRightAi: false,
+    hidePromo: false
+  });
+  assert.ok(!partial.includes("#douyin-navigation"), "关闭整列隐藏后不注入左侧整栏规则");
+  assert.ok(!partial.includes("#douyin-header"), "关闭整列隐藏后不覆写顶栏偏移");
   assert.ok(partial.includes(".tab-discover"), "未关闭的左侧入口继续隐藏");
   assert.ok(!partial.includes(".tab-live"), "关闭的直播入口应恢复");
   assert.ok(!partial.includes(".tab-microgame"), "关闭的小游戏入口应恢复");
   assert.ok(!partial.includes('[data-e2e="video-detail"]'), "关闭清爽模式后不注入视频页规则");
+  assert.ok(!partial.includes("semi-tabs-tab"), "关闭右侧 AI 隐藏后不注入右侧面板规则");
   assert.ok(!partial.includes('[data-wb-dy-promo="1"]'), "关闭推广隐藏后不注入推广规则");
   assert.equal(
     css({
+      hideSideNav: false,
       hideDiscover: false,
       hideAiSearch: false,
       hideLive: false,
@@ -771,10 +929,21 @@ test("douyinWideCss：左侧入口独立开关、视频页清爽与推广隐藏�
       hideSeries: false,
       hideGames: false,
       videoClean: false,
+      hideRightAi: false,
       hidePromo: false
     }),
     ""
   );
+});
+
+test("构建产物：抖音默认隐藏整个左侧导航栏与右侧面板 AI 标签", () => {
+  const defs = loadVariant("web-customizer-douyin.user.js").__wbDefs;
+  const dy = defs.find((d) => d.id === "douyinWide");
+  assert.ok(dy, "应存在 douyinWide 模块");
+  assert.equal(dy.defaults.hideSideNav, true);
+  assert.equal(dy.defaults.hideRightAi, true);
+  assert.ok(dy.settings.some((s) => s.key === "hideSideNav" && s.type === "boolean"));
+  assert.ok(dy.settings.some((s) => s.key === "hideRightAi" && s.type === "boolean"));
 });
 
 test("头部元数据：知乎默认宽度描述与模块 defaults 一致", () => {

@@ -14,10 +14,16 @@
     xueqiuWide:   { enabled: true, middleWidth: 0, maxWidth: 1000,
                     jumpGuard: true, minJump: 1200, quietMs: 800, hideSideNav: true },
     xSidebarHide: { enabled: true, mainWidth: 720, collapseSideNav: true, hideNavExtras: true },
-    douyinWide:   { enabled: true, hideDiscover: true, hideAiSearch: true, hideLive: true,
-                    hideTheater: true, hideSeries: true, hideGames: true,
-                    videoClean: true, hidePromo: true },
-    zhihuWide:    { enabled: true, contentWidth: 850, hideSideNav: true, cardStyle: true }
+    douyinWide:   { enabled: true, hideSideNav: true, hideDiscover: true,
+                    hideAiSearch: true, hideLive: true, hideTheater: true,
+                    hideSeries: true, hideGames: true, videoClean: true,
+                    hideRightAi: true, hidePromo: true },
+    zhihuWide:    { enabled: true, contentWidth: 850, questionWidth: 0, feedWidth: 0,
+                    profileWidth: 0, articleWidth: 0, hideSideNav: true,
+                    doubleClickCollapse: true, autoCollapseAnswers: true,
+                    sideClickCollapse: true, cardStyle: true,
+                    feedCardStyle: true, answerCardStyle: true,
+                    readerFontSize: 0, readerLineHeight: 0 }
   }
 }
 ```
@@ -36,7 +42,7 @@
 | ⬆️ 回到顶部悬浮球 | `backToTop` | 全站 | 重置悬浮球位置 |
 | 🎲 B站合集 / 列表随机播放 | `biliRandom` | `www.bilibili.com`、`space.bilibili.com` | — |
 | 📺 B站视频页优化（隐藏右侧栏 / 扩宽视频） | `biliWide` | `www.bilibili.com` | — |
-| 📈 雪球优化（隐藏右侧栏 / 精简左侧导航 / 防跳顶） | `xueqiuWide` | `xueqiu.com` | — |
+| 📈 雪球优化（隐藏右侧栏 / 精简左侧导航 / 防跳顶） | `xueqiuWide` | `xueqiu.com` | 输出雪球布局诊断（Console + 剪贴板） |
 | 🐦 X（推特）隐藏右侧栏 | `xSidebarHide` | `x.com`、`twitter.com` | — |
 | 🎵 抖音优化（精简左侧入口 / 视频页清爽） | `douyinWide` | `douyin.com` | — |
 | 📘 知乎优化（隐藏左右侧栏 / 自定义内容宽度） | `zhihuWide` | `zhihu.com` | 输出知乎布局诊断快照（Console + 剪贴板） |
@@ -49,15 +55,26 @@
 | backToTop | `btnPos` | —（无面板控件） | — | `null` | 内部字段（不在面板展示） |
 | biliWide | `videoWidth` | 视频宽度 (px，0=自适应)： | number | `0` | min 0 ~ max 2000，步进 10 |
 | biliWide | `autoScroll` | 进入视频页自动滚动到视频区 | boolean | `true` | true / false |
-| xueqiuWide | `middleWidth` | 中间栏宽度 (px，0=拉满，≥300 生效)： | number | `0` | min 0 ~ max 1600，步进 10 |
-| xueqiuWide | `maxWidth` | 正文最大宽度 (px，0=不限，≥400 生效)： | number | `1000` | min 0 ~ max 2400，步进 50 |
+| xueqiuWide | `middleWidth` | 登录版首页中间栏宽度 (px，0=自动拉满，≥300 生效)： | number | `0` | min 0 ~ max 1600，步进 10 |
+| xueqiuWide | `maxWidth` | 正文最大宽度 / 全局版心 (px，0=不限，≥400 生效)： | number | `1000` | min 0 ~ max 2400，步进 50 |
+| xueqiuWide | `postWidth` | 帖子详情页宽度覆盖 (px，0=跟随全局，≥400 生效)： | number | `0` | min 0 ~ max 2400，步进 50 |
+| xueqiuWide | `profileWidth` | 用户主页宽度覆盖 (px，0=跟随全局，≥400 生效)： | number | `0` | min 0 ~ max 2400，步进 50 |
+| xueqiuWide | `stockWidth` | 个股 / 指数页宽度覆盖 (px，0=跟随全局，≥400 生效)： | number | `0` | min 0 ~ max 2400，步进 50 |
 | xueqiuWide | `jumpGuard` | 防页面自动跳顶 | boolean | `true` | true / false |
 | xueqiuWide | `minJump` | 跳顶判定下坠阈值 (px)： | number | `1200` | min 400 ~ max 8000，步进 100 |
-| xueqiuWide | `quietMs` | 点击 / 按键后静默 (ms)： | number | `800` | min 0 ~ max 3000，步进 100 |
-| xueqiuWide | `hideSideNav` | 精简左侧导航（隐藏行情 / 基金 / 私募 / 我的资产 / 创作者中心） | boolean | `true` | true / false |
+| xueqiuWide | `quietMs` | 回顶操作后静默 (ms，仅 Home / 回顶按钮)： | number | `800` | min 0 ~ max 3000，步进 100 |
+| xueqiuWide | `hideSideNav` | 精简左侧导航（总开关） | boolean | `true` | true / false |
+| xueqiuWide | `hideNavMarket` | 隐藏左侧导航「行情」 | boolean | `true` | true / false |
+| xueqiuWide | `hideNavFund` | 隐藏左侧导航「基金」 | boolean | `true` | true / false |
+| xueqiuWide | `hideNavPrivate` | 隐藏左侧导航「私募」 | boolean | `true` | true / false |
+| xueqiuWide | `hideNavAssets` | 隐藏左侧导航「我的资产」 | boolean | `true` | true / false |
+| xueqiuWide | `hideNavCreator` | 隐藏左侧导航「创作者中心」 | boolean | `true` | true / false |
+| xueqiuWide | `readerFontSize` | 阅读正文字号 (px，0=默认，1–24 生效)： | number | `0` | min 0 ~ max 24，步进 1 |
+| xueqiuWide | `readerLineHeight` | 阅读正文行高倍率 (0=默认，如 1.8)： | number | `0` | min 0 ~ max 3，步进 0.1 |
 | xSidebarHide | `mainWidth` | 主栏宽度 (px，0=X 默认)： | number | `720` | min 0 ~ max 1600，步进 10 |
 | xSidebarHide | `collapseSideNav` | 折叠左侧导航为图标窄栏 | boolean | `true` | true / false |
 | xSidebarHide | `hideNavExtras` | 隐藏左侧导航 Chat / Calls / Grok | boolean | `true` | true / false |
+| douyinWide | `hideSideNav` | 隐藏整个左侧导航栏 | boolean | `true` | true / false |
 | douyinWide | `hideDiscover` | 隐藏左侧「精选」 | boolean | `true` | true / false |
 | douyinWide | `hideAiSearch` | 隐藏左侧「AI抖音」 | boolean | `true` | true / false |
 | douyinWide | `hideLive` | 隐藏左侧「直播」 | boolean | `true` | true / false |
@@ -65,10 +82,22 @@
 | douyinWide | `hideSeries` | 隐藏左侧「短剧」 | boolean | `true` | true / false |
 | douyinWide | `hideGames` | 隐藏左侧「小游戏」 | boolean | `true` | true / false |
 | douyinWide | `videoClean` | 视频页清爽模式（隐藏右侧栏并加宽播放器） | boolean | `true` | true / false |
+| douyinWide | `hideRightAi` | 隐藏右侧面板「AI」标签（保留 TA的作品 / 评论 / 合集） | boolean | `true` | true / false |
 | douyinWide | `hidePromo` | 隐藏下载 / APP 推广与顶部营销入口（充钻石 / 客户端 / 壁纸） | boolean | `true` | true / false |
-| zhihuWide | `contentWidth` | 中间内容宽度 (px，0=自适应铺满)： | number | `850` | min 0 ~ max 2000，步进 10 |
+| zhihuWide | `contentWidth` | 全局默认内容宽度 (px，0=自适应铺满)： | number | `850` | min 0 ~ max 2000，步进 10 |
+| zhihuWide | `questionWidth` | 问题页覆盖宽度 (px，0=跟随全局)： | number | `0` | min 0 ~ max 2000，步进 10 |
+| zhihuWide | `feedWidth` | 首页 / 搜索 / 热榜 / 专栏列表覆盖宽度 (px，0=跟随全局)： | number | `0` | min 0 ~ max 2000，步进 10 |
+| zhihuWide | `profileWidth` | 用户 / 机构主页覆盖宽度 (px，0=跟随全局)： | number | `0` | min 0 ~ max 2000，步进 10 |
+| zhihuWide | `articleWidth` | 专栏文章页覆盖宽度 (px，0=跟随全局)： | number | `0` | min 0 ~ max 2000，步进 10 |
 | zhihuWide | `hideSideNav` | 隐藏左侧导航（创作按钮移到右下角） | boolean | `true` | true / false |
-| zhihuWide | `cardStyle` | 卡片式分隔回答 / 动态 | boolean | `true` | true / false |
+| zhihuWide | `doubleClickCollapse` | 双击左键收起所有回答（问题页） | boolean | `true` | true / false |
+| zhihuWide | `autoCollapseAnswers` | 默认收起回答（问题页 / 推荐页） | boolean | `true` | true / false |
+| zhihuWide | `sideClickCollapse` | 推荐页单击两侧空白处收起当前回答 / 评论 | boolean | `true` | true / false |
+| zhihuWide | `cardStyle` | 总开关：卡片式分隔 | boolean | `true` | true / false |
+| zhihuWide | `feedCardStyle` | 信息流 / 搜索 / 热榜卡片样式 | boolean | `true` | true / false |
+| zhihuWide | `answerCardStyle` | 问题回答卡片样式 | boolean | `true` | true / false |
+| zhihuWide | `readerFontSize` | 回答 / 文章正文字号 (px，0=默认)： | number | `0` | min 0 ~ max 24，步进 1 |
+| zhihuWide | `readerLineHeight` | 回答 / 文章行高倍率 (0=默认，如 1.8)： | number | `0` | min 0 ~ max 3，步进 0.1 |
 <!-- END:MODULE_DOCS -->
 
 ## 生效判定与黑名单

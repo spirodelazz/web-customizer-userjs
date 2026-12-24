@@ -13,7 +13,7 @@
 
 一组运行在 Tampermonkey 中的用户脚本，定位为网页定制化工具箱。仓库按职责提供六个独立脚本：一个全站通用的**回到顶部**脚本，以及五个按平台拆分的**平台专版**。每个脚本只包含自身模块与框架，`@match` 精确限定作用域；每个功能模块拥有独立的配置命名空间、启用开关与专属设置，设置面板的模块区块自动生成。
 
-按网站划分内置七个模块：回到顶部悬浮球（通用全站脚本）、抖音优化（左侧入口独立精简 + 视频页清爽 + 推广隐藏）、B 站随机播放、B 站视频页优化（隐藏右侧栏 + 扩宽视频）、雪球优化（隐藏右侧栏 + 精简左侧导航 + 防跳顶）、X（推特）隐藏右侧栏、知乎优化（隐藏左右侧栏 + 自定义内容宽度 + 简约卡片式排版）。
+按网站划分内置七个模块：回到顶部悬浮球（通用全站脚本）、抖音优化（默认隐藏整个左侧导航 + 右侧面板隐藏 AI 标签 + 视频页清爽 + 推广隐藏）、B 站随机播放、B 站视频页优化（隐藏右侧栏 + 扩宽视频）、雪球优化（隐藏右侧栏 + 精简左侧导航 + 防跳顶）、X（推特）隐藏右侧栏、知乎优化（隐藏左右侧栏 + 自定义内容宽度（支持按页面覆盖）+ 卡片拆分 + 阅读排版）。
 
 ## 文档
 
@@ -32,12 +32,12 @@
 | 模块 | ID | 作用域 | 说明 |
 | --- | --- | --- | --- |
 | 回到顶部 | `backToTop` | 全站 | 可拖拽悬浮球 + 滚动进度环，支持模块黑名单与位置重置 |
-| 抖音优化 | `douyinWide` | douyin.com | 「精选 / AI抖音 / 直播 / 放映厅 / 短剧 / 小游戏」六个左侧入口独立开关；视频详情页清爽模式隐藏整个右侧栏（作者信息 / 合集 / 推荐）并让播放器随左列加宽；隐藏下载 / APP 推广与顶部营销入口（充钻石 / 客户端 / 壁纸），保留通知 / 消息 / 投稿；document-start 预注入无首屏闪烁 |
-| 雪球优化 | `xueqiuWide` | 雪球 | 隐藏右侧栏并拉宽正文（逐页规则 + 几何兜底）、精简左侧导航（隐藏行情 / 基金 / 私募 / 我的资产 / 创作者中心）、站点重渲染自动还原滚动位置（防跳顶） |
+| 抖音优化 | `douyinWide` | douyin.com | 默认隐藏整个左侧导航栏并让顶栏与内容区铺满；关闭整栏隐藏后仍可按「精选 / AI抖音 / 直播 / 放映厅 / 短剧 / 小游戏」六个入口独立精简；视频详情页清爽模式隐藏整个右侧栏（作者信息 / 合集 / 推荐）并让播放器随左列加宽；右侧面板打开时隐藏 `AI` 标签（保留 `TA的作品 / 评论 / 合集`）；隐藏下载 / APP 推广与顶部营销入口（充钻石 / 客户端 / 壁纸），保留通知 / 消息 / 投稿；document-start 预注入无首屏闪烁 |
+| 雪球优化 | `xueqiuWide` | 雪球 | 隐藏右侧栏并拉宽正文（逐页规则 + 几何兜底，全局版心 + 帖子 / 用户主页 / 个股指数按页覆盖）、精简左侧导航（总开关 + 行情 / 基金 / 私募 / 我的资产 / 创作者中心分项开关，锚点改名兜底）、防页面自动跳顶（含部分回退还原与滚轮取消）、可选阅读字号 / 行高 |
 | 随机播放 | `biliRandom` | B 站 | 合集 / 分P 随机播放，视频列表页、UP 主投稿页注入随机播放按钮并连播打乱顺序 |
 | B 站视频页优化 | `biliWide` | B 站 | 隐藏视频页右侧栏的弹幕列表 / 视频选集 / 推荐（保留 UP 主信息）；UP 主信息叠到首行右侧，顶部「标题 + UP 主」行与下方视频区同宽，视频区默认按视口 77% 居中展示（窄屏回落 560px），进入视频与站内换集时自动滚动到视频区顶部（可关闭），可自定义视频宽度 |
 | X 隐藏右侧栏 | `xSidebarHide` | x.com / twitter.com | 纯 CSS 隐藏右侧栏（兼容旧版 `data-testid` 与新版 Tailwind 布局）及左侧 Chat / Calls / Grok 入口，左侧导航可收成 72px 图标窄栏，主栏默认 720px 与窄栏整体居中，可自定义宽度（document-start 预注入无首屏闪烁） |
-| 知乎优化 | `zhihuWide` | zhihu.com | 适配新旧两套知乎布局，隐藏左右侧栏、中间内容宽度默认 850px 并居中（问题头部与回答列对齐，回答区 / 用户主页 / 热榜统一宽度）、左导航隐藏并把原生创作按钮固定到右下角、简约卡片式分隔（含热榜条目） |
+| 知乎优化 | `zhihuWide` | zhihu.com | 适配新旧两套知乎布局，隐藏左右侧栏、中间内容宽度默认 850px 并居中（问题 / 首页搜索热榜 / 用户主页 / 专栏文章可分别覆盖），问题头部与回答列对齐；左导航隐藏并把原生创作按钮固定到右下角；问题页 / 推荐页默认收起回答，问题页双击收起全部回答，推荐页左键两侧快捷收起当前回答 / 评论；信息流与回答卡片可分别开关；可选正文阅读字号 / 行高 |
 
 各模块的完整行为、设置项与默认值详见 [使用说明](docs/usage.md) 与 [设置与配置](docs/settings.md)；框架能力（配置校验、生命周期、统一调度、共享几何识别、主题与焦点等）见 [架构说明](docs/architecture.md)。
 
@@ -55,7 +55,7 @@
 | 脚本 | 文件 | 适用站点 | 包含模块 |
 | --- | --- | --- | --- |
 | 通用 · 回到顶部 | [web-customizer-backtotop.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-backtotop.user.js) | 全站 `*://*/*` | 回到顶部悬浮球 |
-| 抖音 | [web-customizer-douyin.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-douyin.user.js) | `*.douyin.com` | 抖音优化（左侧入口 / 视频页清爽 / 推广隐藏） |
+| 抖音 | [web-customizer-douyin.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-douyin.user.js) | `*.douyin.com` | 抖音优化（左侧整栏隐藏 / 右侧 AI 标签隐藏 / 视频页清爽 / 推广隐藏） |
 | 知乎 | [web-customizer-zhihu.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-zhihu.user.js) | `*.zhihu.com` | 知乎优化 |
 | 雪球 | [web-customizer-xueqiu.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-xueqiu.user.js) | `*.xueqiu.com` | 雪球优化（含精简左侧导航） |
 | B站 | [web-customizer-bilibili.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-bilibili.user.js) | `www.bilibili.com`、`space.bilibili.com` | B站随机播放、视频页优化 |

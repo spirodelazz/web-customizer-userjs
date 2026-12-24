@@ -16,6 +16,7 @@ var tests = [
   "smoke/test-ui-preferences.py",
   "smoke/test-platform-scripts.py",
   "smoke/test-xueqiu-offset.py",
+  "smoke/test-xueqiu.py",
   "smoke/test-dom-snapshots.py",
   "smoke/test-visual-baselines.py"
 ];
