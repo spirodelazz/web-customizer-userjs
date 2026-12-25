@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页助手 · 抖音
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs#douyin
-// @version      2.46.0
+// @version      2.47.0
 // @description  网页助手抖音专版：默认隐藏整个左侧导航栏，右侧面板隐藏 AI 标签，隐藏下载 / APP 与顶部营销推广，视频详情页清爽模式（隐藏右侧栏并加宽播放器）。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs

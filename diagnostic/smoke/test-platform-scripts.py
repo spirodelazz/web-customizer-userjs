@@ -106,6 +106,52 @@ BILI_WIDE_VISIBLE_HEADER_HTML = BILI_WIDE_HTML.replace(
     '<div class="bili-header__bar" style="display:block;height:64px"><a href="/">首页</a></div></div></div>'
 )
 
+# 多 P「视频选集」变体：simple-base-item 与 video-pod__item 是同一个元素，
+# 没有 header-bottom，带 view-mode 图标；UP 主区块内还带「创作团队」折叠面板
+BILI_WIDE_MULTIP_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;font:14px/1.5 sans-serif}
+.video-container-v1{display:flex;justify-content:center;box-sizing:content-box;padding:0 10px}
+.left-container{width:668px}
+.right-container{width:350px;flex:none;margin-left:30px}
+.right-container-inner{padding-bottom:250px}
+#playerWrap{height:422px}
+#bilibili-player{width:668px;height:422px}
+#viewbox_report{height:60px;background:#fee}
+</style></head><body>
+<div class="video-container-v1">
+  <div class="left-container">
+    <div id="viewbox_report"><h1 class="video-title">多P视频</h1></div>
+    <div id="playerWrap"><div id="bilibili-player">player</div></div>
+  </div>
+  <div class="right-container"><div class="right-container-inner">
+    <div class="up-panel-container">
+      <div class="up-info-container"><a class="up-name">测试UP主</a><div class="up-description">简介</div></div>
+      <div class="members-info-container"><div class="membersinfo-normal">
+        <div class="header">创作团队 <span class="staff-amt">2人</span></div>
+        <div class="container"><div class="membersinfo-upcard">成员A</div></div>
+      </div></div>
+    </div>
+    <div class="rcmd-tab"><div class="video-pod video-pod">
+      <div class="video-pod__header"><div class="header-top">
+        <div class="left"><div class="title">视频选集</div><div class="amt">（1/2）</div>
+          <div class="view-mode"><svg class="icon"></svg></div></div>
+        <div class="right"></div>
+      </div></div>
+      <div class="video-pod__body"><div class="video-pod__list multip list">
+        <div data-key="BV1aa" class="simple-base-item video-pod__item active normal">
+          <div class="title"><div class="playing-gif"></div><div class="title-txt">第一集 先导课</div></div>
+          <div class="stats"><div class="stat-item duration">03:28</div></div>
+        </div>
+        <div data-key="BV1bb" class="simple-base-item video-pod__item normal">
+          <div class="title"><div class="playing-gif" style="display:none;"></div><div class="title-txt">第二集 正片</div></div>
+          <div class="stats"><div class="stat-item duration">13:23</div></div>
+        </div>
+      </div></div>
+    </div></div>
+  </div></div>
+</div>
+</body></html>"""
+
 # 带页头高度的同结构页面：用于校验进入视频页后自动把视频区滚到视口顶部
 BILI_WIDE_SCROLL_HTML = BILI_WIDE_HTML.replace(
     "<body>", '<body><div id="page-top" style="height:600px">上方内容</div>'
@@ -355,21 +401,20 @@ with sync_playwright() as p:
                 vh: window.innerHeight
               };
             }""")
-            check("C2 B站合集页：默认展开合集浮层，隐藏底部弹幕栏与其它右侧内容",
+            check("C2 B站合集页：默认收起合集侧栏，只保留选集入口，视频独自居中",
                   bili_wide["up"] != "none"
                   and bili_wide["send"] == "none"
                   and bili_wide["hasCollection"] == "1"
-                  and bili_wide["drawerOpen"] == "1"
-                  and bili_wide["panelDisplay"] == "block"
-                  and bili_wide["panelPos"] == "fixed"
-                  and bili_wide["panelWidth"] > 0
-                  and not bili_wide["toggleShown"]
+                  and bili_wide["drawerOpen"] is None
+                  and bili_wide["panelDisplay"] == "none"
+                  and bili_wide["toggleShown"]
+                  and bili_wide["closeShown"] == "none"
                   and bili_wide["danmaku"] == "none"
-                  and bili_wide["left"]["w"] > 668
+                  and abs(bili_wide["left"]["w"] - bili_wide["vw"] * 0.78) <= 2
+                  and abs(bili_wide["left"]["x"] -
+                          (bili_wide["vw"] - bili_wide["left"]["w"]) / 2) <= 2
                   and bili_wide["player"]["w"] == bili_wide["left"]["w"]
                   and abs(bili_wide["player"]["h"] - bili_wide["player"]["w"] * 9 / 16) <= 2
-                  and bili_wide["panelBox"]["left"] >= bili_wide["player"]["right"] - 1
-                  and bili_wide["panelBox"]["bottom"] <= bili_wide["vh"] - 10
                   and bili_wide["sw"] <= bili_wide["vw"] + 1, bili_wide)
             check("C3 B站视频页：标题 + UP 主行与下方视频区同宽且同一行顶对齐",
                   bili_wide["viewbox"]["w"] == bili_wide["left"]["w"]
@@ -378,10 +423,11 @@ with sync_playwright() as p:
                   and abs(bili_wide["upBox"]["right"] - bili_wide["left"]["right"]) <= 2
                   and abs(bili_wide["upBox"]["y"] - bili_wide["viewbox"]["y"]) <= 2,
                   bili_wide)
-            check("C3b B站合集页：视频扩大到 78vw 且保持居中",
+            check("C3b B站视频页：播放器默认按 78vw 独立居中",
                   abs(bili_wide["left"]["w"] - bili_wide["vw"] * 0.78) <= 2
                   and abs(bili_wide["left"]["x"] -
                           (bili_wide["vw"] - bili_wide["left"]["w"]) / 2) <= 2
+                  and bili_wide["left"]["w"] > 668
                   and bili_wide["sw"] <= bili_wide["vw"] + 1,
                   bili_wide)
             native_look = pg.evaluate("""() => {
@@ -415,56 +461,20 @@ with sync_playwright() as p:
                   (p) => getComputedStyle(p).display !== 'none').length
               };
             }""")
-            check("C3c B站合集页：合集默认展开且去重，UP 主节点留在原位、外观原生",
+            check("C3c B站合集页：默认收起时仅显示选集入口，去重与原生外观保持不变",
                   native_look["beforeContent"] in ("none", "normal")
                   and native_look["beforeBg"] == "rgba(0, 0, 0, 0)"
                   and native_look["radius"] == "0px"
                   and native_look["shadow"] == "none"
                   and native_look["toolbarCount"] == 0
-                  and native_look["viewboxHeight"] <= 58
-                  and native_look["upInfoHeight"] <= 54
+                  and native_look["viewboxHeight"] <= 74
+                  and native_look["upInfoHeight"] <= 66
                   and native_look["upDescDisplay"] == "none"
-                  and native_look["closeShown"] == "flex"
-                  and not native_look["toggleShown"]
-                  and native_look["duplicateDisplay"] == "none"
+                  and native_look["closeShown"] == "none"
+                  and native_look["toggleShown"]
                   and native_look["upParent"] == "brinner"
-                  and abs(native_look["upRight"] - native_look["playerRight"]) <= 2
-                  and native_look["visiblePods"] == 1,
+                  and abs(native_look["upRight"] - native_look["playerRight"]) <= 2,
                   native_look)
-            pg.click("#wb-bili-drawer-close")
-            pg.wait_for_timeout(80)
-            drawer_closed = pg.evaluate("""() => {
-              const toggle = document.getElementById('wb-bili-drawer-toggle');
-              const close = document.getElementById('wb-bili-drawer-close');
-              const up = document.getElementById('bup');
-              const root = document.documentElement;
-              const left = document.getElementById('bleft').getBoundingClientRect();
-              const player = document.getElementById('bilibili-player').getBoundingClientRect();
-              return {
-                dataOpen: root.getAttribute('data-wb-bili-drawer'),
-                sidebarDisplay: getComputedStyle(document.getElementById('brcmd')).display,
-                toggleShown: !toggle.hidden,
-                closeShown: getComputedStyle(close).display,
-                upParent: up.parentElement.id,
-                leftX: Math.round(left.left),
-                leftW: Math.round(left.width),
-                playerX: Math.round(player.left),
-                playerW: Math.round(player.width),
-                playerH: Math.round(player.height)
-              };
-            }""")
-            check("C3d B站合集页：关闭右侧栏后视频尺寸 / 位置不变，UP 主仍在原位",
-                  drawer_closed["dataOpen"] is None
-                  and drawer_closed["sidebarDisplay"] == "none"
-                  and drawer_closed["toggleShown"]
-                  and drawer_closed["closeShown"] == "none"
-                  and drawer_closed["upParent"] == "brinner"
-                  and drawer_closed["leftX"] == bili_wide["left"]["x"]
-                  and drawer_closed["leftW"] == bili_wide["left"]["w"]
-                  and drawer_closed["playerX"] == bili_wide["player"]["x"]
-                  and drawer_closed["playerW"] == bili_wide["player"]["w"]
-                  and drawer_closed["playerH"] == bili_wide["player"]["h"],
-                  drawer_closed)
             pg.click("#wb-bili-drawer-toggle")
             pg.wait_for_timeout(80)
             drawer_open = pg.evaluate("""() => {
@@ -476,10 +486,21 @@ with sync_playwright() as p:
               const upRect = up.getBoundingClientRect();
               const playerRect = player.getBoundingClientRect();
               const leftRect = document.getElementById('bleft').getBoundingClientRect();
+              const panelRect = document.getElementById('brcmd').getBoundingClientRect();
+              const foot = document.querySelector('#bpod .wb-bili-pod-foot');
               return {
                 dataOpen: root.getAttribute('data-wb-bili-drawer'),
                 sidebarDisplay: getComputedStyle(document.getElementById('brcmd')).display,
-                panelWidth: Math.round(document.getElementById('brcmd').getBoundingClientRect().width),
+                panelWidth: Math.round(panelRect.width),
+                panelBox: { left: Math.round(panelRect.left), right: Math.round(panelRect.right),
+                            top: Math.round(panelRect.top), bottom: Math.round(panelRect.bottom) },
+                panelScrollH: document.getElementById('brcmd').scrollHeight,
+                panelClientH: document.getElementById('brcmd').clientHeight,
+                footExists: !!foot,
+                footProgress: foot ? foot.querySelector('.wb-bili-pod-progress-text').textContent : null,
+                footBar: foot ? foot.querySelector('.wb-bili-pod-bar i').style.width : null,
+                footNextLabel: foot ? foot.querySelector('.wb-bili-pod-next-label').textContent : null,
+                footNextTitle: foot ? foot.querySelector('.wb-bili-pod-next-title').textContent : null,
                 rcmdDisplay: getComputedStyle(document.getElementById('brcmd')).display,
                 collectionWidth: Math.round(document.getElementById('bpod').getBoundingClientRect().width),
                 recommendDisplay: getComputedStyle(document.getElementById('brec')).display,
@@ -496,10 +517,10 @@ with sync_playwright() as p:
                 playerH: Math.round(playerRect.height)
               };
             }""")
-            check("C3e B站合集页：展开侧栏不改变视频尺寸 / 位置，只显示单个合集",
+            check("C3d B站合集页：点击选集后以贴视口右缘的浮层抽屉展开，不改变居中视频",
                   drawer_open["dataOpen"] == "1"
                   and drawer_open["sidebarDisplay"] == "block"
-                  and drawer_open["panelWidth"] > 0
+                  and 280 <= drawer_open["panelWidth"] <= 320
                   and drawer_open["collectionWidth"] > 0
                   and drawer_open["rcmdDisplay"] == "block"
                   and drawer_open["recommendDisplay"] == "none"
@@ -512,8 +533,99 @@ with sync_playwright() as p:
                   and drawer_open["leftW"] == bili_wide["left"]["w"]
                   and drawer_open["playerX"] == bili_wide["player"]["x"]
                   and drawer_open["playerW"] == bili_wide["player"]["w"]
-                  and drawer_open["playerH"] == bili_wide["player"]["h"],
+                  and drawer_open["playerH"] == bili_wide["player"]["h"]
+                  and abs(drawer_open["panelBox"]["right"] - (bili_wide["vw"] - 10)) <= 1
+                  and abs(drawer_open["panelBox"]["top"] - bili_wide["player"]["y"]) <= 2
+                  and drawer_open["panelBox"]["bottom"] <= bili_wide["vh"] - 10,
                   drawer_open)
+            check("C3e2 B站合集侧栏：面板高度随内容自适应（短合集不拉伸空白），底栏展示进度与接下来播放",
+                  (drawer_open["panelBox"]["bottom"] - drawer_open["panelBox"]["top"]) <
+                  drawer_open["playerH"]
+                  and drawer_open["panelScrollH"] >= drawer_open["panelClientH"]
+                  and drawer_open["footExists"]
+                  and drawer_open["footProgress"] == "共 2 集"
+                  and drawer_open["footBar"] == "0%"
+                  and drawer_open["footNextLabel"] == "开始播放"
+                  and drawer_open["footNextTitle"] == "第1集",
+                  drawer_open)
+            next_play = pg.evaluate("""() => {
+              const pod = document.getElementById('bpod');
+              const items = pod.querySelectorAll('.video-pod__item');
+              let clicked = null;
+              items.forEach(el => el.addEventListener('click', () => { clicked = el.textContent.trim(); }));
+              const btn = pod.querySelector('.wb-bili-pod-next');
+              if (btn) btn.click();
+              return { clicked: clicked };
+            }""")
+            check("C3e3 B站合集侧栏：「接下来播放」点击会触发下一集条目",
+                  next_play["clicked"] == "第1集", next_play)
+            pg.click("#wb-bili-drawer-close")
+            pg.wait_for_timeout(80)
+            drawer_closed = pg.evaluate("""() => {
+              const toggle = document.getElementById('wb-bili-drawer-toggle');
+              const close = document.getElementById('wb-bili-drawer-close');
+              const up = document.getElementById('bup');
+              const root = document.documentElement;
+              const left = document.getElementById('bleft').getBoundingClientRect();
+              const player = document.getElementById('bilibili-player').getBoundingClientRect();
+              const upRect = up.getBoundingClientRect();
+              return {
+                dataOpen: root.getAttribute('data-wb-bili-drawer'),
+                sidebarDisplay: getComputedStyle(document.getElementById('brcmd')).display,
+                toggleShown: !toggle.hidden,
+                closeShown: getComputedStyle(close).display,
+                upParent: up.parentElement.id,
+                upRight: Math.round(upRect.right),
+                playerRight: Math.round(player.right),
+                leftX: Math.round(left.left),
+                leftW: Math.round(left.width),
+                playerX: Math.round(player.left),
+                playerW: Math.round(player.width),
+                playerH: Math.round(player.height)
+              };
+            }""")
+            check("C3e B站合集页：点击关闭后抽屉收起，居中视频尺寸与位置保持不变",
+                  drawer_closed["dataOpen"] is None
+                  and drawer_closed["sidebarDisplay"] == "none"
+                  and drawer_closed["toggleShown"]
+                  and drawer_closed["closeShown"] == "none"
+                  and drawer_closed["upParent"] == "brinner"
+                  and drawer_closed["leftX"] == bili_wide["left"]["x"]
+                  and drawer_closed["leftW"] == bili_wide["left"]["w"]
+                  and drawer_closed["playerX"] == bili_wide["player"]["x"]
+                  and drawer_closed["playerW"] == bili_wide["player"]["w"]
+                  and drawer_closed["playerH"] == bili_wide["player"]["h"]
+                  and abs(drawer_closed["upRight"] - drawer_closed["playerRight"]) <= 2,
+                  drawer_closed)
+            pg.click("#wb-bili-drawer-toggle")
+            pg.wait_for_timeout(80)
+            drawer_reopened = pg.evaluate("""() => {
+              const root = document.documentElement;
+              const player = document.getElementById('bilibili-player').getBoundingClientRect();
+              const panelRect = document.getElementById('brcmd').getBoundingClientRect();
+              const foot = document.querySelector('#bpod .wb-bili-pod-foot');
+              return {
+                dataOpen: root.getAttribute('data-wb-bili-drawer'),
+                panelDisplay: getComputedStyle(document.getElementById('brcmd')).display,
+                panelWidth: Math.round(panelRect.width),
+                panelBox: { left: Math.round(panelRect.left), right: Math.round(panelRect.right),
+                            top: Math.round(panelRect.top), bottom: Math.round(panelRect.bottom) },
+                playerX: Math.round(player.left),
+                playerW: Math.round(player.width),
+                footExists: !!foot
+              };
+            }""")
+            check("C3e4 B站合集页：再次点击选集可重新展开，抽屉位置与视频几何保持不变",
+                  drawer_reopened["dataOpen"] == "1"
+                  and drawer_reopened["panelDisplay"] == "block"
+                  and drawer_reopened["panelWidth"] == drawer_open["panelWidth"]
+                  and drawer_reopened["panelBox"]["left"] == drawer_open["panelBox"]["left"]
+                  and drawer_reopened["panelBox"]["right"] == drawer_open["panelBox"]["right"]
+                  and drawer_reopened["panelBox"]["top"] == drawer_open["panelBox"]["top"]
+                  and drawer_reopened["playerX"] == bili_wide["player"]["x"]
+                  and drawer_reopened["playerW"] == bili_wide["player"]["w"]
+                  and drawer_reopened["footExists"],
+                  drawer_reopened)
             ctx.close()
 
             ctx, pg = open_page(browser, "www.bilibili.com", BILI_WIDE_NO_COLLECTION_HTML, BILI,
@@ -568,8 +680,8 @@ with sync_playwright() as p:
                   empty_header["attr"] == "empty"
                   and empty_header["headerDisplay"] == "none"
                   and empty_header["viewbox"]["y"] == 0
-                  and empty_header["viewbox"]["h"] == 56
-                  and empty_header["player"]["y"] == 56,
+                  and empty_header["viewbox"]["h"] == 72
+                  and empty_header["player"]["y"] == 72,
                   empty_header)
             ctx.close()
 
@@ -589,6 +701,76 @@ with sync_playwright() as p:
                   and visible_header["headerDisplay"] != "none"
                   and visible_header["viewboxY"] == 64,
                   visible_header)
+            ctx.close()
+
+            ctx, pg = open_page(browser, "www.bilibili.com", BILI_WIDE_MULTIP_HTML, BILI,
+                                path="/video/BV1test/")
+            multip_default = pg.evaluate("""() => {
+              const toggle = document.getElementById('wb-bili-drawer-toggle');
+              const members = document.querySelector('.members-info-container');
+              return {
+                hasCollection: document.documentElement.getAttribute('data-wb-bili-has'),
+                membersDisplay: members ? getComputedStyle(members).display : null,
+                toggleShown: !toggle.hidden
+              };
+            }""")
+            pg.click("#wb-bili-drawer-toggle")
+            pg.wait_for_timeout(120)
+            multip_open = pg.evaluate("""() => {
+              const R = (el) => {
+                const r = el.getBoundingClientRect();
+                return { left: Math.round(r.left), top: Math.round(r.top),
+                         right: Math.round(r.right), bottom: Math.round(r.bottom),
+                         w: Math.round(r.width), h: Math.round(r.height) };
+              };
+              const panel = document.querySelector('.rcmd-tab');
+              const list = panel.querySelector('.video-pod__list');
+              const items = Array.from(panel.querySelectorAll('.video-pod__item'));
+              const viewMode = panel.querySelector('.video-pod__header .view-mode');
+              const foot = panel.querySelector('.wb-bili-pod-foot');
+              return {
+                panel: R(panel),
+                panelDisplay: getComputedStyle(panel).display,
+                list: R(list),
+                itemRects: items.map(R),
+                itemDisplays: items.map((el) => getComputedStyle(el).display),
+                firstBefore: getComputedStyle(items[0], '::before').content,
+                secondBefore: getComputedStyle(items[1], '::before').content,
+                activeBg: getComputedStyle(items[0]).backgroundColor,
+                viewModeDisplay: viewMode ? getComputedStyle(viewMode).display : null,
+                footProgress: foot ? foot.querySelector('.wb-bili-pod-progress-text').textContent : null,
+                footNext: foot ? foot.querySelector('.wb-bili-pod-next-title').textContent : null,
+                vw: document.documentElement.clientWidth
+              };
+            }""")
+            multip_next = pg.evaluate("""() => {
+              const items = Array.from(document.querySelectorAll('.rcmd-tab .video-pod__item'));
+              let clicked = null;
+              items.forEach((el) => el.addEventListener('click', () => { clicked = el.getAttribute('data-key'); }));
+              const btn = document.querySelector('.rcmd-tab .wb-bili-pod-next');
+              if (btn) btn.click();
+              return { clicked: clicked };
+            }""")
+            check("C3i 多P视频选集：隐藏创作团队与视图切换，条目同元素布局不溢出面板",
+                  multip_default["hasCollection"] == "1"
+                  and multip_default["membersDisplay"] == "none"
+                  and multip_default["toggleShown"]
+                  and multip_open["panelDisplay"] == "block"
+                  and 280 <= multip_open["panel"]["w"] <= 320
+                  and abs(multip_open["panel"]["right"] - (multip_open["vw"] - 10)) <= 1
+                  and multip_open["viewModeDisplay"] == "none"
+                  and all(d == "flex" for d in multip_open["itemDisplays"])
+                  and all(r["left"] >= multip_open["list"]["left"] and
+                          r["right"] <= multip_open["list"]["right"]
+                          for r in multip_open["itemRects"])
+                  and multip_open["firstBefore"] == '"▶"'
+                  and multip_open["secondBefore"] not in ("none", "")
+                  and multip_open["activeBg"] != "rgba(0, 0, 0, 0)"
+                  and multip_open["footProgress"] == "第 1 / 2 集"
+                  and multip_open["footNext"] == "第二集 正片",
+                  {"default": multip_default, "open": multip_open})
+            check("C3j 多P视频选集：「接下来播放」触发下一 P 条目",
+                  multip_next["clicked"] == "BV1bb", multip_next)
             ctx.close()
 
             cfg = copy.deepcopy(DEFAULT_CONFIG)

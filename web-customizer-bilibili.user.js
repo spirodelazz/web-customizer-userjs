@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页助手 · B站
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs#bilibili
-// @version      2.46.0
+// @version      2.47.0
 // @description  网页助手 B站专版：合集 / 分P 与视频列表随机播放（当前视频置顶、SPA 免刷新连播、顺序跨刷新续播、列表打乱），视频页清爽 / 影院双模式、宽高自适应、纯 16:9 播放器与仅合集可见的侧栏。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
@@ -2984,11 +2984,14 @@
    * 弹幕列表（video-pod-above-modules）与视频选集 / 推荐（rcmd-tab）。
    *
    * 布局约定：
-   *   - 顶部「标题 + UP 主」压缩为 56px，UP 主卡片 52px 并隐藏简介；
+   *   - 顶部「标题 + UP 主」为 72px，UP 主卡片 64px 并隐藏简介；
    *   - 播放器纯 16:9，隐藏底部观看人数 / 弹幕输入工具栏；
    *   - UP 主信息绝对定位在标题行右侧，节点本身不移动；
-   *   - 存在合集时，原生 .rcmd-tab 在展开态切换为固定定位面板，只覆盖
-   *     播放器右侧空白区，不参与布局计算，展开 / 收起都不改变视频几何；
+   *   - 视频始终独立居中；存在合集时默认不展开侧栏，只在右侧提供轻量「选集」入口；
+   *   - 手动点击「选集」后，原生 .rcmd-tab 切换为贴视口右缘的浮层抽屉
+   *     （280~320px，与右缘间距 10px），不参与布局，不影响视频尺寸与位置；
+   *   - 抽屉顶边与播放器对齐、高度随内容自适应；长列表内部滚动；
+   *   - 抽屉底栏吸底显示播放进度与「接下来播放」，短合集由底栏收束卡片；
    *   - 没有合集时不显示面板与「选集」入口，右侧内容全部隐藏。
    *
    * 合集面板不搬动站点节点（避免 SPA 重渲染出第二份合集）：只对重复的
@@ -3016,8 +3019,11 @@
   var BILI_WIDE_CINEMA_MAX = 1920;
   var BILI_WIDE_CLEAN_VW = 78;
   var BILI_WIDE_CINEMA_VW = 88;
-  var BILI_WIDE_PANEL_MIN_W = 130;
-  var BILI_WIDE_PANEL_MAX_W = 340;
+  // 合集抽屉贴视口右缘：宽度 280~320px，默认收起，不参与视频布局，
+  // 视频始终独立居中；手动点击「选集」时才以浮层展开
+  var BILI_WIDE_DRAWER_MIN_W = 280;
+  var BILI_WIDE_DRAWER_MAX_W = 320;
+  var BILI_WIDE_DRAWER_RIGHT = 10;
   var BILI_WIDE_COLLECTION_SEL =
     ".video-pod,.video-sections,.video-episode-info";
   var BILI_WIDE_PANEL_SEL =
@@ -3081,35 +3087,41 @@
       "html[" + BILI_WIDE_HEADER_ATTR + "=\"empty\"] #biliMainHeader{display:none!important;}",
       // 右侧栏其余内容不参与布局：UP 主信息保留在标题行原位
       inner + " > :not(.up-panel-container){display:none!important;}",
+      // UP 主区块内部同样只保留 up-info-container：隐藏「创作团队」折叠面板
+      // 与弹窗挂载点，避免它们在绝对定位容器里展开后盖住播放器
+      inner + " > .up-panel-container > :not(.up-info-container){display:none!important;}",
+      ".video-container-v1 .members-info-container,.video-container-v1 .members-info-v1{" +
+        "display:none!important;}",
       inner + "{padding-bottom:0!important;position:static!important;overflow:visible!important;}",
       ".video-container-v1{position:relative!important;}",
       ".video-container-v1 .right-container{position:absolute!important;top:0!important;right:0!important;" +
         "width:" + BILI_WIDE_UP_WIDTH + "px!important;margin-left:0!important;z-index:3!important;}",
       ".video-container-v1 #viewbox_report{padding-right:" + BILI_WIDE_TITLE_PAD + "px!important;}",
-      // 压缩标题 / UP 主区，让出的纵向空间直接用于放大播放器
-      ".video-container-v1 #viewbox_report{height:56px!important;min-height:56px!important;" +
+      // 标题 / UP 主区：比原生紧凑，但保留 72px 的呼吸感
+      ".video-container-v1 #viewbox_report{height:72px!important;min-height:72px!important;" +
         "padding-top:0!important;padding-bottom:0!important;box-sizing:border-box!important;" +
         "display:flex!important;flex-direction:column!important;justify-content:center!important;}",
-      ".video-container-v1 #viewbox_report .video-info-title{height:22px!important;min-height:22px!important;}",
+      ".video-container-v1 #viewbox_report .video-info-title{height:24px!important;min-height:24px!important;}",
       ".video-container-v1 #viewbox_report .video-info-title-inner .video-title{" +
-        "font-size:16px!important;line-height:22px!important;font-weight:600!important;}",
-      ".video-container-v1 #viewbox_report .show-more-btn{width:18px!important;height:18px!important;}",
-      ".video-container-v1 #viewbox_report .video-info-meta{margin-top:2px!important;height:18px!important;overflow:hidden!important;}",
-      ".video-container-v1 #viewbox_report .video-info-detail-list{height:18px!important;font-size:12px!important;line-height:18px!important;}",
-      ".video-container-v1 #viewbox_report .video-info-detail-list .item{margin-right:8px!important;}",
-      ".video-container-v1 .right-container .up-info-container{height:52px!important;min-height:52px!important;" +
+        "font-size:18px!important;line-height:24px!important;font-weight:600!important;}",
+      ".video-container-v1 #viewbox_report .show-more-btn{width:20px!important;height:20px!important;}",
+      ".video-container-v1 #viewbox_report .video-info-meta{margin-top:2px!important;height:20px!important;overflow:hidden!important;}",
+      ".video-container-v1 #viewbox_report .video-info-detail-list{height:20px!important;font-size:13px!important;line-height:20px!important;}",
+      ".video-container-v1 #viewbox_report .video-info-detail-list .item{margin-right:10px!important;}",
+      ".video-container-v1 .right-container .up-panel-container{padding-top:4px!important;box-sizing:border-box!important;}",
+      ".video-container-v1 .right-container .up-info-container{height:64px!important;min-height:64px!important;" +
         "padding:2px 0!important;box-sizing:border-box!important;}",
       ".video-container-v1 .right-container .up-info-container .up-description{display:none!important;}",
       ".video-container-v1 .right-container .up-info-container .up-info--right{" +
         "margin-left:10px!important;overflow:hidden!important;}",
       ".video-container-v1 .right-container .up-info-container .up-info__detail{margin-bottom:2px!important;}",
       ".video-container-v1 .right-container .up-info-container .up-detail-top{" +
-        "height:18px!important;line-height:18px!important;}",
+        "height:20px!important;line-height:20px!important;}",
       ".video-container-v1 .right-container .up-info-container .up-name{" +
-        "font-size:13px!important;line-height:18px!important;}",
+        "font-size:14px!important;line-height:20px!important;}",
       ".video-container-v1 .right-container .up-info-container .upinfo-btn-panel{margin-top:2px!important;}",
       ".video-container-v1 .right-container .up-info-container .upinfo-btn-panel .default-btn{" +
-        "height:24px!important;line-height:24px!important;font-size:12px!important;}",
+        "height:26px!important;line-height:26px!important;font-size:12px!important;}",
       // 播放器保持原生外观，纯 16:9，隐藏底部观看 / 弹幕工具栏
       ".video-container-v1 #playerWrap{height:auto!important;}",
       ".video-container-v1 #bilibili-player{width:100%!important;height:auto!important;aspect-ratio:" +
@@ -3133,25 +3145,28 @@
       "html:not([" + BILI_WIDE_HAS_ATTR + "=\"1\"]) .wb-bili-toggle{display:none!important;}",
       "html[" + BILI_WIDE_HAS_ATTR + "=\"1\"] .wb-bili-toggle{display:block!important;}",
       open + " .wb-bili-toggle{display:none!important;}",
-      ".wb-bili-close{position:fixed!important;right:var(--wb-bili-close-right,17px)!important;" +
-        "top:calc(var(--wb-bili-panel-top,96px) + 8px)!important;width:20px!important;height:22px!important;" +
+      ".wb-bili-close{position:fixed!important;left:var(--wb-bili-close-left,auto)!important;right:auto!important;" +
+        "top:calc(var(--wb-bili-panel-top,96px) + 11px)!important;width:24px!important;height:24px!important;" +
         "padding:0!important;display:none!important;align-items:center!important;justify-content:center!important;" +
-        "border:0!important;border-radius:4px!important;background:transparent!important;" +
-        "color:var(--text3,#9499a0)!important;font-size:16px!important;line-height:1!important;" +
-        "cursor:pointer!important;z-index:2147483003!important;}",
-      ".wb-bili-close:hover{color:var(--text1,#18191c)!important;background:rgba(0,0,0,.06)!important;}",
+        "border:0!important;border-radius:6px!important;background:transparent!important;" +
+        "color:var(--text3,#9499a0)!important;font-size:17px!important;line-height:1!important;" +
+        "cursor:pointer!important;transition:background .15s,color .15s!important;z-index:2147483003!important;}",
+      ".wb-bili-close:hover{color:var(--text1,#18191c)!important;" +
+        "background:var(--graph_bg_thin,rgba(0,0,0,.06))!important;}",
       open + " .wb-bili-close{display:flex!important;}",
-      // 合集面板：展开时把原生 .rcmd-tab 切换为固定浮层，不改变视频布局
+      // 合集抽屉：手动展开时把原生 .rcmd-tab 切换为贴视口右缘的浮层播放列表卡片
       panel + "{display:block!important;position:fixed!important;" +
-        "right:10px!important;top:var(--wb-bili-panel-top,96px)!important;" +
-        "width:var(--wb-bili-panel-w,280px)!important;height:var(--wb-bili-panel-h,520px)!important;" +
-        "box-sizing:border-box!important;margin:0!important;padding:0 4px 6px!important;" +
+        "right:var(--wb-bili-panel-right,10px)!important;left:auto!important;" +
+        "top:var(--wb-bili-panel-top,96px)!important;" +
+        "width:var(--wb-bili-panel-w,300px)!important;" +
+        "height:auto!important;max-height:var(--wb-bili-panel-max-h,520px)!important;" +
+        "box-sizing:border-box!important;margin:0!important;padding:0!important;" +
         "overflow-y:auto!important;overflow-x:hidden!important;overscroll-behavior:contain!important;" +
         "scrollbar-width:thin!important;scrollbar-color:rgba(0,0,0,.18) transparent!important;" +
-        "border:1px solid var(--line_regular,rgba(0,0,0,.08))!important;border-radius:8px!important;" +
+        "border:1px solid var(--line_regular,rgba(0,0,0,.08))!important;border-radius:12px!important;" +
         "color:var(--text1,#18191c)!important;" +
         "background:var(--bg1,#fff)!important;" +
-        "box-shadow:0 4px 16px rgba(0,0,0,.06)!important;" +
+        "box-shadow:0 12px 32px rgba(0,0,0,.16)!important;" +
         "container-type:inline-size!important;container-name:wb-bili-pod!important;" +
         "z-index:10050!important;}",
       panel + "::-webkit-scrollbar{width:6px!important;height:6px!important;}",
@@ -3170,48 +3185,64 @@
       panel + " .video-pod{display:block!important;margin:0!important;padding:0!important;" +
         "background:transparent!important;border-radius:0!important;overflow:visible!important;}",
       panel + " .video-pod__header{position:sticky!important;top:0!important;z-index:2!important;" +
-        "margin:0!important;padding:8px 26px 8px 4px!important;border:0!important;line-height:1.4!important;" +
-        "background:var(--bg1,#fff)!important;}",
+        "margin:0!important;padding:12px 36px 0 14px!important;border:0!important;line-height:1.4!important;" +
+        "border-radius:12px 12px 0 0!important;background:var(--bg1,#fff)!important;}",
       panel + " .video-pod__header .pod-expand-btn{display:none!important;}",
-      // 头部第一行：合集标题 / 集数进度 + 紧凑随机播放按钮
+      // 原生视图切换图标（列表 / 网格）隐藏，仅保留随机播放按钮
+      panel + " .video-pod__header .view-mode:not(.wb-shuffle-btn){display:none!important;}",
+      // 多 P「视频选集」没有 header-bottom，头部第一行自己收底与分隔线
+      panel + " .video-pod__header:not(:has(.header-bottom)){padding-bottom:0!important;}",
+      panel + " .video-pod__header:not(:has(.header-bottom)) .header-top{padding-bottom:10px!important;" +
+        "border-bottom:1px solid var(--line_regular,rgba(0,0,0,.08))!important;}",
+      // 头部第一行：合集标题 + 集数胶囊 + 随机播放胶囊按钮
       panel + " .video-pod__header .header-top{display:flex!important;align-items:center!important;" +
-        "justify-content:space-between!important;gap:4px!important;min-height:22px!important;}",
+        "justify-content:space-between!important;gap:6px!important;min-height:24px!important;}",
       panel + " .video-pod__header .header-top .left{display:flex!important;align-items:center!important;" +
-        "gap:4px!important;flex:1 1 auto!important;min-width:0!important;margin-right:0!important;overflow:hidden!important;}",
+        "gap:6px!important;flex:1 1 auto!important;min-width:0!important;margin-right:0!important;overflow:hidden!important;}",
       panel + " .video-pod__header .header-top .left .title{display:block!important;flex:0 1 auto!important;" +
-        "min-width:0!important;font-size:13px!important;font-weight:600!important;line-height:20px!important;" +
-        "white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;" +
+        "min-width:0!important;font-size:14px!important;font-weight:600!important;line-height:22px!important;" +
+        "color:var(--text1,#18191c)!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;" +
         "-webkit-line-clamp:1!important;}",
       panel + " .video-pod__header .header-top .left .amt{flex-shrink:0!important;font-size:11px!important;" +
-        "line-height:20px!important;color:var(--text3,#9499a0)!important;white-space:nowrap!important;}",
+        "line-height:18px!important;padding:0 7px!important;border-radius:999px!important;" +
+        "background:var(--graph_bg_thin,#f1f2f3)!important;color:var(--text3,#9499a0)!important;" +
+        "white-space:nowrap!important;font-variant-numeric:tabular-nums!important;}",
       panel + " .video-pod__header .header-top .right{flex-shrink:0!important;display:flex!important;align-items:center!important;}",
-      panel + " .video-pod__header .wb-shuffle-btn{height:22px!important;line-height:22px!important;" +
-        "padding:0 4px!important;font-size:11px!important;border-radius:4px!important;margin-left:0!important;" +
-        "color:var(--text2,#61666d)!important;}",
+      panel + " .video-pod__header .wb-shuffle-btn{height:24px!important;line-height:24px!important;" +
+        "padding:0 9px!important;font-size:11px!important;border-radius:999px!important;margin-left:0!important;" +
+        "background:var(--graph_bg_thin,#f6f7f8)!important;color:var(--text2,#61666d)!important;" +
+        "transition:background .15s,color .15s!important;}",
+      panel + " .video-pod__header .wb-shuffle-btn:hover{background:rgba(0,174,236,.1)!important;" +
+        "color:var(--Lb5,#00aeec)!important;}",
       panel + " .video-pod__header .wb-shuffle-btn svg{width:13px!important;height:13px!important;flex-shrink:0!important;}",
-      panel + " .video-pod__header .wb-shuffle-btn .wb-shuffle-text{margin-left:2px!important;}",
-      // 头部第二行：播放量 / 简介 / 订阅按钮，空间不足时订阅按钮自动换行，文字不竖排
+      panel + " .video-pod__header .wb-shuffle-btn .wb-shuffle-text{margin-left:3px!important;}",
+      // 头部第二行：播放量 / 简介 + 胶囊订阅按钮
       panel + " .video-pod__header .header-bottom{display:flex!important;flex-wrap:wrap!important;" +
-        "align-items:center!important;justify-content:space-between!important;row-gap:4px!important;" +
-        "column-gap:6px!important;margin-top:4px!important;padding:6px 0 7px!important;" +
+        "align-items:center!important;justify-content:space-between!important;row-gap:6px!important;" +
+        "column-gap:8px!important;margin-top:8px!important;padding:0 0 12px!important;" +
         "border-bottom:1px solid var(--line_regular,rgba(0,0,0,.08))!important;}",
       panel + " .video-pod__header .header-bottom .left{display:flex!important;align-items:center!important;" +
-        "flex-wrap:nowrap!important;min-width:0!important;white-space:nowrap!important;gap:6px!important;}",
+        "flex-wrap:nowrap!important;min-width:0!important;white-space:nowrap!important;gap:8px!important;}",
       panel + " .video-pod__header .header-bottom .left .total-view{font-size:12px!important;" +
         "line-height:18px!important;color:var(--text3,#9499a0)!important;margin-right:0!important;" +
-        "white-space:nowrap!important;flex-shrink:0!important;}",
+        "white-space:nowrap!important;flex-shrink:0!important;font-variant-numeric:tabular-nums!important;}",
       panel + " .video-pod__header .header-bottom .left .pod-description-reference{display:inline-flex!important;" +
         "align-items:center!important;flex-shrink:0!important;white-space:nowrap!important;}",
       panel + " .video-pod__header .header-bottom .left .description{display:inline-flex!important;" +
         "align-items:center!important;font-size:12px!important;line-height:18px!important;" +
-        "color:var(--text3,#9499a0)!important;white-space:nowrap!important;cursor:pointer!important;}",
+        "color:var(--text3,#9499a0)!important;white-space:nowrap!important;cursor:pointer!important;" +
+        "transition:color .15s!important;}",
+      panel + " .video-pod__header .header-bottom .left .description:hover{color:var(--Lb5,#00aeec)!important;}",
       panel + " .video-pod__header .header-bottom .left .description .icon{width:14px!important;" +
         "height:14px!important;margin-right:2px!important;flex-shrink:0!important;}",
       panel + " .video-pod__header .header-bottom .right{flex-shrink:0!important;margin-left:auto!important;" +
         "display:flex!important;align-items:center!important;}",
       panel + " .video-pod__header .header-bottom .right .subscribe-btn{width:auto!important;min-width:0!important;" +
-        "height:22px!important;padding:0 8px!important;font-size:12px!important;line-height:20px!important;" +
-        "border-radius:4px!important;white-space:nowrap!important;box-sizing:border-box!important;flex-shrink:0!important;}",
+        "height:26px!important;padding:0 12px!important;font-size:12px!important;line-height:24px!important;" +
+        "border-radius:999px!important;white-space:nowrap!important;box-sizing:border-box!important;" +
+        "flex-shrink:0!important;transition:background .15s!important;}",
+      panel + " .video-pod__header .header-bottom .right .subscribe-btn:not(.subscribed):hover{" +
+        "background:rgba(0,174,236,.08)!important;}",
       // 窄面板（约 150~165px）：随机播放只留图标、简介只留图标，避免与关闭按钮 / 标题互相挤压
       "@container wb-bili-pod (max-width:165px){",
       panel + " .video-pod__header .wb-shuffle-btn .wb-shuffle-text{display:none!important;}",
@@ -3225,34 +3256,105 @@
       panel + " .video-pod__item .title .title-txt{font-size:12px!important;}",
       "}",
       panel + " .video-pod__body{max-height:none!important;height:auto!important;" +
-        "overflow:visible!important;padding:0!important;}",
+        "overflow:visible!important;padding:0!important;margin:0!important;}",
       panel + " .video-pod__list{max-height:none!important;height:auto!important;" +
-        "overflow:visible!important;width:100%!important;margin:0!important;padding:4px 0 0!important;" +
-        "background:transparent!important;}",
-      panel + " .video-pod__item{position:relative!important;padding:0!important;margin:0 0 1px!important;" +
-        "border-radius:6px!important;cursor:pointer!important;transition:background .15s!important;}",
+        "overflow:visible!important;width:100%!important;margin:0!important;padding:8px 8px 10px!important;" +
+        "display:block!important;box-sizing:border-box!important;background:transparent!important;" +
+        "counter-reset:wb-ep!important;}",
+      panel + " .video-pod__list.multip{display:block!important;padding:8px 8px 10px!important;}",
+      panel + " .video-pod__list.multip .video-pod__item{width:auto!important;float:none!important;}",
+      panel + " .video-pod__item{position:relative!important;padding:0!important;margin:0 0 2px!important;" +
+        "border-radius:8px!important;cursor:pointer!important;transition:background .15s!important;" +
+        "counter-increment:wb-ep!important;}",
       panel + " .video-pod__item .simple-base-item{display:flex!important;align-items:center!important;" +
-        "justify-content:space-between!important;min-height:30px!important;padding:5px 6px!important;" +
-        "border-radius:6px!important;box-sizing:border-box!important;background:transparent!important;}",
-      panel + " .video-pod__item .simple-base-item.sub{padding-left:18px!important;}",
+        "justify-content:flex-start!important;gap:6px!important;min-height:36px!important;padding:7px 6px!important;" +
+        "border-radius:8px!important;box-sizing:border-box!important;background:transparent!important;}",
+      // 序号列：普通 / 章节条目显示两位数序号，正在播放的条目改成 ▶ 标识
+      panel + " .video-pod__item .simple-base-item::before{content:\"\"!important;flex:0 0 20px!important;" +
+        "width:20px!important;text-align:center!important;font-size:11px!important;font-weight:500!important;" +
+        "line-height:18px!important;color:var(--text3,#9499a0)!important;font-variant-numeric:tabular-nums!important;}",
+      panel + " .video-pod__item .simple-base-item.normal::before," +
+        panel + " .video-pod__item .simple-base-item.head::before{content:counter(wb-ep,decimal-leading-zero)!important;}",
+      panel + " .video-pod__item .simple-base-item.sub{padding-left:32px!important;}",
+      panel + " .video-pod__item .simple-base-item.sub::before{content:none!important;}",
+      panel + " .video-pod__item .simple-base-item.active::before{content:\"▶\"!important;" +
+        "font-size:9px!important;color:var(--Lb5,#00aeec)!important;}",
       panel + " .video-pod__item .title{flex:1 1 auto!important;min-width:0!important;height:auto!important;" +
-        "display:flex!important;align-items:center!important;font-size:13px!important;line-height:18px!important;}",
+        "display:flex!important;align-items:center!important;font-size:13px!important;line-height:19px!important;" +
+        "color:var(--text1,#18191c)!important;}",
       panel + " .video-pod__item .title .title-txt{display:-webkit-box!important;-webkit-box-orient:vertical!important;" +
-        "-webkit-line-clamp:1!important;overflow:hidden!important;text-overflow:ellipsis!important;" +
-        "font-size:13px!important;line-height:18px!important;word-break:break-all!important;line-break:anywhere!important;}",
-      panel + " .video-pod__item .stats{flex-shrink:0!important;margin-left:6px!important;font-size:11px!important;" +
-        "line-height:18px!important;color:var(--text3,#9499a0)!important;white-space:nowrap!important;}",
+        "-webkit-line-clamp:2!important;overflow:hidden!important;text-overflow:ellipsis!important;" +
+        "font-size:13px!important;line-height:19px!important;word-break:break-word!important;" +
+        "line-break:anywhere!important;white-space:normal!important;color:inherit!important;}",
+      panel + " .video-pod__item .stats{flex-shrink:0!important;margin-left:0!important;font-size:11px!important;" +
+        "line-height:18px!important;color:var(--text3,#9499a0)!important;white-space:nowrap!important;" +
+        "font-variant-numeric:tabular-nums!important;}",
       panel + " .video-pod__item .stats .stat-item{display:inline-flex!important;align-items:center!important;" +
-        "margin-left:0!important;line-height:18px!important;}",
+        "margin-left:0!important;line-height:16px!important;padding:1px 5px!important;border-radius:4px!important;" +
+        "background:var(--graph_bg_thin,#f1f2f3)!important;transition:background .15s,color .15s!important;}",
       panel + " .video-pod__item .playing-gif{display:none!important;}",
-      panel + " .video-pod__item:hover{background:rgba(0,174,236,.08)!important;}",
+      panel + " .video-pod__item:hover{background:rgba(0,174,236,.06)!important;}",
       panel + " .video-pod__item:hover .title{color:var(--Lb5,#00aeec)!important;}",
-      panel + " .video-pod__item .simple-base-item.active{background:rgba(0,174,236,.12)!important;}",
+      panel + " .video-pod__item .simple-base-item.active{background:rgba(0,174,236,.10)!important;" +
+        "box-shadow:inset 3px 0 0 var(--Lb5,#00aeec)!important;}",
       panel + " .video-pod__item .simple-base-item.active .title{color:var(--Lb5,#00aeec)!important;font-weight:500!important;}",
-      panel + " .video-pod__item .simple-base-item.active .stats{color:var(--Lb5,#00aeec)!important;opacity:.75!important;}",
+      panel + " .video-pod__item .simple-base-item.active .stats{color:var(--Lb5,#00aeec)!important;}",
+      panel + " .video-pod__item .simple-base-item.active .stats .stat-item{" +
+        "background:rgba(0,174,236,.14)!important;color:var(--Lb5,#00aeec)!important;}",
+      // 多 P「视频选集」：simple-base-item 与 video-pod__item 是同一个元素，
+      // 上面的「外层 item + 内层 simple-base-item」选择器不会命中，这里补齐同款布局
+      panel + " .video-pod__item.simple-base-item{display:flex!important;align-items:center!important;" +
+        "justify-content:flex-start!important;gap:6px!important;min-height:36px!important;padding:7px 6px!important;" +
+        "border-radius:8px!important;box-sizing:border-box!important;background:transparent!important;}",
+      panel + " .video-pod__item.simple-base-item::before{content:\"\"!important;flex:0 0 20px!important;" +
+        "width:20px!important;text-align:center!important;font-size:11px!important;font-weight:500!important;" +
+        "line-height:18px!important;color:var(--text3,#9499a0)!important;font-variant-numeric:tabular-nums!important;}",
+      panel + " .video-pod__item.simple-base-item.normal::before," +
+        panel + " .video-pod__item.simple-base-item.head::before{" +
+        "content:counter(wb-ep,decimal-leading-zero)!important;}",
+      panel + " .video-pod__item.simple-base-item.sub{padding-left:32px!important;}",
+      panel + " .video-pod__item.simple-base-item.sub::before{content:none!important;}",
+      panel + " .video-pod__item.simple-base-item.active::before{content:\"▶\"!important;" +
+        "font-size:9px!important;color:var(--Lb5,#00aeec)!important;}",
+      panel + " .video-pod__item.simple-base-item.active{background:rgba(0,174,236,.10)!important;" +
+        "box-shadow:inset 3px 0 0 var(--Lb5,#00aeec)!important;}",
+      panel + " .video-pod__item.simple-base-item.active .title{color:var(--Lb5,#00aeec)!important;" +
+        "font-weight:500!important;}",
+      panel + " .video-pod__item.simple-base-item.active .stats{color:var(--Lb5,#00aeec)!important;}",
+      panel + " .video-pod__item.simple-base-item.active .stats .stat-item{" +
+        "background:rgba(0,174,236,.14)!important;color:var(--Lb5,#00aeec)!important;}",
+      // 面板底栏：播放进度 +「接下来播放」，短合集时收束卡片，长列表滚动时吸底
+      panel + " .wb-bili-pod-foot{position:sticky!important;bottom:0!important;z-index:2!important;" +
+        "margin:0!important;padding:10px 14px 12px!important;box-sizing:border-box!important;" +
+        "background:var(--graph_bg_thin,#f7f8fa)!important;" +
+        "border-top:1px solid var(--line_regular,rgba(0,0,0,.08))!important;" +
+        "border-radius:0 0 12px 12px!important;}",
+      panel + " .wb-bili-pod-progress{display:flex!important;align-items:center!important;gap:10px!important;" +
+        "font-size:11px!important;line-height:16px!important;color:var(--text3,#9499a0)!important;" +
+        "white-space:nowrap!important;font-variant-numeric:tabular-nums!important;}",
+      panel + " .wb-bili-pod-bar{flex:1!important;height:4px!important;border-radius:999px!important;" +
+        "background:rgba(0,0,0,.08)!important;overflow:hidden!important;}",
+      panel + " .wb-bili-pod-bar i{display:block!important;height:100%!important;border-radius:999px!important;" +
+        "background:var(--Lb5,#00aeec)!important;transition:width .2s ease!important;}",
+      panel + " .wb-bili-pod-next{display:flex!important;align-items:center!important;gap:6px!important;" +
+        "width:100%!important;margin:8px 0 0!important;padding:0!important;border:0!important;" +
+        "background:transparent!important;font:inherit!important;text-align:left!important;cursor:pointer!important;" +
+        "color:var(--text2,#61666d)!important;}",
+      panel + " .wb-bili-pod-next-label{flex:none!important;font-size:11px!important;line-height:18px!important;" +
+        "color:var(--text3,#9499a0)!important;}",
+      panel + " .wb-bili-pod-next-title{flex:1 1 auto!important;min-width:0!important;font-size:12px!important;" +
+        "line-height:18px!important;color:var(--text1,#18191c)!important;white-space:nowrap!important;" +
+        "overflow:hidden!important;text-overflow:ellipsis!important;transition:color .15s!important;}",
+      panel + " .wb-bili-pod-next-arrow{flex:none!important;font-size:16px!important;line-height:16px!important;" +
+        "color:var(--text3,#9499a0)!important;}",
+      panel + " .wb-bili-pod-next:hover .wb-bili-pod-next-title," +
+        panel + " .wb-bili-pod-next:hover .wb-bili-pod-next-arrow{color:var(--Lb5,#00aeec)!important;}",
+      panel + " .wb-bili-pod-foot.is-end .wb-bili-pod-next{display:none!important;}",
+      panel + " .wb-bili-pod-foot:not(.is-end) .wb-bili-pod-end{display:none!important;}",
+      panel + " .wb-bili-pod-end{display:block!important;margin-top:8px!important;font-size:11px!important;" +
+        "line-height:18px!important;color:var(--text3,#9499a0)!important;}",
       "@media (max-width:760px){",
       ".wb-bili-toggle{right:8px!important;}",
-      panel + "{right:8px!important;width:calc(100vw - 16px)!important;}",
       "}"
     ];
     // 自适应宽度同时约束「宽度 / 高度 / 最大宽度」；固定宽度由用户显式覆盖
@@ -3281,10 +3383,11 @@
       var style = document.documentElement.style;
       style.removeProperty("--wb-bili-w");
       style.removeProperty("--wb-bili-panel-top");
-      style.removeProperty("--wb-bili-panel-h");
+      style.removeProperty("--wb-bili-panel-max-h");
       style.removeProperty("--wb-bili-panel-w");
+      style.removeProperty("--wb-bili-panel-right");
       style.removeProperty("--wb-bili-toggle-top");
-      style.removeProperty("--wb-bili-close-right");
+      style.removeProperty("--wb-bili-close-left");
       document.documentElement.removeAttribute(BILI_WIDE_HAS_ATTR);
       document.documentElement.removeAttribute(BILI_WIDE_OPEN_ATTR);
       document.documentElement.removeAttribute(BILI_WIDE_HEADER_ATTR);
@@ -3374,7 +3477,14 @@
     return empty;
   }
 
-  // 视频宽度只取决于视口、可用高度与最大宽度；合集面板是浮层，不参与计算
+  // 合集抽屉宽度：随视口在 280~320px 之间取值，窄视口收缩到视口内
+  function biliWideDrawerWidth(vw) {
+    return Math.min(Math.max(160, vw - 16),
+      Math.round(clamp(vw * 0.21, BILI_WIDE_DRAWER_MIN_W, BILI_WIDE_DRAWER_MAX_W)));
+  }
+
+  // 视频始终独立居中（78vw / 88vw、可用高度、最大宽度三者取最小）；
+  // 合集抽屉是贴视口右缘的浮层，展开 / 收起都不改变视频尺寸与位置。
   function applyBiliWideLayout() {
     if (!isBiliWideHost() || !isBiliWidePath()) {
       clearBiliWideLayoutVars();
@@ -3387,52 +3497,55 @@
     var fixed = parseFloat(m.videoWidth);
     var root = document.documentElement;
     var vw = root.clientWidth || window.innerWidth;
+    var vh = window.innerHeight;
+    var availW = Math.max(0, vw - 20);
     var rect = wrap.getBoundingClientRect();
     var w = 0;
     try {
-      if (fixed > 0) {
-        root.style.removeProperty("--wb-bili-w");
-        w = rect.width;
-      } else {
-        var topInDoc = rect.top + (window.pageYOffset || 0);
-        var vwLimit = vw * (mode === "cinema" ? BILI_WIDE_CINEMA_VW : BILI_WIDE_CLEAN_VW) / 100;
-        var maxW = mode === "cinema" ? BILI_WIDE_CINEMA_MAX : BILI_WIDE_CLEAN_MAX;
-        // 影院模式会把播放器滚到视口顶部；清爽模式要扣掉页面顶部导航与标题区
-        var reserve = mode === "cinema" ? BILI_WIDE_CINEMA_RESERVE : topInDoc + 20;
-        var heightLimit = (window.innerHeight - reserve) * BILI_WIDE_ASPECT_FACTOR;
-        w = Math.min(vwLimit, heightLimit, maxW, vw - 20);
-        w = Math.max(560, w);
-        if (!isFinite(w) || w <= 0) w = 560;
-        root.style.setProperty("--wb-bili-w", Math.round(w) + "px");
-      }
+      var topInDoc = rect.top + (window.pageYOffset || 0);
+      var vwLimit = vw * (mode === "cinema" ? BILI_WIDE_CINEMA_VW : BILI_WIDE_CLEAN_VW) / 100;
+      var maxW = mode === "cinema" ? BILI_WIDE_CINEMA_MAX : BILI_WIDE_CLEAN_MAX;
+      // 影院模式会把播放器滚到视口顶部；清爽模式要扣掉页面顶部导航与标题区
+      var reserve = mode === "cinema" ? BILI_WIDE_CINEMA_RESERVE : topInDoc + 20;
+      var heightLimit = (vh - reserve) * BILI_WIDE_ASPECT_FACTOR;
+      if (fixed > 0) w = Math.min(fixed, availW);
+      else w = Math.min(vwLimit, heightLimit, maxW, availW);
+      if (!isFinite(w) || w <= 0) w = Math.min(560, availW);
+      w = Math.max(Math.min(560, availW), w);
+      w = Math.min(w, availW);
+    } catch (e) {
+      w = Math.min(560, availW);
+    }
+    var leftW = Math.round(w);
+    var panelW = biliWideDrawerWidth(vw);
+    var panelRight = vw <= 760 ? 8 : BILI_WIDE_DRAWER_RIGHT;
+    try {
+      root.style.setProperty("--wb-bili-w", leftW + "px");
+      root.style.setProperty("--wb-bili-panel-w", panelW + "px");
+      root.style.setProperty("--wb-bili-panel-right", panelRight + "px");
     } catch (e) { /* ignore */ }
-    // 面板只占用播放器右侧空白：宽度随空白收缩，避免压住画面
-    var gutter = Math.max(0, (vw - rect.width) / 2 - 12);
-    var panelW = clamp(gutter, BILI_WIDE_PANEL_MIN_W, BILI_WIDE_PANEL_MAX_W);
-    // 顶栏被折叠时不再保留 72px 下限，面板与播放器顶对齐并向下铺到视口底部
+    // 布局变量生效后重新量播放器：抽屉顶边与播放器顶边对齐，贴视口右缘
+    rect = wrap.getBoundingClientRect();
     var panelMin = root.getAttribute(BILI_WIDE_HEADER_ATTR) === "empty" ? 8 : 72;
-    var panelTop = clamp(Math.round(rect.top) + 4, panelMin,
-      Math.max(panelMin, window.innerHeight - 80));
-    var panelH = Math.max(80, window.innerHeight - panelTop - 12);
+    var panelTop = clamp(Math.round(rect.top), panelMin,
+      Math.max(panelMin, vh - 80));
+    var panelMaxH = Math.max(160, vh - panelTop - 12);
+    var panelLeft = vw - panelRight - panelW;
     try {
       root.style.setProperty("--wb-bili-panel-top", panelTop + "px");
-      root.style.setProperty("--wb-bili-panel-h", panelH + "px");
-      // 向下取整：面板不与播放器右缘重叠哪怕 1px
-      root.style.setProperty("--wb-bili-panel-w", Math.floor(panelW) + "px");
+      root.style.setProperty("--wb-bili-panel-max-h", panelMaxH + "px");
       root.style.setProperty("--wb-bili-toggle-top", panelTop + "px");
       // 关闭按钮贴在面板右上角：避开面板滚动条（不同平台宽度不同）与内容区
       var panelEl = document.querySelector(
         ".video-container-v1 .right-container .right-container-inner > " + BILI_WIDE_PANEL_SEL);
       var scrollbarW = panelEl ? Math.max(0, panelEl.offsetWidth - panelEl.clientWidth - 2) : 0;
-      var panelRight = vw <= 760 ? 8 : 10;
-      root.style.setProperty("--wb-bili-close-right",
-        Math.round(panelRight + 7 + scrollbarW) + "px");
+      root.style.setProperty("--wb-bili-close-left",
+        Math.round(panelLeft + panelW - 33 - scrollbarW) + "px");
     } catch (e) { /* ignore */ }
   }
 
   /* ---------------- 合集面板 UI ---------------- */
   var biliWideDrawerOpen = false;
-  var biliWideDrawerTouched = false;
   var biliWideCollectionObserver = null;
   var biliWideCollectionObserved = null;
   var biliWideLayoutRaf = 0;
@@ -3489,7 +3602,7 @@
     toggle.addEventListener("click", function (e) {
       e.preventDefault();
       e.stopPropagation();
-      setBiliWideDrawer(!biliWideDrawerOpen, true);
+      setBiliWideDrawer(!biliWideDrawerOpen);
     });
     document.body.appendChild(toggle);
 
@@ -3503,7 +3616,7 @@
     close.addEventListener("click", function (e) {
       e.preventDefault();
       e.stopPropagation();
-      setBiliWideDrawer(false, true);
+      setBiliWideDrawer(false);
     });
     document.body.appendChild(close);
 
@@ -3539,8 +3652,7 @@
   }
 
   // 只切换面板内容可见性，不触碰视频布局变量
-  function setBiliWideDrawer(open, fromUser) {
-    if (fromUser) biliWideDrawerTouched = true;
+  function setBiliWideDrawer(open) {
     var root = document.documentElement;
     var toggle = document.getElementById(BILI_WIDE_TOGGLE_ID);
     var hasCollection = root.getAttribute(BILI_WIDE_HAS_ATTR) === "1";
@@ -3554,6 +3666,8 @@
       toggle.hidden = !hasCollection || canOpen;
       toggle.setAttribute("aria-expanded", canOpen ? "true" : "false");
     }
+    // 展开后量面板滚动条宽度，刷新关闭按钮与最大高度
+    applyBiliWideLayout();
     if (canOpen) {
       if (typeof requestAnimationFrame === "function") {
         requestAnimationFrame(biliWideFocusActive);
@@ -3563,11 +3677,149 @@
     }
   }
 
+  /* ---------------- 合集底栏：进度 + 接下来播放 ---------------- */
+  function biliWidePodState(pod) {
+    var items = pod.querySelectorAll(".video-pod__item");
+    var activeIdx = -1;
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].querySelector(".simple-base-item.active") ||
+          (items[i].classList && items[i].classList.contains("active"))) {
+        activeIdx = i;
+        break;
+      }
+    }
+    return { items: items, total: items.length, activeIdx: activeIdx };
+  }
+
+  function biliWideNextItemOf(state) {
+    if (!state.total) return null;
+    if (state.activeIdx < 0) return state.items[0];
+    return state.activeIdx + 1 < state.total ? state.items[state.activeIdx + 1] : null;
+  }
+
+  function biliWidePlayNext(footer) {
+    var pod = footer && footer.closest ? footer.closest(".video-pod") : null;
+    if (!pod) return;
+    var nextItem = biliWideNextItemOf(biliWidePodState(pod));
+    if (!nextItem) return;
+    // 触发站点条目自身的点击逻辑（普通条目挂在 simple-base-item / video-pod__item 上）
+    var target = nextItem.querySelector(".simple-base-item") || nextItem;
+    if (target && typeof target.click === "function") target.click();
+  }
+
+  function biliWideUpdatePodFooter(footer, pod) {
+    var state = biliWidePodState(pod);
+    var current = state.activeIdx >= 0 ? state.activeIdx + 1 : 0;
+    var textEl = footer.querySelector(".wb-bili-pod-progress-text");
+    var barEl = footer.querySelector(".wb-bili-pod-bar i");
+    if (textEl) {
+      textEl.textContent = !state.total ? "" :
+        (current ? "第 " + current + " / " + state.total + " 集" : "共 " + state.total + " 集");
+    }
+    if (barEl) barEl.style.width = (state.total && current ?
+      Math.round(current / state.total * 100) : 0) + "%";
+    var nextItem = biliWideNextItemOf(state);
+    footer.classList.toggle("is-end", !nextItem);
+    if (!nextItem) return;
+    var label = footer.querySelector(".wb-bili-pod-next-label");
+    var title = footer.querySelector(".wb-bili-pod-next-title");
+    var titleEl = nextItem.querySelector(".title-txt") || nextItem.querySelector(".title") || nextItem;
+    if (label) label.textContent = state.activeIdx >= 0 ? "接下来播放" : "开始播放";
+    if (title) title.textContent = String(titleEl.textContent || "").replace(/\s+/g, " ").trim();
+  }
+
+  function biliWideEnsurePodFooter(pod) {
+    var footer = pod.querySelector(".wb-bili-pod-foot");
+    if (footer) return footer;
+    footer = document.createElement("div");
+    footer.className = "wb-bili-pod-foot";
+
+    var progress = document.createElement("div");
+    progress.className = "wb-bili-pod-progress";
+    var progressText = document.createElement("span");
+    progressText.className = "wb-bili-pod-progress-text";
+    var bar = document.createElement("div");
+    bar.className = "wb-bili-pod-bar";
+    bar.appendChild(document.createElement("i"));
+    progress.appendChild(progressText);
+    progress.appendChild(bar);
+
+    var next = document.createElement("button");
+    next.type = "button";
+    next.className = "wb-bili-pod-next";
+    next.title = "播放下一集";
+    var nextLabel = document.createElement("span");
+    nextLabel.className = "wb-bili-pod-next-label";
+    var nextTitle = document.createElement("span");
+    nextTitle.className = "wb-bili-pod-next-title";
+    var nextArrow = document.createElement("span");
+    nextArrow.className = "wb-bili-pod-next-arrow";
+    nextArrow.textContent = "›";
+    next.appendChild(nextLabel);
+    next.appendChild(nextTitle);
+    next.appendChild(nextArrow);
+    next.addEventListener("click", function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      biliWidePlayNext(footer);
+    });
+
+    var end = document.createElement("div");
+    end.className = "wb-bili-pod-end";
+    end.textContent = "已播放到最后一集";
+    footer.appendChild(progress);
+    footer.appendChild(next);
+    footer.appendChild(end);
+    pod.appendChild(footer);
+    return footer;
+  }
+
+  function biliWideBindPodRefresh(pod) {
+    if (!pod || pod.__wbBiliPodRefresh) return;
+    var handler = function () {
+      // 列表点击（换集 / 随机打乱）后下一拍刷新进度与「接下来播放」
+      setTimeout(function () {
+        if (isBiliWideHost() && isBiliWidePath()) updateBiliWideUi();
+      }, 90);
+    };
+    pod.addEventListener("click", handler, true);
+    pod.__wbBiliPodRefresh = handler;
+  }
+
+  function syncBiliWidePodUi(keep) {
+    var pod = null;
+    if (keep) {
+      pod = keep.classList && keep.classList.contains("video-pod") ?
+        keep : keep.querySelector(".video-pod");
+    }
+    var footers = document.querySelectorAll(".wb-bili-pod-foot");
+    for (var i = 0; i < footers.length; i++) {
+      if (!pod || !pod.contains(footers[i])) {
+        if (footers[i].parentNode) footers[i].parentNode.removeChild(footers[i]);
+      }
+    }
+    if (!pod) return;
+    var footer = biliWideEnsurePodFooter(pod);
+    biliWideUpdatePodFooter(footer, pod);
+    biliWideBindPodRefresh(pod);
+  }
+
   function removeBiliWideUi() {
     stopBiliWideCollectionObserver();
     biliWideClearDuplicates();
+    var footers = document.querySelectorAll(".wb-bili-pod-foot");
+    for (var f = 0; f < footers.length; f++) {
+      if (footers[f].parentNode) footers[f].parentNode.removeChild(footers[f]);
+    }
+    var pods = document.querySelectorAll(".video-pod");
+    for (var p = 0; p < pods.length; p++) {
+      var handler = pods[p].__wbBiliPodRefresh;
+      if (handler) {
+        pods[p].removeEventListener("click", handler, true);
+        pods[p].__wbBiliPodRefresh = null;
+      }
+    }
     biliWideDrawerOpen = false;
-    biliWideDrawerTouched = false;
     if (biliWideLayoutRaf && typeof cancelAnimationFrame === "function") {
       cancelAnimationFrame(biliWideLayoutRaf);
       biliWideLayoutRaf = 0;
@@ -3593,12 +3845,9 @@
       else document.documentElement.removeAttribute(BILI_WIDE_HAS_ATTR);
     } catch (e) { /* ignore */ }
     ensureBiliWideCollectionObserver();
-    if (keep && !biliWideDrawerOpen && !biliWideDrawerTouched &&
-        biliWideMode(biliWideCurrentConfig()) === "clean") {
-      setBiliWideDrawer(true, false);
-    } else {
-      setBiliWideDrawer(keep && biliWideDrawerOpen, false);
-    }
+    syncBiliWidePodUi(keep);
+    // 默认收起：只保留右侧「选集」入口，用户手动点击后才展开浮层抽屉
+    setBiliWideDrawer(keep && biliWideDrawerOpen);
     applyBiliWideLayout();
   }
 
@@ -3749,7 +3998,7 @@
     var onKey = function (e) {
       if (e.key === "Escape" && biliWideDrawerOpen) {
         e.preventDefault();
-        setBiliWideDrawer(false, true);
+        setBiliWideDrawer(false);
       }
     };
     document.addEventListener("keydown", onKey);

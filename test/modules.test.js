@@ -910,12 +910,12 @@ test("biliWide 默认配置与 CSS：清爽 / 影院宽度自适应、原生外�
     );
     assert.ok(text.includes("#viewbox_report{padding-right:370px"), "标题行应为 UP 主面板留白");
     assert.ok(
-      text.includes("#viewbox_report{height:56px!important;min-height:56px!important;"),
-      "标题 / UP 主区应压缩为 56px 高"
+      text.includes("#viewbox_report{height:72px!important;min-height:72px!important;"),
+      "标题 / UP 主区应为 72px 高"
     );
     assert.ok(
-      text.includes(".up-info-container{height:52px!important;min-height:52px!important;"),
-      "UP 主信息卡片应压缩为 52px 高"
+      text.includes(".up-info-container{height:64px!important;min-height:64px!important;"),
+      "UP 主信息卡片应为 64px 高"
     );
     assert.ok(
       text.includes(".up-info-container .up-description{display:none!important;}"),
@@ -993,7 +993,7 @@ test("biliWide 默认配置与 CSS：清爽 / 影院宽度自适应、原生外�
   );
   assert.ok(
     clean.includes(
-      "> :is(.rcmd-tab,.video-pod,.video-sections,.video-episode-info) .video-pod__item:hover{background:rgba(0,174,236,.08)!important;}"
+      "> :is(.rcmd-tab,.video-pod,.video-sections,.video-episode-info) .video-pod__item:hover{background:rgba(0,174,236,.06)!important;}"
     ),
     "合集条目应有轻量悬停反馈"
   );
@@ -1004,21 +1004,29 @@ test("biliWide 默认配置与 CSS：清爽 / 影院宽度自适应、原生外�
     "顶栏内容被隐藏时应折叠 64px 空占位"
   );
   assert.ok(
+    clean.includes("> .up-panel-container > :not(.up-info-container){display:none!important;}") &&
+      clean.includes(
+        ".video-container-v1 .members-info-container,.video-container-v1 .members-info-v1{display:none!important;}"
+      ),
+    "UP 主区块内应隐藏创作团队面板与弹窗挂载点，避免覆盖播放器"
+  );
+  assert.ok(
     clean.includes(
-      "#viewbox_report{height:56px!important;min-height:56px!important;padding-top:0!important;" +
+      "#viewbox_report{height:72px!important;min-height:72px!important;padding-top:0!important;" +
         "padding-bottom:0!important;box-sizing:border-box!important;display:flex!important;" +
         "flex-direction:column!important;justify-content:center!important;}"
     ),
-    "标题 / 信息行应在 56px 内垂直居中"
+    "标题 / 信息行应在 72px 内垂直居中"
   );
   assert.ok(
-    clean.includes("#viewbox_report .video-info-title{height:22px!important;min-height:22px!important;}"),
+    clean.includes("#viewbox_report .video-info-title{height:24px!important;min-height:24px!important;}") &&
+      clean.includes(".video-title{font-size:18px!important;line-height:24px!important;font-weight:600!important;}"),
     "标题容器高度应与单行标题一致"
   );
 
   // 合集浮层：卡片化、细滚动条、响应式头部与紧凑条目
   assert.ok(
-    clean.includes("border:1px solid var(--line_regular,rgba(0,0,0,.08))!important;border-radius:8px!important;"),
+    clean.includes("border:1px solid var(--line_regular,rgba(0,0,0,.08))!important;border-radius:12px!important;"),
     "合集浮层应有轻量边框与圆角"
   );
   assert.ok(
@@ -1034,8 +1042,13 @@ test("biliWide 默认配置与 CSS：清爽 / 影院宽度自适应、原生外�
     clean.includes(".video-pod__header .header-top{display:flex!important;align-items:center!important;") &&
       clean.includes(".video-pod__header .header-bottom{display:flex!important;flex-wrap:wrap!important;") &&
       clean.includes(".header-bottom .left .total-view{") &&
-      clean.includes("white-space:nowrap!important;flex-shrink:0!important;}"),
+      clean.includes("white-space:nowrap!important;flex-shrink:0!important;"),
     "合集头部两行应使用 flex 布局且播放量不竖排换行"
+  );
+  assert.ok(
+    clean.includes(".video-pod__header .view-mode:not(.wb-shuffle-btn){display:none!important;}") &&
+      clean.includes(".video-pod__header:not(:has(.header-bottom)) .header-top{padding-bottom:10px!important;"),
+    "多 P 视频选集应隐藏原生视图切换图标，并给只有一行的头部补分隔线"
   );
   assert.ok(
     clean.includes(".header-bottom .right .subscribe-btn{width:auto!important;min-width:0!important;") &&
@@ -1049,13 +1062,68 @@ test("biliWide 默认配置与 CSS：清爽 / 影院宽度自适应、原生外�
   );
   assert.ok(
     clean.includes(".video-pod__item .simple-base-item{display:flex!important;align-items:center!important;") &&
-      clean.includes("min-height:30px!important;padding:5px 6px!important;") &&
-      clean.includes(".video-pod__item .title .title-txt{display:-webkit-box!important;"),
-    "合集条目应压缩到约 30px 行高并保持单行省略"
+      clean.includes("min-height:36px!important;padding:7px 6px!important;") &&
+      clean.includes(".video-pod__item .title .title-txt{display:-webkit-box!important;") &&
+      clean.includes("-webkit-line-clamp:2!important;"),
+    "合集条目应使用舒适行高并允许两行标题省略"
   );
   assert.ok(
-    clean.includes("right:var(--wb-bili-close-right,17px)!important;"),
+    clean.includes("counter-reset:wb-ep!important;") &&
+      clean.includes("counter-increment:wb-ep!important;") &&
+      clean.includes("content:counter(wb-ep,decimal-leading-zero)!important;") &&
+      clean.includes('.simple-base-item.active::before{content:"▶"!important;'),
+    "合集条目应显示两位数序号，当前播放条目显示播放标识"
+  );
+  assert.ok(
+    clean.includes(".video-pod__body{max-height:none!important;height:auto!important;overflow:visible!important;padding:0!important;margin:0!important;}") &&
+      clean.includes(".video-pod__list.multip{display:block!important;padding:8px 8px 10px!important;}"),
+    "多 P 视频选集应清除站点负外边距并强制列表单列排布"
+  );
+  assert.ok(
+    clean.includes(".video-pod__item.simple-base-item{display:flex!important;align-items:center!important;") &&
+      clean.includes(".video-pod__item.simple-base-item::before{content:\"\"!important;") &&
+      clean.includes(".video-pod__item.simple-base-item.active{background:rgba(0,174,236,.10)!important;") &&
+      clean.includes(".video-pod__item.simple-base-item.active .title{color:var(--Lb5,#00aeec)!important;"),
+    "simple-base-item 与 video-pod__item 同元素的多 P 条目应命中同款布局与选中态"
+  );
+  assert.ok(
+    clean.includes("box-shadow:inset 3px 0 0 var(--Lb5,#00aeec)!important;") &&
+      clean.includes("padding:1px 5px!important;border-radius:4px!important;") &&
+      clean.includes("background:rgba(0,174,236,.14)!important;color:var(--Lb5,#00aeec)!important;"),
+    "当前播放条目应有左侧强调条，时长显示为轻量标签"
+  );
+  assert.ok(
+    clean.includes("left:var(--wb-bili-close-left,auto)!important;right:auto!important;"),
     "关闭按钮应随面板滚动条宽度动态定位"
+  );
+  // 视频始终独立居中；合集为贴视口右缘的默认收起抽屉
+  assert.ok(
+    clean.includes(".video-container-v1{width:var(--wb-bili-w)!important;") &&
+      clean.includes(".video-container-v1 .left-container{width:100%!important;flex:none!important;min-width:0!important;}") &&
+      !clean.includes("--wb-bili-total-w") &&
+      !clean.includes("--wb-bili-side-w"),
+    "视频容器始终按自身居中宽度计算，不再为侧栏让位"
+  );
+  assert.ok(
+    clean.includes(
+      ".video-container-v1 .right-container{position:absolute!important;top:0!important;right:0!important;" +
+        "width:350px!important;margin-left:0!important;z-index:3!important;}"
+    ),
+    "UP 主信息始终对齐视频右缘"
+  );
+  assert.ok(
+    clean.includes("right:var(--wb-bili-panel-right,10px)!important;left:auto!important;") &&
+      clean.includes("height:auto!important;max-height:var(--wb-bili-panel-max-h,520px)!important;") &&
+      clean.includes("border-radius:12px!important;") &&
+      clean.includes("box-shadow:0 12px 32px rgba(0,0,0,.16)!important;"),
+    "合集抽屉应贴视口右缘以浮层展示，高度随内容自适应"
+  );
+  assert.ok(
+    clean.includes(".wb-bili-pod-foot{position:sticky!important;bottom:0!important;") &&
+      clean.includes(".wb-bili-pod-bar i{display:block!important;height:100%!important;") &&
+      clean.includes(".wb-bili-pod-foot.is-end .wb-bili-pod-next{display:none!important;}") &&
+      clean.includes(".wb-bili-pod-foot:not(.is-end) .wb-bili-pod-end{display:none!important;}"),
+    "合集底栏应吸底展示进度条与接下来播放，并在最后一集隐藏下一集入口"
   );
 
   const fixed = css({ layoutMode: "clean", videoWidth: 800 });
