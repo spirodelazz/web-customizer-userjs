@@ -18,6 +18,9 @@
     var zhOffTabs = zhWatchTabClicks();
     var zhOffDoubleClick = zhWatchDoubleClickCollapse();
     var zhOffSideClick = zhWatchSideClickCollapse();
+    var zhOffFilterMut = onBodyMutation(function () { zhFilterSchedule(); }, zhFilterMutationsRelevant);
+    var zhOffLoginClick = zhWatchLoginEntryClick();
+    var zhOffFloatClose = zhWatchFloatingCommentsClose();
     zhPublishDiag(true);
     var offResize = observeLayoutResize(function () {
       zhDisplayDirty = true;
@@ -32,11 +35,19 @@
       zhAutoCollapseSoon();
     }, zhCollapseMutationsRelevant);
     wbSafeRun("zhihuWide", zhApply);
+    wbSafeRun("zhihuWide", zhFilterApply);
+    wbSafeRun("zhihuWide", function () {
+      zhEnhanceApply(zhFilterConfig());
+    });
     return function () {
       offResize();
       offTask();
       offMutation();
       offAutoCollapse();
+      zhOffFilterMut();
+      zhOffLoginClick();
+      zhOffFloatClose();
+      zhCancelFilter();
       zhCancelSchedule();
       zhCancelAutoCollapse();
       if (zhAnticipateTimer) {
@@ -77,6 +88,10 @@
       zhCheckAt = 0;
       zhScanAt = 0;
       zhApply();
+      zhFilterApply();
+      wbSafeRun("zhihuWide", function () {
+        zhEnhanceApply(zhFilterConfig());
+      });
     },
     onResize: function () {
       zhDisplayDirty = true;

@@ -41,6 +41,7 @@ function constraintText(spec) {
       })
       .join("、");
   }
+  if (type === "list") return "多行文本（每行一条）";
   return type;
 }
 

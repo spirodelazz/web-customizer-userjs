@@ -312,7 +312,7 @@
     };
   }
 
-  /* ---------------- 回答收起：默认 / 双击 / 推荐页两侧快捷 ---------------- */
+  /* ---------------- 回答收起：默认 / 双击 / 内容页两侧快捷 ---------------- */
   function zhDoubleClickCollapseWanted() {
     var m = (config && config.modules && config.modules.zhihuWide) || {};
     return m.doubleClickCollapse !== false;
@@ -328,14 +328,9 @@
     return m.sideClickCollapse !== false;
   }
 
-  function zhCollapsePageScope() {
-    var page = zhCurrentPageType();
-    return page === "question" || page === "feed";
-  }
-
   function zhAutoCollapseActive() {
     return hostIs("zhihu.com") && isModuleEnabledHere("zhihuWide") &&
-      zhAutoCollapseWanted() && zhCollapsePageScope();
+      zhAutoCollapseWanted();
   }
 
   function zhIsCollapseButton(btn) {
@@ -402,7 +397,8 @@
     var list = document.querySelectorAll(ZH_ANSWER_COLLAPSE_SEL);
     if (!list.length) {
       list = document.querySelectorAll(
-        "main.App-main [data-zop-retract-question],main.App-main .RichContent .ContentItem-more"
+        "main.App-main [data-zop-retract-question],main.App-main .RichContent .ContentItem-more," +
+          ".QuestionPage [data-zop-retract-question],.QuestionPage .RichContent .ContentItem-more"
       );
     }
     var seen = [];
@@ -436,20 +432,14 @@
   }
 
   function zhAnswerRootsForPage() {
-    var page = zhCurrentPageType();
-    if (page === "question") {
-      var list = document.querySelectorAll(
-        ".QuestionPage .RichContent,.Question-mainColumn .RichContent,[data-wb-zh-main] .RichContent"
-      );
-      if (!list.length) list = document.querySelectorAll("main.App-main .RichContent");
-      return list;
-    }
-    if (page === "feed") {
-      return document.querySelectorAll(
-        ".TopstoryItem .RichContent,.AnswerCard .RichContent,.List-item .RichContent"
-      );
-    }
-    return [];
+    var list = document.querySelectorAll(
+      ".TopstoryItem .RichContent,.AnswerCard .RichContent,.List-item .RichContent," +
+        ".SearchResult-Card .RichContent,.Question-mainColumn .RichContent," +
+        ".Profile-main .RichContent,.CollectionsDetailPage .RichContent," +
+        ".TopicFeedItem .RichContent,[data-wb-zh-main] .RichContent"
+    );
+    if (!list.length) list = document.querySelectorAll("main.App-main .RichContent");
+    return list;
   }
 
   function zhAutoCollapsePass() {
@@ -532,7 +522,7 @@
       return sticky.closest(".RichContent") ||
         sticky.closest(".TopstoryItem,.AnswerCard,.List-item,.Card") || sticky;
     }
-    var list = document.querySelectorAll(".TopstoryItem,.AnswerCard,.List-item");
+    var list = document.querySelectorAll(".TopstoryItem,.AnswerCard,.List-item,.SearchResult-Card");
     var vh = window.innerHeight || document.documentElement.clientHeight || 0;
     var mid = vh / 2;
     var best = null, bestDist = Infinity;
@@ -600,7 +590,8 @@
       if (!e || e.button !== 0 || e.detail !== 1 || e.defaultPrevented) return;
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       if (!hostIs("zhihu.com") || !isModuleEnabledHere("zhihuWide")) return;
-      if (!zhSideClickCollapseWanted() || zhCurrentPageType() !== "feed") return;
+      if (!zhSideClickCollapseWanted()) return;
+      if (zhCurrentPageType() === "article") return;
       var t = e.target;
       if (!t || !t.closest) return;
       if (t.closest(ZH_DBLCLICK_IGNORE_SEL) || t.closest(ZH_DENY_SEL)) return;
@@ -631,6 +622,7 @@
     if (m.hideSideNav) zhNavAttr("boot");
     zhSyncCardAttrs(m);
     zhSyncReaderAttrs(m);
+    zhSyncFilterRootAttrs(m);
     zhSyncQuestionFlag(); // 首屏 SSR 阶段语义类名未出现，宽度 / 头部规则挂在路由标记上
     if (zhCurrentPageType() === "question") {
       wbSafeRun("zhihuWide", function () { zhSyncSbwVar(); });

@@ -59,6 +59,9 @@
   }, 500);
 
   function zhRemoveAll() {
+    zhCancelFilter();
+    zhFilterRemoveAll();
+    zhEnhanceRemoveAll();
     zhGeo.clearAll();
     zhClearShellMarks();
     zhClearRailMarks();
@@ -114,9 +117,11 @@
       zhRemoveAll();
       return;
     }
+    var routeFirst = wbRouteKey() !== zhLastRoute;
     var route = wbRouteKey();
     if (route !== zhLastRoute) {
       zhLastRoute = route;
+      zhResetQuestionMetaCache();
       zhDisplayDirty = true;
       zhMeasureDirty = true;
       zhCheckAt = 0;
@@ -129,6 +134,10 @@
     zhSyncCardMode();
     zhSyncReaderMode();
     zhSyncQuestionFlag();
+    wbSafeRun("zhihuWide", function () {
+      zhEnhanceApply(zhFilterConfig());
+    });
+    zhFilterSchedule();
     if (zhCurrentPageType() === "question" || zhAnticipateTimer) {
       zhSyncQuestionHeadOffset(false);
     } else {
@@ -136,6 +145,10 @@
     }
     zhAutoCollapseSoon();
     zhRecordDiagEvent("apply");
+    if (routeFirst) {
+      zhRouteGraceUntil = Date.now() + 1200;
+      zhApplyDebounced.cancel();
+    }
     // 用户滚动 / 触底加载期间不改写布局，停手 0.5s 后再补做；路由切换（displayDirty）
     // 时不等滚动停止，立即收口外壳，避免新页面首帧闪现原生布局
     if (Date.now() - lastScrollAt < 500 && !zhDisplayDirty) return;
@@ -213,7 +226,10 @@
     }
     zhDisplayDirty = true;
     zhMeasureDirty = true;
+    zhResetQuestionMetaCache();
     zhClearAutoSeenMarks();
+    zhEnhanceRemoveAll();
+    zhFilterClearUnfoldedMarks();
     zhCheckAt = 0;
     zhScanAt = 0;
     zhRecordDiagEvent("route");

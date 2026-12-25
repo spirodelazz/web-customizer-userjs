@@ -1,0 +1,58 @@
+/* ==========================================================
+ * 知乎页面净化与内容过滤样式（构建时编译为 WB_CSS_ZHIHU_FILTER）
+ * 过滤隐藏统一使用 data-wb-zh-filter 标记，模块关闭时移除标记即可还原。
+ * ========================================================== */
+
+[data-wb-zh-filter]{display:none!important;}
+
+/* 净化搜索：隐藏热门搜索标签 / 推荐搜索浮层，视觉上隐藏占位文案 */
+html[data-wb-zh-clean-search="1"] .AutoComplete-group > .SearchBar-label:not(.SearchBar-label--history),
+html[data-wb-zh-clean-search="1"] .AutoComplete-group > [id^="AutoComplete2-topSearch-"],
+html[data-wb-zh-clean-search="1"] .AutoComplete-group > [id^="AutoComplete3-topSearch-"]{display:none!important;}
+html[data-wb-zh-clean-search="1"] .SearchBar-input input::placeholder,
+html[data-wb-zh-clean-search="1"] header input::placeholder{color:transparent!important;opacity:0!important;}
+
+/* 移除正文搜索高亮链接的链接样式，保留原文字 */
+html[data-wb-zh-clean-highlight="1"] a[href^="https://zhida.zhihu.com/search?"]{color:inherit!important;text-decoration:none!important;pointer-events:none!important;cursor:text!important;}
+
+/* 未登录时隐藏登录提示与登录弹窗 */
+html[data-wb-zh-login="1"] .Question-mainColumnLogin,
+html[data-wb-zh-login="1"] .signFlowModal,
+html[data-wb-zh-login="1"] [class*="signFlowModal"],
+html[data-wb-zh-login="1"] [data-wb-zh-login-modal]{display:none!important;}
+
+/* 屏蔽视频时隐藏首页视频 Tab */
+html[data-wb-zh-block-video="1"] .TopstoryTabs a[aria-controls="Topstory-zvideo"]{display:none!important;}
+
+/* 评论关键词命中后折叠为可点击显示，不破坏评论 DOM */
+[data-wb-zh-comment-fold]{display:none!important;}
+.wb-zh-comment-toggle{display:inline-block;margin:2px 0;padding:2px 8px;border:1px dashed rgba(128,128,128,.45);border-radius:6px;background:transparent;color:inherit;font:inherit;font-size:12px;opacity:.72;cursor:pointer;}
+.wb-zh-comment-toggle:hover{opacity:1;}
+
+/* 信息内容增强：类型标签、问题作者 / 时间、完整发布时间与一键收起入口 */
+html[data-wb-zh-type-tips="1"] [data-wb-zh-kind="question"] .ContentItem-title::before,
+html[data-wb-zh-type-tips="1"] [data-wb-zh-kind="article"] .ContentItem-title::before,
+html[data-wb-zh-type-tips="1"] [data-wb-zh-kind="video"] .ContentItem-title::before,
+html[data-wb-zh-type-tips="1"] [data-wb-zh-kind="pin"] .ContentItem-title::before,
+html[data-wb-zh-type-tips="1"] .HotItem[data-wb-zh-kind="question"] .HotItem-title::before,
+html[data-wb-zh-type-tips="1"] .HotItem[data-wb-zh-kind="article"] .HotItem-title::before,
+html[data-wb-zh-type-tips="1"] .HotItem[data-wb-zh-kind="video"] .HotItem-title::before,
+html[data-wb-zh-type-tips="1"] .HotItem[data-wb-zh-kind="pin"] .HotItem-title::before{display:inline-block;margin-right:6px;padding:1px 6px;border:1px solid currentColor;border-radius:4px;font-size:11px;line-height:18px;vertical-align:2px;content:"内容";}
+html[data-wb-zh-type-tips="1"] [data-wb-zh-kind="question"] .ContentItem-title::before,
+html[data-wb-zh-type-tips="1"] .HotItem[data-wb-zh-kind="question"] .HotItem-title::before{content:"问题";color:#0066ff;}
+html[data-wb-zh-type-tips="1"] [data-wb-zh-kind="article"] .ContentItem-title::before,
+html[data-wb-zh-type-tips="1"] .HotItem[data-wb-zh-kind="article"] .HotItem-title::before{content:"文章";color:#ff9500;}
+html[data-wb-zh-type-tips="1"] [data-wb-zh-kind="video"] .ContentItem-title::before,
+html[data-wb-zh-type-tips="1"] .HotItem[data-wb-zh-kind="video"] .HotItem-title::before{content:"视频";color:#ff3b30;}
+html[data-wb-zh-type-tips="1"] [data-wb-zh-kind="pin"] .ContentItem-title::before,
+html[data-wb-zh-type-tips="1"] .HotItem[data-wb-zh-kind="pin"] .HotItem-title::before{content:"想法";color:#34c759;}
+.wb-zh-question-author,.wb-zh-question-time{margin:6px 0 0;color:#646a73;font-size:13px;}
+.wb-zh-question-author{display:flex;align-items:center;gap:6px;}
+.wb-zh-question-author-label{color:#8590a6;}
+.wb-zh-question-author-avatar{width:18px;height:18px;border-radius:50%;object-fit:cover;}
+.wb-zh-question-author a{color:#175199;text-decoration:none;}
+.wb-zh-question-author a:hover{text-decoration:underline;}
+.wb-zh-collapse-all{position:fixed;left:16px;bottom:86px;z-index:9998;padding:7px 11px;border:1px solid rgba(70,80,100,.24);border-radius:999px;background:rgba(255,255,255,.94);color:#444;font-size:12px;line-height:1;box-shadow:0 2px 8px rgba(0,0,0,.08);cursor:pointer;}
+.wb-zh-collapse-all:hover{color:#0066ff;border-color:rgba(0,102,255,.42);}
+@media (max-width:768px){.wb-zh-collapse-all{left:10px;bottom:72px;}}
+[data-wb-zh-time-hide]{display:none!important;}

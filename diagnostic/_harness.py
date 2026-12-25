@@ -90,7 +90,17 @@ DEFAULT_CONFIG = {
                       "articleWidth": 0, "hideSideNav": True, "doubleClickCollapse": True,
                       "autoCollapseAnswers": True, "sideClickCollapse": True, "cardStyle": True,
                       "feedCardStyle": True, "answerCardStyle": True,
-                      "readerFontSize": 0, "readerLineHeight": 0}
+                      "readerFontSize": 0, "readerLineHeight": 0,
+                      "showTypeTips": False, "showQuestionAuthor": False,
+                      "showQuestionTime": False, "showFullTime": False,
+                      "pinPublishTime": False, "collapseAllButton": False,
+                      "expandQuestionDescription": False, "removeLoginModal": True,
+                      "cleanSearch": True, "cleanHighlightLink": True,
+                      "directExternalLinks": False, "blockedUsers": [], "blockedKeywords": [],
+                      "blockKeywordsInComments": True, "blockVideo": False,
+                      "blockArticles": False, "blockPins": False, "blockYanXuan": False,
+                      "blockFollowReasons": False, "blockHotNonQuestion": False,
+                      "blockSearchPromos": False}
     }
 }
 

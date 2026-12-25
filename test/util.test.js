@@ -114,6 +114,19 @@ test("sanitizeList / parseLines 归一去重", () => {
   assert.deepEqual(util.parseLines(""), []);
 });
 
+test("sanitizeTextList / parseTextLines：保留大小写、压缩空白、大小写不敏感去重", () => {
+  assert.deepEqual(
+    util.sanitizeTextList(["  老王  ", "老王", "Alice  Smith", "alice smith", "", null]),
+    ["老王", "Alice Smith"]
+  );
+  assert.deepEqual(util.sanitizeTextList("关键词A\n关键词A\nbad  word"), ["关键词A", "bad word"]);
+  assert.deepEqual(util.sanitizeTextList(["知乎用户\u200b", "知乎用户"]), ["知乎用户"]);
+  assert.deepEqual(util.parseTextLines("\u200bAlice\u200e Smith\u200f"), ["Alice Smith"]);
+  assert.deepEqual(util.sanitizeTextList(123), []);
+  assert.deepEqual(util.parseTextLines(" Foo \n\nfoo\nBar\tBaz\r\n"), ["Foo", "Bar Baz"]);
+  assert.deepEqual(util.parseTextLines(""), []);
+});
+
 test("clamp 夹取", () => {
   assert.equal(util.clamp(5, 0, 10), 5);
   assert.equal(util.clamp(-1, 0, 10), 0);
@@ -264,4 +277,28 @@ test("normalizeSettingValue：select 类型按 options 校验", () => {
   assert.deepEqual(util.normalizeSettingValue(spec, "1", 0), { value: 1, fixed: false });
   assert.deepEqual(util.normalizeSettingValue(spec, 9, 0), { value: 0, fixed: true });
   assert.deepEqual(util.normalizeSettingValue(spec, "bad", "auto"), { value: "auto", fixed: true });
+});
+
+test("normalizeSettingValue：list 类型支持数组 / 多行文本并保持大小写", () => {
+  const spec = { key: "blockedUsers", type: "list" };
+  assert.deepEqual(util.normalizeSettingValue(spec, [" Alice ", "alice", "老王"], []), {
+    value: ["Alice", "老王"],
+    fixed: false
+  });
+  assert.deepEqual(util.normalizeSettingValue(spec, "Alice\n alice \n老王", []), {
+    value: ["Alice", "老王"],
+    fixed: false
+  });
+  assert.deepEqual(util.normalizeSettingValue(spec, "", ["fallback"]), {
+    value: [],
+    fixed: false
+  });
+  assert.deepEqual(util.normalizeSettingValue(spec, 123, ["fallback"]), {
+    value: ["fallback"],
+    fixed: true
+  });
+  assert.deepEqual(util.normalizeSettingValue(spec, undefined, ["fallback"]), {
+    value: ["fallback"],
+    fixed: false
+  });
 });

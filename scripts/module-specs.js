@@ -82,6 +82,9 @@ function validateModuleSpecs(defs) {
       seenKeys[spec.key] = true;
       if (!has.call(defaults, spec.key)) errs.push(tag + " 不在 defaults 中");
       if (typeof spec.label !== "string" || !spec.label) errs.push(tag + " 缺少 label");
+      if (spec.group !== undefined && typeof spec.group !== "string") {
+        errs.push(tag + " group 必须是字符串");
+      }
       var type = spec.type || "number";
       if (type === "number") {
         if (typeof spec.min !== "number" || typeof spec.max !== "number") {
@@ -126,6 +129,18 @@ function validateModuleSpecs(defs) {
           });
           if (ok && has.call(defaults, spec.key) && !vals[String(defaults[spec.key])]) {
             errs.push(tag + " 默认值不在 options 中");
+          }
+        }
+      } else if (type === "list") {
+        if (has.call(defaults, spec.key)) {
+          if (!Array.isArray(defaults[spec.key])) {
+            errs.push(tag + " 默认值应为字符串数组");
+          } else if (
+            defaults[spec.key].some(function (item) {
+              return typeof item !== "string";
+            })
+          ) {
+            errs.push(tag + " 默认值数组项应为字符串");
           }
         }
       } else {

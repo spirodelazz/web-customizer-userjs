@@ -23,7 +23,15 @@
                     doubleClickCollapse: true, autoCollapseAnswers: true,
                     sideClickCollapse: true, cardStyle: true,
                     feedCardStyle: true, answerCardStyle: true,
-                    readerFontSize: 0, readerLineHeight: 0 }
+                    readerFontSize: 0, readerLineHeight: 0,
+                    expandQuestionDescription: false, removeLoginModal: true,
+                    cleanSearch: true, cleanHighlightLink: true,
+                    directExternalLinks: false,
+                    blockedUsers: [], blockedKeywords: [],
+                    blockKeywordsInComments: true,
+                    blockVideo: false, blockArticles: false, blockPins: false,
+                    blockYanXuan: false, blockFollowReasons: false,
+                    blockHotNonQuestion: false, blockSearchPromos: false }
   }
 }
 ```
@@ -91,13 +99,34 @@
 | zhihuWide | `articleWidth` | 专栏文章页覆盖宽度 (px，0=跟随全局)： | number | `0` | min 0 ~ max 2000，步进 10 |
 | zhihuWide | `hideSideNav` | 隐藏左侧导航（创作按钮移到右下角） | boolean | `true` | true / false |
 | zhihuWide | `doubleClickCollapse` | 双击左键收起所有回答（问题页） | boolean | `true` | true / false |
-| zhihuWide | `autoCollapseAnswers` | 默认收起回答（问题页 / 推荐页） | boolean | `true` | true / false |
-| zhihuWide | `sideClickCollapse` | 推荐页单击两侧空白处收起当前回答 / 评论 | boolean | `true` | true / false |
+| zhihuWide | `autoCollapseAnswers` | 自动收起页面内的回答（问题 / 信息流 / 搜索 / 主页 / 收藏等） | boolean | `true` | true / false |
+| zhihuWide | `sideClickCollapse` | 单击两侧空白处收起当前回答 / 评论（内容页） | boolean | `true` | true / false |
 | zhihuWide | `cardStyle` | 总开关：卡片式分隔 | boolean | `true` | true / false |
 | zhihuWide | `feedCardStyle` | 信息流 / 搜索 / 热榜卡片样式 | boolean | `true` | true / false |
 | zhihuWide | `answerCardStyle` | 问题回答卡片样式 | boolean | `true` | true / false |
 | zhihuWide | `readerFontSize` | 回答 / 文章正文字号 (px，0=默认)： | number | `0` | min 0 ~ max 24，步进 1 |
 | zhihuWide | `readerLineHeight` | 回答 / 文章行高倍率 (0=默认，如 1.8)： | number | `0` | min 0 ~ max 3，步进 0.1 |
+| zhihuWide | `showTypeTips` | 信息流显示内容类型小标签 | boolean | `false` | true / false |
+| zhihuWide | `showQuestionAuthor` | 问题页显示问题作者 | boolean | `false` | true / false |
+| zhihuWide | `showQuestionTime` | 问题页显示创建 / 最后编辑时间 | boolean | `false` | true / false |
+| zhihuWide | `showFullTime` | 展开回答 / 文章 / 想法的完整发布时间 | boolean | `false` | true / false |
+| zhihuWide | `pinPublishTime` | 把发布时间置顶到内容元信息 | boolean | `false` | true / false |
+| zhihuWide | `collapseAllButton` | 常驻「收起全部回答 / 评论」按钮 | boolean | `false` | true / false |
+| zhihuWide | `expandQuestionDescription` | 默认展开问题描述（可在页面上手动收起） | boolean | `false` | true / false |
+| zhihuWide | `removeLoginModal` | 未登录时移除登录弹窗与登录遮罩 | boolean | `true` | true / false |
+| zhihuWide | `cleanSearch` | 净化搜索框（隐藏热门搜索与占位推荐） | boolean | `true` | true / false |
+| zhihuWide | `cleanHighlightLink` | 移除正文中的搜索高亮链接（还原为普通文本） | boolean | `true` | true / false |
+| zhihuWide | `directExternalLinks` | 站外链接直跳（解码 link.zhihu.com 跳转） | boolean | `false` | true / false |
+| zhihuWide | `blockedUsers` | 屏蔽用户（每行一个用户名） | list | `[]` | 多行文本（每行一条） |
+| zhihuWide | `blockedKeywords` | 屏蔽关键词（每行一个关键词） | list | `[]` | 多行文本（每行一条） |
+| zhihuWide | `blockKeywordsInComments` | 评论命中屏蔽词时折叠为可点击显示 | boolean | `true` | true / false |
+| zhihuWide | `blockVideo` | 屏蔽视频内容（信息流 / 搜索 / 问题页） | boolean | `false` | true / false |
+| zhihuWide | `blockArticles` | 屏蔽文章内容（信息流 / 搜索等） | boolean | `false` | true / false |
+| zhihuWide | `blockPins` | 屏蔽想法内容 | boolean | `false` | true / false |
+| zhihuWide | `blockYanXuan` | 屏蔽盐选 / 付费推广内容 | boolean | `false` | true / false |
+| zhihuWide | `blockFollowReasons` | 屏蔽关注页动态（赞同了 / 关注了 XX） | boolean | `false` | true / false |
+| zhihuWide | `blockHotNonQuestion` | 热榜仅保留问题条目（隐藏文章 / 直播 / 广告等） | boolean | `false` | true / false |
+| zhihuWide | `blockSearchPromos` | 净化搜索结果（隐藏相关搜索 / 杂志 / 推广卡片） | boolean | `false` | true / false |
 <!-- END:MODULE_DOCS -->
 
 ## 生效判定与黑名单

@@ -58,16 +58,18 @@
     if (!q) return true;
     var parts = [def.id, def.label || "", (def.hosts || []).join(" ")];
     (def.actions || []).forEach(function (a) { parts.push(a.label || ""); });
-    (def.settings || []).forEach(function (s) { parts.push(s.label || "", s.key || ""); });
+    (def.settings || []).forEach(function (s) {
+      parts.push(s.label || "", s.key || "", s.group || "");
+    });
     var m = (config && config.modules && config.modules[def.id]) || {};
     if (m.blacklist && m.blacklist.length) parts.push(m.blacklist.join(" "));
     return parts.join(" ").toLowerCase().indexOf(q) >= 0;
   }
 
-  // spec = { key, label, type?: "number"|"boolean"|"select", min?, max?, step?, options? }
+  // spec = { key, label, type?: "number"|"boolean"|"select"|"list", min?, max?, step?, options?, group? }
   function settingControl(id, def, spec) {
     var type = spec.type || "number";
-    var field = el("div", "wb-field");
+    var field = el("div", "wb-field" + (type === "list" ? " wb-field-wide" : ""));
     var labelWrap = el("div", "wb-field-label");
     var text = el("span", "wb-field-title");
     text.textContent = spec.label;
@@ -115,6 +117,15 @@
         sel.appendChild(o);
       }
       ctrl.appendChild(sel);
+    } else if (type === "list") {
+      var textarea = document.createElement("textarea");
+      textarea.className = "small";
+      textarea.setAttribute("data-mod-setting", id);
+      textarea.setAttribute("data-setting-key", spec.key);
+      textarea.setAttribute("aria-label", spec.label);
+      textarea.spellcheck = false;
+      textarea.placeholder = spec.placeholder || "每行一条";
+      ctrl.appendChild(textarea);
     } else {
       var inp = document.createElement("input");
       inp.type = "number";
@@ -140,6 +151,7 @@
   function applyControlValue(inp, spec, val) {
     var type = (spec && spec.type) || "number";
     if (type === "boolean") inp.checked = !!val;
+    else if (type === "list") inp.value = Array.isArray(val) ? val.join("\n") : String(val || "");
     else inp.value = String(val);
   }
 
@@ -361,8 +373,16 @@
       // 声明式设置：模块给出 spec，面板按表单行统一渲染（校验与夹取在保存时做）
       if (def.settings && def.settings.length) {
         var box = el("div", "wb-settings");
+        var lastGroup = "";
         for (var si = 0; si < def.settings.length; si++) {
-          box.appendChild(settingControl(def.id, def, def.settings[si]));
+          var specItem = def.settings[si];
+          if (specItem.group && specItem.group !== lastGroup) {
+            var groupTitle = el("div", "wb-settings-group");
+            groupTitle.textContent = specItem.group;
+            box.appendChild(groupTitle);
+            lastGroup = specItem.group;
+          }
+          box.appendChild(settingControl(def.id, def, specItem));
         }
         modBody.appendChild(box);
       }
@@ -900,7 +920,10 @@
         var spec = findSettingSpec(def, k);
         var type = (spec && spec.type) || "number";
         var fallback = (m[k] !== undefined) ? m[k] : d[k];
-        var raw = type === "boolean" ? !!inp.checked : inp.value;
+        var raw;
+        if (type === "boolean") raw = !!inp.checked;
+        else if (type === "list") raw = parseTextLines(inp.value);
+        else raw = inp.value;
         var norm = normalizeSettingValue(spec, raw, fallback);
         m[k] = norm.value;
         applyControlValue(inp, spec, norm.value); // 非法/越界回填真实生效值

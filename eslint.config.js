@@ -107,6 +107,7 @@ module.exports = [
   {
     ignores: [
       "node_modules/**",
+      ".venv/**",
       "web-customizer*.user.js",
       "src/header*.user.js",
       "src/footer.user.js",

@@ -10,10 +10,11 @@ test("validateModuleSpecs：合法模块声明返回空数组", () => {
       id: "demo",
       label: "示例",
       hosts: ["example.com"],
-      defaults: { width: 100, hide: true, mode: "a" },
+      defaults: { width: 100, hide: true, mode: "a", blocked: [] },
       settings: [
         { key: "width", label: "宽度：", min: 0, max: 500, step: 10 },
         { key: "hide", label: "隐藏", type: "boolean" },
+        { key: "blocked", label: "屏蔽列表", type: "list", group: "内容过滤" },
         {
           key: "mode",
           label: "模式：",
@@ -63,12 +64,13 @@ test("validateModuleSpecs：报出缺省值 / 类型 / 控件配置问题", () =
     {
       id: "demo",
       label: "demo",
-      defaults: { width: "100", hide: 1, mode: "c" },
+      defaults: { width: "100", hide: 1, mode: "c", blocked: "bad" },
       settings: [
         { key: "missing", label: "无默认值", min: 0, max: 1 },
         { key: "width", label: "宽度", min: 10, max: 5, step: 0 },
         { key: "width", label: "重复", min: 0, max: 5 },
         { key: "hide", label: "隐藏", type: "boolean" },
+        { key: "blocked", label: "屏蔽列表", type: "list", group: 123 },
         {
           key: "mode",
           label: "模式",
@@ -115,6 +117,8 @@ test("validateModuleSpecs：报出缺省值 / 类型 / 控件配置问题", () =
   assert.match(all, /demo\.width min 不能大于 max/);
   assert.match(all, /demo\.width step 必须为正数/);
   assert.match(all, /demo\.hide 默认值应为 true \/ false/);
+  assert.match(all, /demo\.blocked 默认值应为字符串数组/);
+  assert.match(all, /demo\.blocked group 必须是字符串/);
   assert.match(all, /demo\.mode 默认值不在 options 中/);
   assert.match(all, /demo2\.x 数字设置必须声明 min \/ max/);
   assert.match(all, /demo2\.x 重复声明/);

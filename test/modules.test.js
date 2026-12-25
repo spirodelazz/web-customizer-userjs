@@ -117,6 +117,52 @@ test("构建产物：知乎布尔设置声明与默认值一致", () => {
   assert.equal(zh.defaults.cardStyle, true);
 });
 
+test("构建产物：知乎净化与过滤设置声明、默认值与列表归一", () => {
+  const sb = loadVariant("web-customizer-zhihu.user.js");
+  const zh = sb.__wbDefs.find((d) => d.id === "zhihuWide");
+  assert.equal(zh.defaults.expandQuestionDescription, false);
+  assert.equal(zh.defaults.removeLoginModal, true);
+  assert.equal(zh.defaults.cleanSearch, true);
+  assert.equal(zh.defaults.cleanHighlightLink, true);
+  assert.equal(zh.defaults.directExternalLinks, false);
+  assert.deepEqual(zh.defaults.blockedUsers, []);
+  assert.deepEqual(zh.defaults.blockedKeywords, []);
+  assert.equal(zh.defaults.blockKeywordsInComments, true);
+  for (const key of [
+    "blockVideo",
+    "blockArticles",
+    "blockPins",
+    "blockYanXuan",
+    "blockFollowReasons",
+    "blockHotNonQuestion",
+    "blockSearchPromos"
+  ]) {
+    assert.equal(zh.defaults[key], false, key + " 默认关闭");
+    assert.equal(zh.settings.find((s) => s.key === key).type, "boolean");
+  }
+  assert.equal(zh.settings.find((s) => s.key === "blockedUsers").type, "list");
+  assert.equal(zh.settings.find((s) => s.key === "blockedKeywords").type, "list");
+  assert.equal(zh.settings.find((s) => s.key === "expandQuestionDescription").group, "阅读与收起");
+  assert.equal(zh.settings.find((s) => s.key === "blockedUsers").group, "内容过滤");
+
+  const norm = sb.__wbNormalizeConfig;
+  const out = norm({
+    schema: SCHEMA,
+    modules: {
+      zhihuWide: {
+        blockedUsers: [" Alice ", "alice", "老王"],
+        blockedKeywords: "关键词A\n关键词A\n bad  word ",
+        directExternalLinks: "1",
+        blockVideo: 0
+      }
+    }
+  }).modules.zhihuWide;
+  assert.deepEqual(out.blockedUsers, ["Alice", "老王"]);
+  assert.deepEqual(out.blockedKeywords, ["关键词A", "bad word"]);
+  assert.equal(out.directExternalLinks, true);
+  assert.equal(out.blockVideo, false);
+});
+
 test("构建产物：知乎页面宽度 / 卡片拆分 / 阅读设置默认值", () => {
   const defs = loadVariant("web-customizer-zhihu.user.js").__wbDefs;
   const zh = defs.find((d) => d.id === "zhihuWide");
@@ -842,7 +888,10 @@ test("biliWide 默认配置与 CSS：清爽 / 影院宽度自适应、原生外�
   assert.equal(def.defaults.autoScroll, undefined, "旧自动滚动开关已由布局模式取代");
   const mode = def.settings.find((s) => s.key === "layoutMode");
   assert.equal(mode.type, "select");
-  assert.deepEqual(mode.options.map((o) => o.value), ["clean", "cinema"]);
+  assert.deepEqual(
+    mode.options.map((o) => o.value),
+    ["clean", "cinema"]
+  );
 
   const css = loadVariant("web-customizer-bilibili.user.js").__wbBiliWideCss;
   assert.equal(typeof css, "function", "产物应可取出 biliWideCss 纯函数");
@@ -883,17 +932,16 @@ test("biliWide 默认配置与 CSS：清爽 / 影院宽度自适应、原生外�
     assert.ok(!text.includes("box-shadow:0 18px 48px"), "播放器不应加厚重阴影");
     assert.ok(!text.includes(".wb-bili-toolbar"), "不应注入悬浮工具条");
     assert.ok(
-      text.includes("[data-wb-bili-has=\"1\"] .wb-bili-toggle{display:block!important;}"),
+      text.includes('[data-wb-bili-has="1"] .wb-bili-toggle{display:block!important;}'),
       "仅合集视频应显示选集入口"
     );
     assert.ok(
-      text.includes('html[data-wb-bili-drawer="1"] .video-container-v1 .right-container .right-container-inner > :is(.rcmd-tab,.video-pod,.video-sections,.video-episode-info){display:block!important;position:fixed!important;'),
+      text.includes(
+        'html[data-wb-bili-drawer="1"] .video-container-v1 .right-container .right-container-inner > :is(.rcmd-tab,.video-pod,.video-sections,.video-episode-info){display:block!important;position:fixed!important;'
+      ),
       "合集面板应切换为固定浮层，不参与视频布局"
     );
-    assert.ok(
-      text.includes('html[data-wb-bili-drawer="1"]'),
-      "合集面板展开状态应可切换"
-    );
+    assert.ok(text.includes('html[data-wb-bili-drawer="1"]'), "合集面板展开状态应可切换");
     assert.ok(
       text.includes("> :not(.video-pod){display:none!important;}"),
       "右侧面板只展示合集，隐藏推荐列表"
@@ -926,19 +974,27 @@ test("biliWide 默认配置与 CSS：清爽 / 影院宽度自适应、原生外�
 
   assert.ok(!clean.includes("--wb-bili-left"), "展开侧栏不应移动视频容器");
   assert.ok(
-    clean.includes('html[data-wb-bili-drawer="1"] .video-container-v1 .right-container .right-container-inner > .rcmd-tab ~ .rcmd-tab'),
+    clean.includes(
+      'html[data-wb-bili-drawer="1"] .video-container-v1 .right-container .right-container-inner > .rcmd-tab ~ .rcmd-tab'
+    ),
     "应隐藏重复渲染的合集容器"
   );
   assert.ok(
-    clean.includes('html[data-wb-bili-drawer="1"] .video-container-v1 .right-container .right-container-inner > :is(.rcmd-tab,.video-pod,.video-sections,.video-episode-info) .video-pod__list{max-height:none!important;height:auto!important;'),
+    clean.includes(
+      'html[data-wb-bili-drawer="1"] .video-container-v1 .right-container .right-container-inner > :is(.rcmd-tab,.video-pod,.video-sections,.video-episode-info) .video-pod__list{max-height:none!important;height:auto!important;'
+    ),
     "合集列表应使用侧栏单一滚动条"
   );
   assert.ok(
-    clean.includes('> :is(.rcmd-tab,.video-pod,.video-sections,.video-episode-info) .video-pod__header{position:sticky!important;top:0!important;'),
+    clean.includes(
+      "> :is(.rcmd-tab,.video-pod,.video-sections,.video-episode-info) .video-pod__header{position:sticky!important;top:0!important;"
+    ),
     "合集标题应吸顶"
   );
   assert.ok(
-    clean.includes("> :is(.rcmd-tab,.video-pod,.video-sections,.video-episode-info) .video-pod__item:hover{background:rgba(0,174,236,.08)!important;}"),
+    clean.includes(
+      "> :is(.rcmd-tab,.video-pod,.video-sections,.video-episode-info) .video-pod__item:hover{background:rgba(0,174,236,.08)!important;}"
+    ),
     "合集条目应有轻量悬停反馈"
   );
 

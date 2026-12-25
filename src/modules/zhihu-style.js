@@ -8,7 +8,7 @@
   }
 
   function zhBaseCssText() {
-    return zhCssExpand(WB_CSS_ZHIHU_BASE, {
+    return zhCssExpand(WB_CSS_ZHIHU_BASE + "\n" + WB_CSS_ZHIHU_FILTER, {
       SIDE_SEL: ZH_SIDE_SEL,
       KANSHAN_SEL: ZH_KANSHAN_SEL,
       QUESTION_FILL_SEL: ZH_QUESTION_FILL_SEL

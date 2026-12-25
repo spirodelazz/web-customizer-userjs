@@ -13,3 +13,8 @@ Desktop.ini
 .tmp-test/
 node_modules/
 __pycache__/
+
+# 本地运行 / 诊断环境
+.venv/
+.trae/
+web-customizer-overview.html

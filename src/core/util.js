@@ -147,6 +147,25 @@
     return out;
   }
 
+  // 文本列表（屏蔽用户 / 屏蔽关键词等）：保留大小写，压缩空白，按不区分大小写去重
+  function sanitizeTextList(v) {
+    var seen = Object.create(null), out = [];
+    var list = Array.isArray(v) ? v : (typeof v === "string" ? v.split(/\n+/) : []);
+    list.forEach(function (x) {
+      var t = String(x || "")
+        .replace(/[\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+      var key = t.toLowerCase();
+      if (t && !seen[key]) { seen[key] = true; out.push(t); }
+    });
+    return out;
+  }
+
+  function parseTextLines(text) {
+    return sanitizeTextList(String(text || "").split(/\n+/));
+  }
+
   function clamp(v, min, max) { return Math.min(Math.max(v, min), max); }
 
   // 旧版黑名单迁移用：hosts 作用域与黑名单任一条目有交集即视为命中。
@@ -206,12 +225,19 @@
   }
 
   // 按设置声明校验单个值：非法输入回退 fallback；数字越界夹取到 [min, max]。
-  // spec.type：number（默认）/ boolean（存 true/false，兼容旧版 0/1 存储）/ select（限定 options）。
+  // spec.type：number（默认）/ boolean（存 true/false，兼容旧版 0/1 存储）/
+  // select（限定 options）/ list（多行文本字符串数组）。
   // 返回 { value, fixed }：fixed 表示该值不是原样生效（面板据此提示已修正项数）。
   function normalizeSettingValue(spec, raw, fallback) {
     if (raw === undefined || raw === null) return { value: fallback, fixed: false };
-    if (typeof raw === "string" && raw.trim() === "") return { value: fallback, fixed: true };
     var type = (spec && spec.type) || "number";
+    if (type === "list") {
+      if (Array.isArray(raw) || typeof raw === "string") {
+        return { value: sanitizeTextList(raw), fixed: false };
+      }
+      return { value: sanitizeTextList(fallback), fixed: true };
+    }
+    if (typeof raw === "string" && raw.trim() === "") return { value: fallback, fixed: true };
     if (type === "boolean") {
       var b = parseBoolCompat(raw);
       if (b === null) return { value: !!fallback, fixed: true };
@@ -244,6 +270,8 @@
       isLocalHostname: isLocalHostname,
       sanitizeList: sanitizeList,
       parseLines: parseLines,
+      sanitizeTextList: sanitizeTextList,
+      parseTextLines: parseTextLines,
       clamp: clamp,
       parseFiniteNumber: parseFiniteNumber,
       hostListHitsPatterns: hostListHitsPatterns,

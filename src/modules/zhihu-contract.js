@@ -36,11 +36,14 @@
  * 卡片式分隔：首页动态 / 问题页回答 / 个人主页动态 / 搜索卡片 / 热榜条目成为
  * 独立简约卡片（12px 圆角 + 1px 细边框 + 12px 间距，无阴影与悬停动效），
  * 信息流与问题回答可分别开关；另提供可选的字号 / 行高阅读排版。
+ * 全页面回答收起：自动收起覆盖问题页 / 信息流 / 搜索 / 用户主页 / 收藏等
+ * 含 `.RichContent` 的内容页；单击两侧空白处收起当前回答与评论。
  * 问题页支持双击左键收起全部展开态回答（可在面板关闭），优先触发原生
  * [data-zop-retract-question]「收起」按钮并兼容 .ContentItem-more，
  * 跳过弹窗、输入区与交互控件。
- * 问题页 / 推荐页支持进入后默认收起回答；推荐页另支持左键单击两侧空白处，
- * 快捷收起当前可视回答及其已展开评论。
+ * 页面净化与内容过滤由 zhihu-filter.js 统一处理：展开问题描述（可选）、
+ * 移除未登录弹窗、净化搜索、移除高亮链接样式、站外直链（可选）、本地屏蔽
+ * 用户 / 关键词 / 视频 / 文章 / 想法 / 盐选 / 关注动态 / 热榜杂项 / 搜索推广。
  * 页面类型由 zhClassifyRoute() 统一判定并写入 html[data-wb-zh-page]，宽度覆盖、
  * 路由联动、诊断与 CSS 作用域共用同一份页面状态。
    * 变更订阅按区域过滤：正文、卡片内部、评论区与弹窗刷新不触发防抖调度。
@@ -66,23 +69,65 @@
     feedCardStyle: true,
     answerCardStyle: true,
     readerFontSize: 0,
-    readerLineHeight: 0
+    readerLineHeight: 0,
+    showTypeTips: false,
+    showQuestionAuthor: false,
+    showQuestionTime: false,
+    showFullTime: false,
+    pinPublishTime: false,
+    collapseAllButton: false,
+    expandQuestionDescription: false,
+    removeLoginModal: true,
+    cleanSearch: true,
+    cleanHighlightLink: true,
+    directExternalLinks: false,
+    blockedUsers: [],
+    blockedKeywords: [],
+    blockKeywordsInComments: true,
+    blockVideo: false,
+    blockArticles: false,
+    blockPins: false,
+    blockYanXuan: false,
+    blockFollowReasons: false,
+    blockHotNonQuestion: false,
+    blockSearchPromos: false
   };
   var ZH_WIDE_SETTINGS = [
-    { key: "contentWidth", label: "全局默认内容宽度 (px，0=自适应铺满)：", min: 0, max: 2000, step: 10 },
-    { key: "questionWidth", label: "问题页覆盖宽度 (px，0=跟随全局)：", min: 0, max: 2000, step: 10 },
-    { key: "feedWidth", label: "首页 / 搜索 / 热榜 / 专栏列表覆盖宽度 (px，0=跟随全局)：", min: 0, max: 2000, step: 10 },
-    { key: "profileWidth", label: "用户 / 机构主页覆盖宽度 (px，0=跟随全局)：", min: 0, max: 2000, step: 10 },
-    { key: "articleWidth", label: "专栏文章页覆盖宽度 (px，0=跟随全局)：", min: 0, max: 2000, step: 10 },
-    { key: "hideSideNav", label: "隐藏左侧导航（创作按钮移到右下角）", type: "boolean" },
-    { key: "doubleClickCollapse", label: "双击左键收起所有回答（问题页）", type: "boolean" },
-    { key: "autoCollapseAnswers", label: "默认收起回答（问题页 / 推荐页）", type: "boolean" },
-    { key: "sideClickCollapse", label: "推荐页单击两侧空白处收起当前回答 / 评论", type: "boolean" },
-    { key: "cardStyle", label: "总开关：卡片式分隔", type: "boolean" },
-    { key: "feedCardStyle", label: "信息流 / 搜索 / 热榜卡片样式", type: "boolean" },
-    { key: "answerCardStyle", label: "问题回答卡片样式", type: "boolean" },
-    { key: "readerFontSize", label: "回答 / 文章正文字号 (px，0=默认)：", min: 0, max: 24, step: 1 },
-    { key: "readerLineHeight", label: "回答 / 文章行高倍率 (0=默认，如 1.8)：", min: 0, max: 3, step: 0.1 }
+    { key: "contentWidth", group: "布局与宽度", label: "全局默认内容宽度 (px，0=自适应铺满)：", min: 0, max: 2000, step: 10 },
+    { key: "questionWidth", group: "布局与宽度", label: "问题页覆盖宽度 (px，0=跟随全局)：", min: 0, max: 2000, step: 10 },
+    { key: "feedWidth", group: "布局与宽度", label: "首页 / 搜索 / 热榜 / 专栏列表覆盖宽度 (px，0=跟随全局)：", min: 0, max: 2000, step: 10 },
+    { key: "profileWidth", group: "布局与宽度", label: "用户 / 机构主页覆盖宽度 (px，0=跟随全局)：", min: 0, max: 2000, step: 10 },
+    { key: "articleWidth", group: "布局与宽度", label: "专栏文章页覆盖宽度 (px，0=跟随全局)：", min: 0, max: 2000, step: 10 },
+    { key: "hideSideNav", group: "布局与宽度", label: "隐藏左侧导航（创作按钮移到右下角）", type: "boolean" },
+    { key: "autoCollapseAnswers", group: "阅读与收起", label: "自动收起页面内的回答（问题 / 信息流 / 搜索 / 主页 / 收藏等）", type: "boolean" },
+    { key: "sideClickCollapse", group: "阅读与收起", label: "单击两侧空白处收起当前回答 / 评论（内容页）", type: "boolean" },
+    { key: "doubleClickCollapse", group: "阅读与收起", label: "双击左键收起所有回答（问题页）", type: "boolean" },
+    { key: "collapseAllButton", group: "阅读与收起", label: "常驻「收起全部回答 / 评论」按钮", type: "boolean", hint: "固定在左下角；点击后兼容延迟关闭悬浮评论" },
+    { key: "showTypeTips", group: "阅读与收起", label: "信息流显示内容类型小标签", type: "boolean" },
+    { key: "showQuestionAuthor", group: "阅读与收起", label: "问题页显示问题作者", type: "boolean" },
+    { key: "showQuestionTime", group: "阅读与收起", label: "问题页显示创建 / 最后编辑时间", type: "boolean" },
+    { key: "showFullTime", group: "阅读与收起", label: "展开回答 / 文章 / 想法的完整发布时间", type: "boolean" },
+    { key: "pinPublishTime", group: "阅读与收起", label: "把发布时间置顶到内容元信息", type: "boolean" },
+    { key: "expandQuestionDescription", group: "阅读与收起", label: "默认展开问题描述（可在页面上手动收起）", type: "boolean" },
+    { key: "cardStyle", group: "阅读与收起", label: "总开关：卡片式分隔", type: "boolean" },
+    { key: "feedCardStyle", group: "阅读与收起", label: "信息流 / 搜索 / 热榜卡片样式", type: "boolean" },
+    { key: "answerCardStyle", group: "阅读与收起", label: "问题回答卡片样式", type: "boolean" },
+    { key: "readerFontSize", group: "阅读与收起", label: "回答 / 文章正文字号 (px，0=默认)：", min: 0, max: 24, step: 1 },
+    { key: "readerLineHeight", group: "阅读与收起", label: "回答 / 文章行高倍率 (0=默认，如 1.8)：", min: 0, max: 3, step: 0.1 },
+    { key: "removeLoginModal", group: "页面净化", label: "未登录时移除登录弹窗与登录遮罩", type: "boolean" },
+    { key: "cleanSearch", group: "页面净化", label: "净化搜索框（隐藏热门搜索与占位推荐）", type: "boolean" },
+    { key: "cleanHighlightLink", group: "页面净化", label: "移除正文中的搜索高亮链接（还原为普通文本）", type: "boolean" },
+    { key: "directExternalLinks", group: "页面净化", label: "站外链接直跳（解码 link.zhihu.com 跳转）", type: "boolean", hint: "默认关闭；开启后绕过知乎跳转确认页" },
+    { key: "blockedUsers", group: "内容过滤", label: "屏蔽用户（每行一个用户名）", type: "list", hint: "不区分大小写；信息流、问题回答、搜索、评论与用户主页中隐藏" },
+    { key: "blockedKeywords", group: "内容过滤", label: "屏蔽关键词（每行一个关键词）", type: "list", hint: "不区分大小写；标题命中隐藏条目，评论区可按下一项折叠" },
+    { key: "blockKeywordsInComments", group: "内容过滤", label: "评论命中屏蔽词时折叠为可点击显示", type: "boolean" },
+    { key: "blockVideo", group: "内容过滤", label: "屏蔽视频内容（信息流 / 搜索 / 问题页）", type: "boolean" },
+    { key: "blockArticles", group: "内容过滤", label: "屏蔽文章内容（信息流 / 搜索等）", type: "boolean" },
+    { key: "blockPins", group: "内容过滤", label: "屏蔽想法内容", type: "boolean" },
+    { key: "blockYanXuan", group: "内容过滤", label: "屏蔽盐选 / 付费推广内容", type: "boolean" },
+    { key: "blockFollowReasons", group: "内容过滤", label: "屏蔽关注页动态（赞同了 / 关注了 XX）", type: "boolean" },
+    { key: "blockHotNonQuestion", group: "内容过滤", label: "热榜仅保留问题条目（隐藏文章 / 直播 / 广告等）", type: "boolean" },
+    { key: "blockSearchPromos", group: "内容过滤", label: "净化搜索结果（隐藏相关搜索 / 杂志 / 推广卡片）", type: "boolean" }
   ];
 
   // 各页面右侧栏（含旧版 / 新版类名，只隐藏不删除 DOM）
