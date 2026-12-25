@@ -998,6 +998,66 @@ test("biliWide 默认配置与 CSS：清爽 / 影院宽度自适应、原生外�
     "合集条目应有轻量悬停反馈"
   );
 
+  // 顶栏空占位折叠与顶部标题行居中
+  assert.ok(
+    clean.includes('html[data-wb-bili-header="empty"] #biliMainHeader{display:none!important;}'),
+    "顶栏内容被隐藏时应折叠 64px 空占位"
+  );
+  assert.ok(
+    clean.includes(
+      "#viewbox_report{height:56px!important;min-height:56px!important;padding-top:0!important;" +
+        "padding-bottom:0!important;box-sizing:border-box!important;display:flex!important;" +
+        "flex-direction:column!important;justify-content:center!important;}"
+    ),
+    "标题 / 信息行应在 56px 内垂直居中"
+  );
+  assert.ok(
+    clean.includes("#viewbox_report .video-info-title{height:22px!important;min-height:22px!important;}"),
+    "标题容器高度应与单行标题一致"
+  );
+
+  // 合集浮层：卡片化、细滚动条、响应式头部与紧凑条目
+  assert.ok(
+    clean.includes("border:1px solid var(--line_regular,rgba(0,0,0,.08))!important;border-radius:8px!important;"),
+    "合集浮层应有轻量边框与圆角"
+  );
+  assert.ok(
+    clean.includes("background:var(--bg1,#fff)!important;") &&
+      clean.includes("::-webkit-scrollbar{width:6px!important;height:6px!important;}"),
+    "合集浮层应使用主题背景并收窄滚动条"
+  );
+  assert.ok(
+    clean.includes("container-type:inline-size!important;container-name:wb-bili-pod!important;"),
+    "合集浮层应声明容器查询以适配窄栏"
+  );
+  assert.ok(
+    clean.includes(".video-pod__header .header-top{display:flex!important;align-items:center!important;") &&
+      clean.includes(".video-pod__header .header-bottom{display:flex!important;flex-wrap:wrap!important;") &&
+      clean.includes(".header-bottom .left .total-view{") &&
+      clean.includes("white-space:nowrap!important;flex-shrink:0!important;}"),
+    "合集头部两行应使用 flex 布局且播放量不竖排换行"
+  );
+  assert.ok(
+    clean.includes(".header-bottom .right .subscribe-btn{width:auto!important;min-width:0!important;") &&
+      clean.includes("white-space:nowrap!important;"),
+    "订阅按钮应自适应内容并禁止文字换行"
+  );
+  assert.ok(
+    clean.includes("@container wb-bili-pod (max-width:165px){") &&
+      clean.includes(".video-pod__header .wb-shuffle-btn .wb-shuffle-text{display:none!important;}"),
+    "窄面板下随机播放与简介应缩成图标"
+  );
+  assert.ok(
+    clean.includes(".video-pod__item .simple-base-item{display:flex!important;align-items:center!important;") &&
+      clean.includes("min-height:30px!important;padding:5px 6px!important;") &&
+      clean.includes(".video-pod__item .title .title-txt{display:-webkit-box!important;"),
+    "合集条目应压缩到约 30px 行高并保持单行省略"
+  );
+  assert.ok(
+    clean.includes("right:var(--wb-bili-close-right,17px)!important;"),
+    "关闭按钮应随面板滚动条宽度动态定位"
+  );
+
   const fixed = css({ layoutMode: "clean", videoWidth: 800 });
   assert.ok(
     fixed.includes("--wb-bili-w:min(800px,calc(100vw - 20px))"),

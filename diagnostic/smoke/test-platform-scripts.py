@@ -92,6 +92,20 @@ BILI_WIDE_NO_COLLECTION_HTML = BILI_WIDE_HTML.replace(
     'class="video-pod" id="bpod-dup"', 'class="other-list" id="bpod-dup"'
 )
 
+# 顶栏内容被其它样式隐藏时，原生顶栏容器仍占 64px，视频页应折叠这段空占位
+BILI_WIDE_EMPTY_HEADER_HTML = BILI_WIDE_HTML.replace(
+    "<body>",
+    '<body><div id="biliMainHeader" style="height:64px"><div class="bili-header" style="height:64px">'
+    '<div class="bili-header__bar" style="display:none"><a href="/">首页</a></div></div></div>'
+)
+
+# 顶栏仍可见（站点原生导航或自定义导航栏）时不应折叠，避免内容被顶栏遮挡
+BILI_WIDE_VISIBLE_HEADER_HTML = BILI_WIDE_HTML.replace(
+    "<body>",
+    '<body><div id="biliMainHeader" style="height:64px"><div class="bili-header" style="height:64px">'
+    '<div class="bili-header__bar" style="display:block;height:64px"><a href="/">首页</a></div></div></div>'
+)
+
 # 带页头高度的同结构页面：用于校验进入视频页后自动把视频区滚到视口顶部
 BILI_WIDE_SCROLL_HTML = BILI_WIDE_HTML.replace(
     "<body>", '<body><div id="page-top" style="height:600px">上方内容</div>'
@@ -321,6 +335,7 @@ with sync_playwright() as p:
               const toggle = document.getElementById('wb-bili-drawer-toggle');
               const close = document.getElementById('wb-bili-drawer-close');
               const panel = document.getElementById('brcmd');
+              const panelRect = panel.getBoundingClientRect();
               return {
                 up: disp('bup'), danmaku: disp('bvpam'), rcmd: disp('brcmd'),
                 send: disp('bpsend'),
@@ -333,6 +348,8 @@ with sync_playwright() as p:
                 closeShown: getComputedStyle(close).display,
                 left: box('bleft'), player: box('bilibili-player'),
                 viewbox: box('viewbox_report'), upBox: box('bup'),
+                panelBox: { left: Math.round(panelRect.left), top: Math.round(panelRect.top),
+                            right: Math.round(panelRect.right), bottom: Math.round(panelRect.bottom) },
                 sw: document.documentElement.scrollWidth,
                 vw: document.documentElement.clientWidth,
                 vh: window.innerHeight
@@ -351,6 +368,8 @@ with sync_playwright() as p:
                   and bili_wide["left"]["w"] > 668
                   and bili_wide["player"]["w"] == bili_wide["left"]["w"]
                   and abs(bili_wide["player"]["h"] - bili_wide["player"]["w"] * 9 / 16) <= 2
+                  and bili_wide["panelBox"]["left"] >= bili_wide["player"]["right"] - 1
+                  and bili_wide["panelBox"]["bottom"] <= bili_wide["vh"] - 10
                   and bili_wide["sw"] <= bili_wide["vw"] + 1, bili_wide)
             check("C3 B站视频页：标题 + UP 主行与下方视频区同宽且同一行顶对齐",
                   bili_wide["viewbox"]["w"] == bili_wide["left"]["w"]
@@ -528,6 +547,48 @@ with sync_playwright() as p:
                   and no_collection["rcmd"] == "none"
                   and no_collection["upParent"] == "brinner",
                   no_collection)
+            ctx.close()
+
+            ctx, pg = open_page(browser, "www.bilibili.com", BILI_WIDE_EMPTY_HEADER_HTML, BILI,
+                                path="/video/BV1test/")
+            empty_header = pg.evaluate("""() => {
+              const root = document.documentElement;
+              const box = (sel) => {
+                const r = document.querySelector(sel).getBoundingClientRect();
+                return { y: Math.round(r.top), h: Math.round(r.height) };
+              };
+              return {
+                attr: root.getAttribute('data-wb-bili-header'),
+                headerDisplay: getComputedStyle(document.getElementById('biliMainHeader')).display,
+                viewbox: box('#viewbox_report'),
+                player: box('#playerWrap')
+              };
+            }""")
+            check("C3g 顶栏内容被隐藏时：折叠 64px 空占位，标题行贴近顶部",
+                  empty_header["attr"] == "empty"
+                  and empty_header["headerDisplay"] == "none"
+                  and empty_header["viewbox"]["y"] == 0
+                  and empty_header["viewbox"]["h"] == 56
+                  and empty_header["player"]["y"] == 56,
+                  empty_header)
+            ctx.close()
+
+            ctx, pg = open_page(browser, "www.bilibili.com", BILI_WIDE_VISIBLE_HEADER_HTML, BILI,
+                                path="/video/BV1test/")
+            visible_header = pg.evaluate("""() => {
+              const root = document.documentElement;
+              const r = document.querySelector('#viewbox_report').getBoundingClientRect();
+              return {
+                attr: root.getAttribute('data-wb-bili-header'),
+                headerDisplay: getComputedStyle(document.getElementById('biliMainHeader')).display,
+                viewboxY: Math.round(r.top)
+              };
+            }""")
+            check("C3h 顶栏仍可见时：保留原生占位，不遮挡导航",
+                  visible_header["attr"] is None
+                  and visible_header["headerDisplay"] != "none"
+                  and visible_header["viewboxY"] == 64,
+                  visible_header)
             ctx.close()
 
             cfg = copy.deepcopy(DEFAULT_CONFIG)

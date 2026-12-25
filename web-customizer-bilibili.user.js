@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页助手 · B站
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs#bilibili
-// @version      2.45.0
+// @version      2.46.0
 // @description  网页助手 B站专版：合集 / 分P 与视频列表随机播放（当前视频置顶、SPA 免刷新连播、顺序跨刷新续播、列表打乱），视频页清爽 / 影院双模式、宽高自适应、纯 16:9 播放器与仅合集可见的侧栏。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
@@ -3002,6 +3002,7 @@
   var BILI_WIDE_HAS_ATTR = "data-wb-bili-has";
   var BILI_WIDE_OPEN_ATTR = "data-wb-bili-drawer";
   var BILI_WIDE_DUP_ATTR = "data-wb-bili-dup";
+  var BILI_WIDE_HEADER_ATTR = "data-wb-bili-header";
   // 右侧栏 UP 主面板宽度与贴边间距：标题行按两者之和留白，才能与视频区同宽
   var BILI_WIDE_UP_WIDTH = 350;
   var BILI_WIDE_UP_GAP = 10;
@@ -3015,7 +3016,7 @@
   var BILI_WIDE_CINEMA_MAX = 1920;
   var BILI_WIDE_CLEAN_VW = 78;
   var BILI_WIDE_CINEMA_VW = 88;
-  var BILI_WIDE_PANEL_MIN_W = 150;
+  var BILI_WIDE_PANEL_MIN_W = 130;
   var BILI_WIDE_PANEL_MAX_W = 340;
   var BILI_WIDE_COLLECTION_SEL =
     ".video-pod,.video-sections,.video-episode-info";
@@ -3075,6 +3076,9 @@
     var inner = ".video-container-v1 .right-container .right-container-inner";
     var panel = open + " " + inner + " > " + BILI_WIDE_PANEL_SEL;
     var rules = [
+      // 顶栏内容被其它样式隐藏时，原生顶栏容器仍以 64px 占位；折叠空占位，
+      // 标题 / UP 主行直接贴近页面顶部，让出的纵向空间全部留给播放器
+      "html[" + BILI_WIDE_HEADER_ATTR + "=\"empty\"] #biliMainHeader{display:none!important;}",
       // 右侧栏其余内容不参与布局：UP 主信息保留在标题行原位
       inner + " > :not(.up-panel-container){display:none!important;}",
       inner + "{padding-bottom:0!important;position:static!important;overflow:visible!important;}",
@@ -3084,7 +3088,9 @@
       ".video-container-v1 #viewbox_report{padding-right:" + BILI_WIDE_TITLE_PAD + "px!important;}",
       // 压缩标题 / UP 主区，让出的纵向空间直接用于放大播放器
       ".video-container-v1 #viewbox_report{height:56px!important;min-height:56px!important;" +
-        "padding-top:4px!important;padding-bottom:2px!important;box-sizing:border-box!important;}",
+        "padding-top:0!important;padding-bottom:0!important;box-sizing:border-box!important;" +
+        "display:flex!important;flex-direction:column!important;justify-content:center!important;}",
+      ".video-container-v1 #viewbox_report .video-info-title{height:22px!important;min-height:22px!important;}",
       ".video-container-v1 #viewbox_report .video-info-title-inner .video-title{" +
         "font-size:16px!important;line-height:22px!important;font-weight:600!important;}",
       ".video-container-v1 #viewbox_report .show-more-btn{width:18px!important;height:18px!important;}",
@@ -3117,8 +3123,9 @@
       "#wb-bili-ui button{font:inherit!important;box-sizing:border-box!important;pointer-events:auto!important;}",
       ".wb-bili-toggle{position:fixed!important;right:10px!important;" +
         "top:var(--wb-bili-toggle-top,96px)!important;height:28px!important;padding:0 10px!important;" +
-        "border:1px solid var(--line_regular,rgba(0,0,0,.12))!important;border-radius:4px!important;" +
+        "border:1px solid var(--line_regular,rgba(0,0,0,.12))!important;border-radius:6px!important;" +
         "background:var(--bg1,#fff)!important;color:var(--text2,#61666d)!important;" +
+        "box-shadow:0 2px 8px rgba(0,0,0,.06)!important;" +
         "font-size:12px!important;line-height:26px!important;white-space:nowrap!important;" +
         "cursor:pointer!important;z-index:2147483002!important;}",
       ".wb-bili-toggle:hover{color:var(--Lb5,#00aeec)!important;border-color:var(--Lb5,#00aeec)!important;}",
@@ -3126,23 +3133,31 @@
       "html:not([" + BILI_WIDE_HAS_ATTR + "=\"1\"]) .wb-bili-toggle{display:none!important;}",
       "html[" + BILI_WIDE_HAS_ATTR + "=\"1\"] .wb-bili-toggle{display:block!important;}",
       open + " .wb-bili-toggle{display:none!important;}",
-      ".wb-bili-close{position:fixed!important;right:16px!important;" +
-        "top:calc(var(--wb-bili-panel-top,96px) + 6px)!important;width:24px!important;height:24px!important;" +
+      ".wb-bili-close{position:fixed!important;right:var(--wb-bili-close-right,17px)!important;" +
+        "top:calc(var(--wb-bili-panel-top,96px) + 8px)!important;width:20px!important;height:22px!important;" +
         "padding:0!important;display:none!important;align-items:center!important;justify-content:center!important;" +
         "border:0!important;border-radius:4px!important;background:transparent!important;" +
         "color:var(--text3,#9499a0)!important;font-size:16px!important;line-height:1!important;" +
         "cursor:pointer!important;z-index:2147483003!important;}",
-      ".wb-bili-close:hover{color:var(--Lb5,#00aeec)!important;}",
+      ".wb-bili-close:hover{color:var(--text1,#18191c)!important;background:rgba(0,0,0,.06)!important;}",
       open + " .wb-bili-close{display:flex!important;}",
       // 合集面板：展开时把原生 .rcmd-tab 切换为固定浮层，不改变视频布局
       panel + "{display:block!important;position:fixed!important;" +
         "right:10px!important;top:var(--wb-bili-panel-top,96px)!important;" +
         "width:var(--wb-bili-panel-w,280px)!important;height:var(--wb-bili-panel-h,520px)!important;" +
-        "box-sizing:border-box!important;margin:0!important;padding:0 6px 8px!important;" +
+        "box-sizing:border-box!important;margin:0!important;padding:0 4px 6px!important;" +
         "overflow-y:auto!important;overflow-x:hidden!important;overscroll-behavior:contain!important;" +
-        "scrollbar-width:thin!important;border-radius:8px!important;" +
+        "scrollbar-width:thin!important;scrollbar-color:rgba(0,0,0,.18) transparent!important;" +
+        "border:1px solid var(--line_regular,rgba(0,0,0,.08))!important;border-radius:8px!important;" +
         "color:var(--text1,#18191c)!important;" +
-        "background:var(--graph_bg_thin,var(--graph_bg_regular,#f6f7f8))!important;z-index:10050!important;}",
+        "background:var(--bg1,#fff)!important;" +
+        "box-shadow:0 4px 16px rgba(0,0,0,.06)!important;" +
+        "container-type:inline-size!important;container-name:wb-bili-pod!important;" +
+        "z-index:10050!important;}",
+      panel + "::-webkit-scrollbar{width:6px!important;height:6px!important;}",
+      panel + "::-webkit-scrollbar-track{background:transparent!important;}",
+      panel + "::-webkit-scrollbar-thumb{background:rgba(0,0,0,.18)!important;border-radius:3px!important;}",
+      panel + "::-webkit-scrollbar-thumb:hover{background:rgba(0,0,0,.3)!important;}",
       // 面板内只保留第一个合集；重复容器 / 内嵌合集强制覆盖
       open + " " + inner + " > .video-pod ~ .video-pod{display:none!important;}",
       open + " " + inner + " > .rcmd-tab ~ .rcmd-tab{display:none!important;}",
@@ -3155,21 +3170,86 @@
       panel + " .video-pod{display:block!important;margin:0!important;padding:0!important;" +
         "background:transparent!important;border-radius:0!important;overflow:visible!important;}",
       panel + " .video-pod__header{position:sticky!important;top:0!important;z-index:2!important;" +
-        "margin:0!important;padding:10px 28px 8px 6px!important;border:0!important;line-height:1.4!important;" +
-        "background:var(--graph_bg_thin,var(--graph_bg_regular,#f6f7f8))!important;}",
+        "margin:0!important;padding:8px 26px 8px 4px!important;border:0!important;line-height:1.4!important;" +
+        "background:var(--bg1,#fff)!important;}",
       panel + " .video-pod__header .pod-expand-btn{display:none!important;}",
+      // 头部第一行：合集标题 / 集数进度 + 紧凑随机播放按钮
+      panel + " .video-pod__header .header-top{display:flex!important;align-items:center!important;" +
+        "justify-content:space-between!important;gap:4px!important;min-height:22px!important;}",
+      panel + " .video-pod__header .header-top .left{display:flex!important;align-items:center!important;" +
+        "gap:4px!important;flex:1 1 auto!important;min-width:0!important;margin-right:0!important;overflow:hidden!important;}",
+      panel + " .video-pod__header .header-top .left .title{display:block!important;flex:0 1 auto!important;" +
+        "min-width:0!important;font-size:13px!important;font-weight:600!important;line-height:20px!important;" +
+        "white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;" +
+        "-webkit-line-clamp:1!important;}",
+      panel + " .video-pod__header .header-top .left .amt{flex-shrink:0!important;font-size:11px!important;" +
+        "line-height:20px!important;color:var(--text3,#9499a0)!important;white-space:nowrap!important;}",
+      panel + " .video-pod__header .header-top .right{flex-shrink:0!important;display:flex!important;align-items:center!important;}",
+      panel + " .video-pod__header .wb-shuffle-btn{height:22px!important;line-height:22px!important;" +
+        "padding:0 4px!important;font-size:11px!important;border-radius:4px!important;margin-left:0!important;" +
+        "color:var(--text2,#61666d)!important;}",
+      panel + " .video-pod__header .wb-shuffle-btn svg{width:13px!important;height:13px!important;flex-shrink:0!important;}",
+      panel + " .video-pod__header .wb-shuffle-btn .wb-shuffle-text{margin-left:2px!important;}",
+      // 头部第二行：播放量 / 简介 / 订阅按钮，空间不足时订阅按钮自动换行，文字不竖排
+      panel + " .video-pod__header .header-bottom{display:flex!important;flex-wrap:wrap!important;" +
+        "align-items:center!important;justify-content:space-between!important;row-gap:4px!important;" +
+        "column-gap:6px!important;margin-top:4px!important;padding:6px 0 7px!important;" +
+        "border-bottom:1px solid var(--line_regular,rgba(0,0,0,.08))!important;}",
+      panel + " .video-pod__header .header-bottom .left{display:flex!important;align-items:center!important;" +
+        "flex-wrap:nowrap!important;min-width:0!important;white-space:nowrap!important;gap:6px!important;}",
+      panel + " .video-pod__header .header-bottom .left .total-view{font-size:12px!important;" +
+        "line-height:18px!important;color:var(--text3,#9499a0)!important;margin-right:0!important;" +
+        "white-space:nowrap!important;flex-shrink:0!important;}",
+      panel + " .video-pod__header .header-bottom .left .pod-description-reference{display:inline-flex!important;" +
+        "align-items:center!important;flex-shrink:0!important;white-space:nowrap!important;}",
+      panel + " .video-pod__header .header-bottom .left .description{display:inline-flex!important;" +
+        "align-items:center!important;font-size:12px!important;line-height:18px!important;" +
+        "color:var(--text3,#9499a0)!important;white-space:nowrap!important;cursor:pointer!important;}",
+      panel + " .video-pod__header .header-bottom .left .description .icon{width:14px!important;" +
+        "height:14px!important;margin-right:2px!important;flex-shrink:0!important;}",
+      panel + " .video-pod__header .header-bottom .right{flex-shrink:0!important;margin-left:auto!important;" +
+        "display:flex!important;align-items:center!important;}",
+      panel + " .video-pod__header .header-bottom .right .subscribe-btn{width:auto!important;min-width:0!important;" +
+        "height:22px!important;padding:0 8px!important;font-size:12px!important;line-height:20px!important;" +
+        "border-radius:4px!important;white-space:nowrap!important;box-sizing:border-box!important;flex-shrink:0!important;}",
+      // 窄面板（约 150~165px）：随机播放只留图标、简介只留图标，避免与关闭按钮 / 标题互相挤压
+      "@container wb-bili-pod (max-width:165px){",
+      panel + " .video-pod__header .wb-shuffle-btn .wb-shuffle-text{display:none!important;}",
+      panel + " .video-pod__header .header-bottom .left .description{font-size:0!important;}",
+      panel + " .video-pod__header .header-bottom .left .description .icon{margin-right:0!important;}",
+      "}",
+      "@container wb-bili-pod (max-width:135px){",
+      panel + " .video-pod__header .header-bottom .left{gap:4px!important;}",
+      panel + " .video-pod__header .header-bottom .left .total-view{font-size:11px!important;}",
+      panel + " .video-pod__item .simple-base-item{padding:5px 5px!important;}",
+      panel + " .video-pod__item .title .title-txt{font-size:12px!important;}",
+      "}",
       panel + " .video-pod__body{max-height:none!important;height:auto!important;" +
         "overflow:visible!important;padding:0!important;}",
       panel + " .video-pod__list{max-height:none!important;height:auto!important;" +
-        "overflow:visible!important;padding:0!important;background:transparent!important;}",
-      panel + " .video-pod__item{padding:6px 8px!important;margin:0 0 2px!important;" +
+        "overflow:visible!important;width:100%!important;margin:0!important;padding:4px 0 0!important;" +
+        "background:transparent!important;}",
+      panel + " .video-pod__item{position:relative!important;padding:0!important;margin:0 0 1px!important;" +
         "border-radius:6px!important;cursor:pointer!important;transition:background .15s!important;}",
-      panel + " .video-pod__item:hover{background:rgba(0,174,236,.08)!important;}",
-      panel + " .video-pod__item .title{font-size:13px!important;line-height:18px!important;}",
-      panel + " .video-pod__item .stats{font-size:12px!important;color:var(--text3,#9499a0)!important;}",
+      panel + " .video-pod__item .simple-base-item{display:flex!important;align-items:center!important;" +
+        "justify-content:space-between!important;min-height:30px!important;padding:5px 6px!important;" +
+        "border-radius:6px!important;box-sizing:border-box!important;background:transparent!important;}",
+      panel + " .video-pod__item .simple-base-item.sub{padding-left:18px!important;}",
+      panel + " .video-pod__item .title{flex:1 1 auto!important;min-width:0!important;height:auto!important;" +
+        "display:flex!important;align-items:center!important;font-size:13px!important;line-height:18px!important;}",
+      panel + " .video-pod__item .title .title-txt{display:-webkit-box!important;-webkit-box-orient:vertical!important;" +
+        "-webkit-line-clamp:1!important;overflow:hidden!important;text-overflow:ellipsis!important;" +
+        "font-size:13px!important;line-height:18px!important;word-break:break-all!important;line-break:anywhere!important;}",
+      panel + " .video-pod__item .stats{flex-shrink:0!important;margin-left:6px!important;font-size:11px!important;" +
+        "line-height:18px!important;color:var(--text3,#9499a0)!important;white-space:nowrap!important;}",
+      panel + " .video-pod__item .stats .stat-item{display:inline-flex!important;align-items:center!important;" +
+        "margin-left:0!important;line-height:18px!important;}",
       panel + " .video-pod__item .playing-gif{display:none!important;}",
-      panel + " .video-pod__item .active{background:rgba(0,174,236,.12)!important;" +
-        "border-radius:6px!important;color:var(--Lb5,#00aeec)!important;}",
+      panel + " .video-pod__item:hover{background:rgba(0,174,236,.08)!important;}",
+      panel + " .video-pod__item:hover .title{color:var(--Lb5,#00aeec)!important;}",
+      panel + " .video-pod__item .simple-base-item.active{background:rgba(0,174,236,.12)!important;}",
+      panel + " .video-pod__item .simple-base-item.active .title{color:var(--Lb5,#00aeec)!important;font-weight:500!important;}",
+      panel + " .video-pod__item .simple-base-item.active .stats{color:var(--Lb5,#00aeec)!important;opacity:.75!important;}",
       "@media (max-width:760px){",
       ".wb-bili-toggle{right:8px!important;}",
       panel + "{right:8px!important;width:calc(100vw - 16px)!important;}",
@@ -3204,8 +3284,10 @@
       style.removeProperty("--wb-bili-panel-h");
       style.removeProperty("--wb-bili-panel-w");
       style.removeProperty("--wb-bili-toggle-top");
+      style.removeProperty("--wb-bili-close-right");
       document.documentElement.removeAttribute(BILI_WIDE_HAS_ATTR);
       document.documentElement.removeAttribute(BILI_WIDE_OPEN_ATTR);
+      document.documentElement.removeAttribute(BILI_WIDE_HEADER_ATTR);
     } catch (e) { /* ignore */ }
   }
 
@@ -3250,6 +3332,48 @@
     return list.length ? list[0] : null;
   }
 
+  function biliWideVisible(el) {
+    if (!el) return false;
+    try {
+      var cs = window.getComputedStyle(el);
+      var rect = el.getBoundingClientRect();
+      return !!cs && cs.display !== "none" && cs.visibility !== "hidden" &&
+        cs.opacity !== "0" && rect.width > 1 && rect.height > 1;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // 站点顶栏是否可见：导航栏内容被其它样式隐藏时，原生 #biliMainHeader 仍以
+  // 64px 占位，视频页顶部会留出一条空白。只有顶栏与自定义导航栏都不可见时才
+  // 认为占位是空的；仍在使用顶栏的页面保持原样，避免内容被固定导航遮挡。
+  function biliWideHeaderVisible() {
+    var header = document.querySelector("#biliMainHeader");
+    if (!header) return true;
+    var bars = header.querySelectorAll(".bili-header__bar, .bili-header__menu");
+    for (var i = 0; i < bars.length; i++) {
+      if (biliWideVisible(bars[i])) return true;
+    }
+    // 兼容旧版 / 其它顶栏结构：只要顶栏里还有可见的导航入口就视为在用
+    var entries = header.querySelectorAll("a[href], button, input");
+    for (var j = 0; j < entries.length; j++) {
+      if (biliWideVisible(entries[j])) return true;
+    }
+    if (biliWideVisible(document.querySelector("body > .custom-navbar"))) return true;
+    return false;
+  }
+
+  function syncBiliWideHeader() {
+    var root = document.documentElement;
+    var empty = isBiliWideHost() && isBiliWidePath() &&
+      !!document.querySelector("#biliMainHeader") && !biliWideHeaderVisible();
+    try {
+      if (empty) root.setAttribute(BILI_WIDE_HEADER_ATTR, "empty");
+      else root.removeAttribute(BILI_WIDE_HEADER_ATTR);
+    } catch (e) { /* ignore */ }
+    return empty;
+  }
+
   // 视频宽度只取决于视口、可用高度与最大宽度；合集面板是浮层，不参与计算
   function applyBiliWideLayout() {
     if (!isBiliWideHost() || !isBiliWidePath()) {
@@ -3285,14 +3409,24 @@
     // 面板只占用播放器右侧空白：宽度随空白收缩，避免压住画面
     var gutter = Math.max(0, (vw - rect.width) / 2 - 12);
     var panelW = clamp(gutter, BILI_WIDE_PANEL_MIN_W, BILI_WIDE_PANEL_MAX_W);
-    var panelTop = clamp(Math.round(rect.top) + 4, 72, Math.max(72, window.innerHeight - 80));
-    var panelH = clamp(Math.round(rect.height) - 8, 240,
-      Math.max(240, window.innerHeight - panelTop - 16));
+    // 顶栏被折叠时不再保留 72px 下限，面板与播放器顶对齐并向下铺到视口底部
+    var panelMin = root.getAttribute(BILI_WIDE_HEADER_ATTR) === "empty" ? 8 : 72;
+    var panelTop = clamp(Math.round(rect.top) + 4, panelMin,
+      Math.max(panelMin, window.innerHeight - 80));
+    var panelH = Math.max(80, window.innerHeight - panelTop - 12);
     try {
       root.style.setProperty("--wb-bili-panel-top", panelTop + "px");
       root.style.setProperty("--wb-bili-panel-h", panelH + "px");
-      root.style.setProperty("--wb-bili-panel-w", Math.round(panelW) + "px");
-      root.style.setProperty("--wb-bili-toggle-top", (panelTop + 4) + "px");
+      // 向下取整：面板不与播放器右缘重叠哪怕 1px
+      root.style.setProperty("--wb-bili-panel-w", Math.floor(panelW) + "px");
+      root.style.setProperty("--wb-bili-toggle-top", panelTop + "px");
+      // 关闭按钮贴在面板右上角：避开面板滚动条（不同平台宽度不同）与内容区
+      var panelEl = document.querySelector(
+        ".video-container-v1 .right-container .right-container-inner > " + BILI_WIDE_PANEL_SEL);
+      var scrollbarW = panelEl ? Math.max(0, panelEl.offsetWidth - panelEl.clientWidth - 2) : 0;
+      var panelRight = vw <= 760 ? 8 : 10;
+      root.style.setProperty("--wb-bili-close-right",
+        Math.round(panelRight + 7 + scrollbarW) + "px");
     } catch (e) { /* ignore */ }
   }
 
@@ -3451,6 +3585,7 @@
       removeBiliWideUi();
       return;
     }
+    syncBiliWideHeader();
     ensureBiliWideUi();
     var keep = syncBiliWideCollections();
     try {
@@ -3474,6 +3609,7 @@
       removeBiliWideUi();
       return;
     }
+    syncBiliWideHeader();
     setPageStyle(BILI_WIDE_STYLE_ID, biliWideCss(biliWideCurrentConfig()));
     applyBiliWideLayout();
   }
