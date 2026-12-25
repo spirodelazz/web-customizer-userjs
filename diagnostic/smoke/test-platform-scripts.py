@@ -742,6 +742,30 @@ with sync_playwright() as p:
                   and dy_state["downloadDisplay"] == "none",
                   dy_state)
 
+            quick = pg.evaluate("""() => {
+              const wrap = document.getElementById('wb-dy-quick-nav');
+              if (!wrap) return null;
+              const links = Array.from(wrap.querySelectorAll('a'));
+              const header = document.getElementById('douyin-header').getBoundingClientRect();
+              const rect = wrap.getBoundingClientRect();
+              return {
+                parent: wrap.parentElement && wrap.parentElement.id,
+                labels: links.map(a => a.textContent),
+                hrefs: links.map(a => a.getAttribute('href')),
+                active: links.map(a => a.getAttribute('data-wb-dy-quick-on') === '1'),
+                insideHeader: rect.left >= header.left - 1 && rect.right <= header.right + 1
+                  && rect.top >= header.top - 1 && rect.bottom <= header.bottom + 1
+              };
+            }""")
+            check("H2c 抖音默认：顶栏左上角注入「推荐 / 关注 / 我的」快捷入口，复用原生链接且默认高亮推荐",
+                  quick is not None
+                  and quick["parent"] == "douyin-header"
+                  and quick["labels"] == ["推荐", "关注", "我的"]
+                  and quick["hrefs"] == ["/?recommend=1&from_nav=1", "/follow?from_nav=1",
+                                         "/user/self?from_nav=1"]
+                  and quick["active"] == [True, False, False]
+                  and quick["insideHeader"], quick)
+
             pg.evaluate("""() => {
               const top = document.querySelector('.dy-top');
               const addTop = (id, text) => {
@@ -780,6 +804,25 @@ with sync_playwright() as p:
                   late_state)
             ctx.close()
 
+            ctx, pg = open_page(browser, "www.douyin.com", DOUYIN_HTML, DOUYIN, path="/follow")
+            follow_state = pg.evaluate("""() => Array.from(
+              document.querySelectorAll('#wb-dy-quick-nav a')).map(
+              a => [a.textContent, a.getAttribute('data-wb-dy-quick-on') === '1'])""")
+            check("H2d 抖音快捷入口：/follow 路径高亮「关注」",
+                  follow_state == [["推荐", False], ["关注", True], ["我的", False]],
+                  follow_state)
+            ctx.close()
+
+            ctx, pg = open_page(browser, "www.douyin.com", DOUYIN_HTML, DOUYIN,
+                                path="/user/self")
+            self_state = pg.evaluate("""() => Array.from(
+              document.querySelectorAll('#wb-dy-quick-nav a')).map(
+              a => [a.textContent, a.getAttribute('data-wb-dy-quick-on') === '1'])""")
+            check("H2e 抖音快捷入口：/user/self 路径高亮「我的」",
+                  self_state == [["推荐", False], ["关注", False], ["我的", True]],
+                  self_state)
+            ctx.close()
+
             cfg = copy.deepcopy(DEFAULT_CONFIG)
             cfg["modules"]["douyinWide"]["hideSideNav"] = False
             cfg["modules"]["douyinWide"]["hideLive"] = False
@@ -791,12 +834,14 @@ with sync_playwright() as p:
               headerLeft: Math.round(document.getElementById('douyin-header').getBoundingClientRect().left),
               discover: getComputedStyle(document.getElementById('dy-row-discover')).display,
               live: getComputedStyle(document.getElementById('dy-row-live')).display,
-              microgame: getComputedStyle(document.getElementById('dy-row-microgame')).display
+              microgame: getComputedStyle(document.getElementById('dy-row-microgame')).display,
+              quickNav: !!document.getElementById('wb-dy-quick-nav')
             })""")
             check("H3 关闭整栏隐藏后：左侧入口独立开关生效，关闭直播 / 小游戏仅对应入口恢复",
                   partial["side"] != "none" and partial["headerLeft"] == 160
                   and partial["discover"] == "none"
-                  and partial["live"] != "none" and partial["microgame"] != "none",
+                  and partial["live"] != "none" and partial["microgame"] != "none"
+                  and not partial["quickNav"],
                   partial)
             ctx.close()
 
@@ -816,7 +861,8 @@ with sync_playwright() as p:
                   id => getComputedStyle(document.getElementById('dy-top-' + id)).display),
                 download: getComputedStyle(
                   document.getElementById('dy-download-promo')).display,
-                hasStyle: !!document.getElementById('wb-dy-wide-style')
+                hasStyle: !!document.getElementById('wb-dy-wide-style'),
+                quickNav: !!document.getElementById('wb-dy-quick-nav')
               };
             }""")
             check("H4 抖音模块关闭：移除样式并恢复全部入口与推广区域",
@@ -825,7 +871,7 @@ with sync_playwright() as p:
                   and restore["aiIcon"] != "none" and restore["aiText"] != "none"
                   and all(d != "none" for d in restore["promo"])
                   and restore["download"] != "none"
-                  and not restore["hasStyle"],
+                  and not restore["hasStyle"] and not restore["quickNav"],
                   restore)
             ctx.close()
 

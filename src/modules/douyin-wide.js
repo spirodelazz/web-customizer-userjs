@@ -15,11 +15,22 @@
    * 其余标签保持可用。
    * 下载 / APP 推广入口与顶部营销入口没有稳定类名，由带过滤的轻量标记
    * 函数按文字识别；共用 body 观察器并只扫描顶部与左侧导航，不扫信息流。
+   * 左侧整栏隐藏后，顶栏左侧空出的位置补一组「推荐 / 关注 / 我的」快捷
+   * 入口（链接地址取自左侧导航里的原生链接，取不到时回退固定路径），
+   * 跟随当前路径高亮；恢复整栏时整体移除。
    * 样式在 document-start 预注入，首帧即按最终布局渲染。
    * ========================================================== */
   var DY_WIDE_STYLE_ID = "wb-dy-wide-style";
   var DY_PROMO_ATTR = "data-wb-dy-promo";
   var DY_AI_ATTR = "data-wb-dy-ai";
+  var DY_QUICK_NAV_ID = "wb-dy-quick-nav";
+  var DY_QUICK_ON_ATTR = "data-wb-dy-quick-on";
+  var DY_QUICK_KEY_ATTR = "data-wb-dy-quick-key";
+  var DY_QUICK_LINKS = [
+    { key: "recommend", label: "推荐", path: "/", tab: "tab-recommend" },
+    { key: "follow", label: "关注", path: "/follow", tab: "tab-follow" },
+    { key: "user_self", label: "我的", path: "/user/self", tab: "tab-user_self" }
+  ];
   var DY_AI_PANEL_SEL =
     "#videoSideCard,#relatedVideoCard,#chapterVideoSideCard,#chapterVideoCard,#layoutSideCard";
   var DY_AI_KNOWN_TABS = [
@@ -110,6 +121,26 @@
         "#douyin-right-container{flex:1 1 auto!important;width:auto!important;min-width:0!important;}"
       );
       rules.push("#douyin-header{left:0!important;width:100%!important;}");
+    }
+    if (m.hideSideNav !== false) {
+      rules.push(
+        "#" + DY_QUICK_NAV_ID +
+          "{position:absolute;left:0;top:0;height:100%;display:flex;align-items:center;" +
+          "gap:2px;padding:0 16px;box-sizing:border-box;z-index:20;font-size:15px;" +
+          "font-weight:500;line-height:1;color:rgba(255,255,255,.75);}"
+      );
+      rules.push(
+        "#" + DY_QUICK_NAV_ID + ">a{display:flex;align-items:center;height:32px;" +
+          "padding:0 12px;border-radius:8px;color:inherit;text-decoration:none;" +
+          "transition:background-color .15s,color .15s;}"
+      );
+      rules.push(
+        "#" + DY_QUICK_NAV_ID + ">a:hover{background:rgba(255,255,255,.12);color:#fff;}"
+      );
+      rules.push(
+        "#" + DY_QUICK_NAV_ID + ">a[" + DY_QUICK_ON_ATTR + '="1"]{' +
+          "background:rgba(255,255,255,.16);color:#fff;}"
+      );
     }
     var rowSelectors = [];
     DY_NAV_TABS.forEach(function (item) {
@@ -323,6 +354,103 @@
     for (var i = 0; i < marked.length; i++) marked[i].removeAttribute(DY_PROMO_ATTR);
   }
 
+  /* ---------------- 顶栏左侧快捷入口：推荐 / 关注 / 我的 ---------------- */
+  // 左侧整栏隐藏后，顶栏左上角会空出一块。这里补一组等价入口：链接直接取
+  // 左侧导航里对应的原生链接（保留站点 query 参数），取不到时回退固定路径；
+  // 高亮只按当前路径判断，「推荐」是默认态（非关注 / 非我的即推荐）。
+  function douyinQuickNavWanted() {
+    var m = (config && config.modules && config.modules.douyinWide) || DY_DEFAULTS;
+    return m.hideSideNav !== false;
+  }
+
+  function douyinQuickNavHref(item) {
+    var nav = document.querySelector('[data-e2e="douyin-navigation"]');
+    if (nav) {
+      var anchor = nav.querySelector("." + item.tab + " a[href]");
+      var href = anchor && anchor.getAttribute("href");
+      if (href) return href;
+    }
+    return item.path;
+  }
+
+  function douyinQuickNavActive(key) {
+    var path = String(location.pathname || "/");
+    if (key === "follow") return path.indexOf("/follow") === 0;
+    if (key === "user_self") return path.indexOf("/user/self") === 0;
+    return path.indexOf("/follow") !== 0 && path.indexOf("/user/self") !== 0;
+  }
+
+  function douyinSetQuickNavActive(key) {
+    var wrap = document.getElementById(DY_QUICK_NAV_ID);
+    if (!wrap) return;
+    var links = wrap.getElementsByTagName("a");
+    for (var i = 0; i < links.length; i++) {
+      if (links[i].getAttribute(DY_QUICK_KEY_ATTR) === key) {
+        links[i].setAttribute(DY_QUICK_ON_ATTR, "1");
+      } else {
+        links[i].removeAttribute(DY_QUICK_ON_ATTR);
+      }
+    }
+  }
+
+  function douyinBuildQuickNav() {
+    var wrap = document.createElement("div");
+    wrap.id = DY_QUICK_NAV_ID;
+    for (var i = 0; i < DY_QUICK_LINKS.length; i++) {
+      var item = DY_QUICK_LINKS[i];
+      var link = document.createElement("a");
+      link.setAttribute(DY_QUICK_KEY_ATTR, item.key);
+      link.setAttribute("href", douyinQuickNavHref(item));
+      link.textContent = item.label;
+      if (douyinQuickNavActive(item.key)) link.setAttribute(DY_QUICK_ON_ATTR, "1");
+      wrap.appendChild(link);
+    }
+    wrap.addEventListener("click", function (e) {
+      var target = e.target;
+      var link = target && target.closest ? target.closest("a[" + DY_QUICK_KEY_ATTR + "]") : null;
+      if (link) douyinSetQuickNavActive(link.getAttribute(DY_QUICK_KEY_ATTR));
+    });
+    return wrap;
+  }
+
+  function douyinRemoveQuickNav() {
+    var el = document.getElementById(DY_QUICK_NAV_ID);
+    if (el && el.parentNode) el.parentNode.removeChild(el);
+  }
+
+  function douyinSyncQuickNav() {
+    if (!document.body) return;
+    if (!douyinQuickNavWanted()) {
+      douyinRemoveQuickNav();
+      return;
+    }
+    var header = document.getElementById("douyin-header");
+    if (!header) return;
+    var wrap = document.getElementById(DY_QUICK_NAV_ID);
+    if (!wrap) {
+      wrap = douyinBuildQuickNav();
+      header.appendChild(wrap);
+    } else if (wrap.parentNode !== header) {
+      header.appendChild(wrap);
+    }
+    var key = null;
+    for (var i = 0; i < DY_QUICK_LINKS.length; i++) {
+      if (douyinQuickNavActive(DY_QUICK_LINKS[i].key)) {
+        key = DY_QUICK_LINKS[i].key;
+        break;
+      }
+    }
+    if (key) douyinSetQuickNavActive(key);
+    var links = wrap.getElementsByTagName("a");
+    for (var j = 0; j < links.length; j++) {
+      for (var k = 0; k < DY_QUICK_LINKS.length; k++) {
+        if (DY_QUICK_LINKS[k].key !== links[j].getAttribute(DY_QUICK_KEY_ATTR)) continue;
+        var href = douyinQuickNavHref(DY_QUICK_LINKS[k]);
+        if (links[j].getAttribute("href") !== href) links[j].setAttribute("href", href);
+      }
+    }
+  }
+
   function applyDouyinWide() {
     if (!isDouyinHost()) return;
     var m = (config && config.modules && config.modules.douyinWide) || DY_DEFAULTS;
@@ -333,6 +461,7 @@
     else douyinMarkPromo();
     if (m.hideRightAi === false) douyinRestoreRightAi();
     else douyinMarkRightAi();
+    douyinSyncQuickNav();
   }
 
   function douyinPromoMutationsRelevant(records) {
@@ -348,6 +477,7 @@
     wbSafeRun("douyinWide", function () {
       if (douyinPromoWanted()) douyinMarkPromo();
       if (douyinAiWanted()) douyinMarkRightAi();
+      douyinSyncQuickNav();
     });
   }, 400);
 
@@ -365,6 +495,7 @@
       else wbSafeRun("douyinWide", douyinRestorePromo);
       if (douyinAiWanted()) wbSafeRun("douyinWide", douyinMarkRightAi);
       else wbSafeRun("douyinWide", douyinRestoreRightAi);
+      wbSafeRun("douyinWide", douyinSyncQuickNav);
     };
     if (document.readyState === "loading") {
       document.addEventListener("DOMContentLoaded", onReady, { once: true });
@@ -378,6 +509,7 @@
       document.removeEventListener("DOMContentLoaded", onReady);
       wbSafeRun("douyinWide", douyinRestorePromo);
       wbSafeRun("douyinWide", douyinRestoreRightAi);
+      douyinRemoveQuickNav();
       removePageStyle(DY_WIDE_STYLE_ID);
     };
   }

@@ -1049,6 +1049,14 @@ test("douyinWideCss：默认隐藏左侧整栏、右侧面板隐藏 AI、视频�
   );
   assert.ok(text.includes('[data-wb-dy-ai="1"]'), "应隐藏已标记的右侧 AI 标签");
   assert.ok(text.includes('[data-wb-dy-promo="1"]'), "应隐藏已标记的推广入口");
+  assert.ok(
+    text.includes("#wb-dy-quick-nav{position:absolute;left:0;top:0;height:100%;"),
+    "隐藏整栏后应在顶栏左侧注入「推荐 / 关注 / 我的」快捷入口"
+  );
+  assert.ok(
+    text.includes('#wb-dy-quick-nav>a[data-wb-dy-quick-on="1"]'),
+    "快捷入口应有当前项高亮样式"
+  );
 
   const partial = css({
     hideSideNav: false,
@@ -1066,6 +1074,7 @@ test("douyinWideCss：默认隐藏左侧整栏、右侧面板隐藏 AI、视频�
   assert.ok(!partial.includes('[data-e2e="video-detail"]'), "关闭清爽模式后不注入视频页规则");
   assert.ok(!partial.includes("semi-tabs-tab"), "关闭右侧 AI 隐藏后不注入右侧面板规则");
   assert.ok(!partial.includes('[data-wb-dy-promo="1"]'), "关闭推广隐藏后不注入推广规则");
+  assert.ok(!partial.includes("#wb-dy-quick-nav"), "关闭整列隐藏后不注入顶栏快捷入口规则");
   assert.equal(
     css({
       hideSideNav: false,
