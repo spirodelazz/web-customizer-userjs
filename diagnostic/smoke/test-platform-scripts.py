@@ -60,6 +60,9 @@ html,body{margin:0;font:14px/1.5 sans-serif}
   <div class="left-container" id="bleft">
     <div id="viewbox_report" class="video-info-container"><h1 class="video-title">测试视频标题</h1></div>
     <div id="playerWrap"><div id="bilibili-player">player<div class="bpx-player-sending-area" id="bpsend">观看 / 弹幕输入</div></div></div>
+    <div id="arc_toolbar_report" class="video-toolbar-container">点赞 / 投币 / 收藏 / 分享</div>
+    <div id="v_desc" class="video-desc-container">视频简介</div>
+    <div id="commentapp">评论</div>
   </div>
   <div class="right-container" id="bright">
     <div class="right-container-inner" id="brinner">
@@ -863,15 +866,31 @@ with sync_playwright() as p:
                                 path="/video/BV1test/")
             video_only_default = pg.evaluate("""() => {
               const disp = (sel) => getComputedStyle(document.querySelector(sel)).display;
-              const player = document.getElementById('playerWrap').getBoundingClientRect();
+              const wrap = document.getElementById('playerWrap').getBoundingClientRect();
+              const player = document.getElementById('bilibili-player').getBoundingClientRect();
               return {
                 title: disp('#viewbox_report'),
                 up: disp('.up-panel-container'),
-                playerTop: Math.round(player.top)
+                toolbar: disp('#arc_toolbar_report'),
+                desc: disp('#v_desc'),
+                comment: disp('#commentapp'),
+                playerTop: Math.round(wrap.top),
+                playerW: Math.round(player.width),
+                playerH: Math.round(player.height),
+                vw: document.documentElement.clientWidth
               };
             }""")
-            check("C1b B站视频页：默认仅显示视频，隐藏标题与 UP 主",
-                  video_only_default == {"title": "none", "up": "none", "playerTop": 0},
+            check("C1b B站视频页：默认隐藏标题与 UP 主，放大播放器并保留下方工具栏 / 简介 / 评论",
+                  video_only_default["title"] == "none"
+                  and video_only_default["up"] == "none"
+                  and video_only_default["toolbar"] != "none"
+                  and video_only_default["desc"] != "none"
+                  and video_only_default["comment"] != "none"
+                  and video_only_default["playerTop"] == 0
+                  and video_only_default["playerW"] > video_only_default["vw"] * 0.9
+                  and video_only_default["playerW"] <= video_only_default["vw"] - 20
+                  and abs(video_only_default["playerH"]
+                          - video_only_default["playerW"] * 9 / 16) <= 2,
                   video_only_default)
             ctx.close()
 
@@ -893,6 +912,8 @@ with sync_playwright() as p:
               return {
                 up: disp('bup'), danmaku: disp('bvpam'), rcmd: disp('brcmd'),
                 send: disp('bpsend'),
+                toolbar: disp('arc_toolbar_report'), desc: disp('v_desc'),
+                comment: disp('commentapp'),
                 hasCollection: root.getAttribute('data-wb-bili-has'),
                 drawerOpen: root.getAttribute('data-wb-bili-drawer'),
                 panelWidth: Math.round(panel.getBoundingClientRect().width),
@@ -912,6 +933,9 @@ with sync_playwright() as p:
             check("C2 B站合集页：默认收起合集侧栏，只保留选集入口，视频独自居中",
                   bili_wide["up"] != "none"
                   and bili_wide["send"] == "none"
+                  and bili_wide["toolbar"] != "none"
+                  and bili_wide["desc"] != "none"
+                  and bili_wide["comment"] != "none"
                   and bili_wide["hasCollection"] == "1"
                   and bili_wide["drawerOpen"] is None
                   and bili_wide["panelDisplay"] == "none"

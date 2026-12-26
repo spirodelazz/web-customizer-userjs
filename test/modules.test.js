@@ -963,6 +963,21 @@ test("biliWide 默认配置与 CSS：清爽 / 影院宽度自适应、原生外�
     "未显式关闭时默认只显示视频，隐藏标题与 UP 主，同时保留合集抽屉节点"
   );
   assert.ok(
+    defaultOnly.includes("--wb-bili-w:max(560px,min(100vw,calc(177.78vh - 113.8px)))") &&
+      defaultOnly.includes(
+        "@supports (height:100dvh){:root{--wb-bili-w:max(560px,min(100vw,calc(177.78dvh - 113.8px)));}}"
+      ) &&
+      !defaultOnly.includes("78vw"),
+    "仅视频模式应取消 78vw / 最大宽度限制，按视口可用高度放大播放器"
+  );
+  assert.ok(
+    !defaultOnly.includes("#arc_toolbar_report") &&
+      !defaultOnly.includes("#v_desc") &&
+      !defaultOnly.includes("#commentapp") &&
+      !defaultOnly.includes(":not(#playerWrap)"),
+    "仅视频模式不应隐藏播放器下方的工具栏 / 简介 / 评论，而是靠放大播放器占用首屏"
+  );
+  assert.ok(
     !defaultOnly.includes(".right-container{display:none!important;}"),
     "仅视频模式不应隐藏承载合集抽屉的右侧容器"
   );
@@ -972,8 +987,9 @@ test("biliWide 默认配置与 CSS：清爽 / 影院宽度自适应、原生外�
     !clean.includes(".video-container-v1 #viewbox_report{display:none!important;}") &&
       !clean.includes(
         ".right-container .right-container-inner > .up-panel-container{display:none!important;}"
-      ),
-    "关闭仅视频模式后应恢复标题与 UP 主区域"
+      ) &&
+      !clean.includes("100vw,calc(177.78vh - 113.8px)"),
+    "关闭仅视频模式后应恢复标题与 UP 主区域，并回到 78vw 宽度公式"
   );
   assert.ok(
     clean.includes("--wb-bili-w:max(560px,min(78vw,calc(177.78vh - 337.8px),1800px))"),
