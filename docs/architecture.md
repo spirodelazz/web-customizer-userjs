@@ -1,6 +1,6 @@
 # 架构说明
 
-六个模块化脚本是一个零运行时依赖的 Tampermonkey 用户脚本工程：`src/core` 与 `src/modules` 下的源码按构建目标拼接进同一个 IIFE，共享一个作用域；同一份源码产出通用回到顶部脚本与五个平台专版共六个独立产物，通过 `defineModule` 注册功能模块，框架统一提供配置、调度、生命周期、样式隔离与设置面板。另有独立脚本 Markdown 阅读器（`src/header-markdown.user.js` + `src/standalone/markdown-reader.js`），由 `build.js` 单独装配为自包含 IIFE，不接入模块化框架与设置面板，详见 [Markdown 阅读器](markdown-reader.md)。
+六个模块化脚本是一个零运行时依赖的 Tampermonkey 用户脚本工程：`src/core` 与 `src/modules` 下的源码按构建目标拼接进同一个 IIFE，共享一个作用域；同一份源码产出通用回到顶部脚本与五个平台专版共六个独立产物，通过 `defineModule` 注册功能模块，框架统一提供配置、调度、生命周期、样式隔离与设置面板。另有独立脚本 Markdown 渲染阅读器（`src/header-markdown.user.js` + `src/standalone/markdown-reader.js`），由 `build.js` 单独装配为自包含 IIFE，不接入模块化框架与设置面板，详见 [Markdown 渲染阅读器](markdown-reader.md)。
 
 ## 构建管线
 

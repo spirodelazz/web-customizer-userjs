@@ -6,7 +6,7 @@
 //   web-customizer-x.user.js          X 专版：xSidebarHide
 //   web-customizer-douyin.user.js     抖音专版：douyinWide
 //   web-customizer-zhihu.user.js      知乎专版：zhihuWide
-//   web-customizer-markdown.user.js   独立脚本：Markdown 阅读器（不接入模块化框架，单文件主体直接装配）
+//   web-customizer-markdown.user.js   独立脚本：Markdown 渲染阅读器（不接入模块化框架，单文件主体直接装配）
 // 所有源文件共享同一个 IIFE 作用域（无模块系统），构建只做文本拼接：
 // 改了 src/ 之后运行 `node build.js` 重新生成全部产物，产物需一并提交。
 // 拼接前后做一遍断言（元数据位置、分片自洽、顶层声明不重名、样式表 id 不重复、
@@ -295,7 +295,7 @@ function assembleStandalone(target) {
 // 元数据自查：脚本名非空、下载 / 更新地址指向自己的产物文件、声明了 @match、
 // 权限 / 运行时机最小化门禁（只允许白名单 @grant，强制 document-start / noframes / MIT）
 var REQUIRED_GRANTS = ["GM_getValue", "GM_setValue", "GM_registerMenuCommand"];
-// GM_xmlhttpRequest 仅 Markdown 阅读器脚本使用：读取同目录索引与 GitHub raw 公开目录（@connect api.github.com）
+// GM_xmlhttpRequest 仅 Markdown 渲染阅读器脚本使用：读取同目录索引与 GitHub raw 公开目录（@connect api.github.com）
 var ALLOWED_GRANTS = [
   "GM_getValue",
   "GM_setValue",

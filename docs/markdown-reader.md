@@ -1,4 +1,4 @@
-# Markdown 阅读器
+# Markdown 渲染阅读器
 
 独立的 Tampermonkey 用户脚本 `web-customizer-markdown.user.js`，用于在 Chrome / Edge 中直接阅读 Markdown：打开 `.md` 链接后自动接管页面，左侧栏提供当前文件夹的 Markdown 文件树与文档目录，内置代码高亮、浅色 / 深色主题、原文切换、提示块、表格、任务列表与脚注，单文件运行、无运行时依赖。参考 [md-reader](https://github.com/md-reader/md-reader) 的阅读体验。
 

@@ -1,6 +1,6 @@
 # 使用说明
 
-本页说明六个模块化脚本（通用回到顶部与五个平台专版）的功能与设置面板；独立的 Markdown 阅读器脚本见 [Markdown 阅读器](markdown-reader.md)。
+本页说明六个模块化脚本（通用回到顶部与五个平台专版）的功能与设置面板；独立的 Markdown 渲染阅读器脚本见 [Markdown 渲染阅读器](markdown-reader.md)。
 
 ## 功能模块
 
@@ -60,7 +60,7 @@
 
 ## 安装与脚本清单
 
-安装方式与六个模块化脚本的 `@match` 范围见 README「安装」一节；独立的 Markdown 阅读器脚本（`web-customizer-markdown.user.js`）见 [Markdown 阅读器](markdown-reader.md)。平台专版的作用域域名互不重叠；通用回到顶部脚本使用独立 Shadow 宿主，可与任一平台专版同页安装并同时生效。同一脚本重复加载时，后加载者检测到宿主已存在会整体让位，不重复创建样式、面板与监听。
+安装方式与六个模块化脚本的 `@match` 范围见 README「安装」一节；独立的 Markdown 渲染阅读器脚本（`web-customizer-markdown.user.js`）见 [Markdown 渲染阅读器](markdown-reader.md)。平台专版的作用域域名互不重叠；通用回到顶部脚本使用独立 Shadow 宿主，可与任一平台专版同页安装并同时生效。同一脚本重复加载时，后加载者检测到宿主已存在会整体让位，不重复创建样式、面板与监听。
 
 ## 隐私与权限
 
@@ -68,4 +68,4 @@
 - **本地存储**：设置保存在 Tampermonkey 的脚本存储（`GM_getValue` / `GM_setValue`）；B 站随机播放顺序与列表缓存使用浏览器 `sessionStorage` / `localStorage`（仅本机，关闭标签页或清理浏览器数据即清除）。
 - **权限最小化**：基础权限为 `GM_getValue`、`GM_setValue`、`GM_registerMenuCommand`；`unsafeWindow` 仅在 B站专版与知乎专版申请（B 站用于接管 `window.player` 与读取 `__INITIAL_STATE__`，知乎用于页面世界的路由 `history` 钩子），回到顶部 / 雪球 / X / 抖音脚本不申请。
 - **本机地址禁用**：`localhost`、内网 IP、`*.local` 等地址上所有模块化脚本功能自动禁用。
-- **Markdown 阅读器**：权限、网络请求与本地目录访问说明见 [Markdown 阅读器 · 权限与隐私](markdown-reader.md#权限与隐私)；它不注册模块，也不受上述模块化黑名单与本机地址禁用规则约束。
+- **Markdown 渲染阅读器**：权限、网络请求与本地目录访问说明见 [Markdown 渲染阅读器 · 权限与隐私](markdown-reader.md#权限与隐私)；它不注册模块，也不受上述模块化黑名单与本机地址禁用规则约束。

@@ -4,14 +4,14 @@
 
 **模块化的网页定制工具箱 · Tampermonkey 用户脚本**
 
-[![Version](https://img.shields.io/badge/version-2.55.0-0078D4.svg)](web-customizer-backtotop.user.js)
+[![Version](https://img.shields.io/badge/version-2.55.1-0078D4.svg)](web-customizer-backtotop.user.js)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Tampermonkey](https://img.shields.io/badge/requires-Tampermonkey-00485B.svg)](https://www.tampermonkey.net/)
 [![CI](https://github.com/spirodelazz/web-customizer-userjs/actions/workflows/ci.yml/badge.svg)](https://github.com/spirodelazz/web-customizer-userjs/actions/workflows/ci.yml)
 
 </div>
 
-一组运行在 Tampermonkey 中的用户脚本，定位为网页定制化工具箱。仓库提供七个独立脚本：六个模块化脚本（一个全站通用的**回到顶部**脚本与五个按平台拆分的**平台专版**）以及一个独立的 **Markdown 阅读器**脚本（`web-customizer-markdown.user.js`，直接渲染网页与本地 `.md` 链接，不接入模块化配置体系）。六个模块化脚本每个只包含自身模块与框架，`@match` 精确限定作用域；每个功能模块拥有独立的配置命名空间、启用开关与专属设置，设置面板的模块区块自动生成。
+一组运行在 Tampermonkey 中的用户脚本，定位为网页定制化工具箱。仓库提供七个独立脚本：六个模块化脚本（一个全站通用的**回到顶部**脚本与五个按平台拆分的**平台专版**）以及一个独立的 **Markdown 渲染阅读器**脚本（`web-customizer-markdown.user.js`，直接渲染网页与本地 `.md` 链接，不接入模块化配置体系）。六个模块化脚本每个只包含自身模块与框架，`@match` 精确限定作用域；每个功能模块拥有独立的配置命名空间、启用开关与专属设置，设置面板的模块区块自动生成。
 
 六个模块化脚本按网站划分内置七个模块：回到顶部悬浮球（通用全站脚本）、抖音优化（默认隐藏整个左侧导航 + 右侧面板隐藏 AI 与合集视频「相关推荐」标签 + 合集列表搜索 / 回到顶部 + 视频页清爽 + 推广隐藏）、B 站随机播放、B 站视频页优化（默认仅显示视频 + 清爽 / 影院双模式 + 宽高自适应 + 按需右侧栏）、雪球优化（隐藏右侧栏 + 精简左侧导航 + 防跳顶）、X（推特）隐藏右侧栏、知乎优化（隐藏左右侧栏 + 自定义内容宽度（支持按页面覆盖）+ 卡片拆分 + 阅读排版 + 页面净化 + 本地内容过滤）。
 
@@ -20,7 +20,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [使用说明](docs/usage.md) | 各模块功能与行为、常用操作、设置面板、脚本清单与共存、隐私与权限 |
-| [Markdown 阅读器](docs/markdown-reader.md) | 独立 Markdown 渲染脚本的功能、安装与本地文件权限、文件树来源、限制与隐私 |
+| [Markdown 渲染阅读器](docs/markdown-reader.md) | 独立 Markdown 渲染脚本的功能、安装与本地文件权限、文件树来源、限制与隐私 |
 | [设置与配置](docs/settings.md) | 配置结构、自动生成的模块 / 设置项表、黑名单规则、旧版配置迁移、备份恢复 |
 | [架构说明](docs/architecture.md) | 构建管线、模块注册与生命周期、统一调度与变更过滤、共享几何识别、样式与主题 |
 | [开发指南](docs/development.md) | 环境与命令、源码约定、扩展新模块 / 新平台、测试体系、项目结构、版本发布 |
@@ -61,7 +61,7 @@
 | 雪球 | [web-customizer-xueqiu.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-xueqiu.user.js) | `*.xueqiu.com` | 雪球优化（含精简左侧导航） |
 | B站 | [web-customizer-bilibili.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-bilibili.user.js) | `www.bilibili.com`、`space.bilibili.com` | B站随机播放、视频页优化 |
 | X（推特） | [web-customizer-x.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-x.user.js) | `*.x.com`、`*.twitter.com` | X 隐藏右侧栏 |
-| Markdown 阅读器 | [web-customizer-markdown.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-markdown.user.js) | `*://*/*`、`file:///*` | 直接渲染 `.md` 链接并自动列出当前文件夹（独立脚本，详见 [Markdown 阅读器](docs/markdown-reader.md)） |
+| Markdown 渲染阅读器 | [web-customizer-markdown.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-markdown.user.js) | `*://*/*`、`file:///*` | 直接渲染 `.md` 链接并自动列出当前文件夹（独立脚本，详见 [Markdown 渲染阅读器](docs/markdown-reader.md)） |
 
 > 通用回到顶部脚本与任一平台专版可以同时安装：前者使用独立 Shadow 宿主，二者同页共存、互不阻塞。平台专版的作用域域名互不重叠，每个平台只需安装对应的一份；同一脚本重复加载时，后加载者检测到宿主已存在会整体让位。
 >
@@ -70,15 +70,15 @@
 ## 隐私与权限
 
 - **模块化脚本的网络行为**：除 B 站视频列表页随机播放需要向 B 站接口 `api.bilibili.com/x/v1/medialist/resource/list` 发起带当前站点 Cookie 的分页请求以读取完整列表外，六个模块化脚本不发起其他网络请求、不加载远程代码、不采集或上传任何数据，其余逻辑均在页面本地运行。
-- **Markdown 阅读器的网络行为**：仅在文件树功能中请求当前同源目录的 HTML 目录索引、`file://` 本地目录页（经由 `GM_xmlhttpRequest`，需篡改猴「所有本地文件」访问设置）与 `https://api.github.com/repos/.../contents/...`（`@connect api.github.com`，读取公开仓库目录）；不加载远程代码、不采集或上传任何数据，正文渲染完全在本地完成。
-- **本地存储**：设置保存在 Tampermonkey 的脚本存储（`GM_getValue` / `GM_setValue`）；B 站随机播放顺序与列表缓存使用浏览器 `sessionStorage` / `localStorage`（仅本机，关闭标签页或清理浏览器数据即清除）；Markdown 阅读器将手动选择的本地文件夹句柄保存在本机 IndexedDB（`md-reader-fs`），偏好保存在脚本存储的 `mdreader.theme` / `mdreader.toc` / `mdreader.panel`。
-- **权限最小化**：六个模块化脚本基础权限为 `GM_getValue`、`GM_setValue`、`GM_registerMenuCommand`；`unsafeWindow` 仅在 B站专版与知乎专版申请（B 站用于接管 `window.player` 与读取 `__INITIAL_STATE__`，知乎用于页面世界的路由 `history` 钩子），回到顶部 / 雪球 / X / 抖音脚本不申请。Markdown 阅读器额外申请 `GM_xmlhttpRequest`（`@connect api.github.com`）与 `unsafeWindow`（仅作为调用文件夹选择器的兼容兜底，本地目录自动读取通过 `GM_xmlhttpRequest` 完成）。
-- **本机地址禁用**：六个模块化脚本在 `localhost`、内网 IP、`*.local` 等地址上自动禁用；Markdown 阅读器可用于任意 `http(s)` 与 `file://` Markdown 地址。
+- **Markdown 渲染阅读器的网络行为**：仅在文件树功能中请求当前同源目录的 HTML 目录索引、`file://` 本地目录页（经由 `GM_xmlhttpRequest`，需篡改猴「所有本地文件」访问设置）与 `https://api.github.com/repos/.../contents/...`（`@connect api.github.com`，读取公开仓库目录）；不加载远程代码、不采集或上传任何数据，正文渲染完全在本地完成。
+- **本地存储**：设置保存在 Tampermonkey 的脚本存储（`GM_getValue` / `GM_setValue`）；B 站随机播放顺序与列表缓存使用浏览器 `sessionStorage` / `localStorage`（仅本机，关闭标签页或清理浏览器数据即清除）；Markdown 渲染阅读器将手动选择的本地文件夹句柄保存在本机 IndexedDB（`md-reader-fs`），偏好保存在脚本存储的 `mdreader.theme` / `mdreader.toc` / `mdreader.panel`。
+- **权限最小化**：六个模块化脚本基础权限为 `GM_getValue`、`GM_setValue`、`GM_registerMenuCommand`；`unsafeWindow` 仅在 B站专版与知乎专版申请（B 站用于接管 `window.player` 与读取 `__INITIAL_STATE__`，知乎用于页面世界的路由 `history` 钩子），回到顶部 / 雪球 / X / 抖音脚本不申请。Markdown 渲染阅读器额外申请 `GM_xmlhttpRequest`（`@connect api.github.com`）与 `unsafeWindow`（仅作为调用文件夹选择器的兼容兜底，本地目录自动读取通过 `GM_xmlhttpRequest` 完成）。
+- **本机地址禁用**：六个模块化脚本在 `localhost`、内网 IP、`*.local` 等地址上自动禁用；Markdown 渲染阅读器可用于任意 `http(s)` 与 `file://` Markdown 地址。
 - 发现安全或权限相关问题请按 [SECURITY.md](SECURITY.md) 私密反馈，不要公开提交 Issue。
 
 ## 快速开发
 
-环境要求 Node.js 22（与 CI 一致）。源码在 `src/` 下：六个模块化脚本由 `src/core` 与 `src/modules` 分片按目标拼接进同一个 IIFE、共享作用域；独立 Markdown 阅读器由 `src/header-markdown.user.js` 与 `src/standalone/markdown-reader.js` 装配为自包含 IIFE。整个仓库无模块系统、无运行时依赖，构建只做文本拼接与版本注入；修改 `src/` 后重新构建并提交全部产物：
+环境要求 Node.js 22（与 CI 一致）。源码在 `src/` 下：六个模块化脚本由 `src/core` 与 `src/modules` 分片按目标拼接进同一个 IIFE、共享作用域；独立 Markdown 渲染阅读器由 `src/header-markdown.user.js` 与 `src/standalone/markdown-reader.js` 装配为自包含 IIFE。整个仓库无模块系统、无运行时依赖，构建只做文本拼接与版本注入；修改 `src/` 后重新构建并提交全部产物：
 
 ```bash
 npm ci

@@ -2,6 +2,10 @@
 
 本项目所有版本变更记录。版本号遵循语义化版本，最新条目在最前。
 
+## [2.55.1] - 2026-12-26
+
+将独立脚本显示名称调整为 **网页助手 · Markdown 渲染阅读器**（`@name`、文档与 Issue 模板同步；产物文件名 `web-customizer-markdown.user.js` 与脚本标识 `#markdown` 保持不变）。
+
 ## [2.55.0] - 2026-12-26
 
 新增独立脚本 **Markdown 阅读器**（`web-customizer-markdown.user.js`），用于在 Chrome 中直接渲染 `.md` / `.markdown` / `.mdx` 等 Markdown 链接：

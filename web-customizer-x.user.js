@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页助手 · X
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs#x
-// @version      2.55.0
+// @version      2.55.1
 // @description  网页助手 X（推特）专版：隐藏右侧栏只保留导航与时间线，可自定义主栏宽度。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs

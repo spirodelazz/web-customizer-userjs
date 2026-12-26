@@ -13,7 +13,7 @@ npm run test:browser   # 浏览器冒烟回归，见下文
 
 | 命令 | 作用 |
 | --- | --- |
-| `node build.js` / `npm run build` | 按 `TARGETS` 拼接 `src/` 生成通用回到顶部与五个平台专版共六个模块化脚本，并将独立 Markdown 阅读器（`STANDALONE_TARGETS`）装配为 `web-customizer-markdown.user.js`，共七个产物并执行全部构建断言 |
+| `node build.js` / `npm run build` | 按 `TARGETS` 拼接 `src/` 生成通用回到顶部与五个平台专版共六个模块化脚本，并将独立 Markdown 渲染阅读器（`STANDALONE_TARGETS`）装配为 `web-customizer-markdown.user.js`，共七个产物并执行全部构建断言 |
 | `npm test` | `node --test` 运行 `test/**/*.test.js` 单元测试（纯函数、迁移矩阵、产物声明、版本一致性、调度器） |
 | `npm run test:browser` | 运行 `diagnostic/smoke/` 下 8 个浏览器冒烟脚本（本地夹具 + 真实 DOM 快照 + 视觉几何基线，详见 [diagnostic/README.md](../diagnostic/README.md)） |
 | `npm run lint` | ESLint（源码分片按 ES5、Node 文件按 ES2022 约束） |
