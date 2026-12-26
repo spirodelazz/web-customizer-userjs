@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页助手 · Markdown 渲染阅读器
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs#markdown
-// @description  在 Chrome 中直接渲染 .md / .markdown / .mdx 等 Markdown 链接：GitHub 风格排版、目录与文件树侧栏、本地文件夹自动索引、代码高亮与复制、深色主题、原文切换、脚注、提示块与图片灯箱。参考 md-reader 的阅读体验。
+// @description  在 Chrome 中直接渲染 .md / .markdown / .mdx 等 Markdown 链接：GitHub 风格排版、目录与文件树侧栏（文件列表默认按文件名倒序，可切换正序）、本地文件夹自动索引、代码高亮与复制、深色主题、原文切换、脚注、提示块与图片灯箱。参考 md-reader 的阅读体验。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
 // @supportURL   https://github.com/spirodelazz/web-customizer-userjs/issues

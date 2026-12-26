@@ -4,7 +4,7 @@
 
 **模块化的网页定制工具箱 · Tampermonkey 用户脚本**
 
-[![Version](https://img.shields.io/badge/version-2.55.1-0078D4.svg)](web-customizer-backtotop.user.js)
+[![Version](https://img.shields.io/badge/version-2.56.0-0078D4.svg)](web-customizer-backtotop.user.js)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Tampermonkey](https://img.shields.io/badge/requires-Tampermonkey-00485B.svg)](https://www.tampermonkey.net/)
 [![CI](https://github.com/spirodelazz/web-customizer-userjs/actions/workflows/ci.yml/badge.svg)](https://github.com/spirodelazz/web-customizer-userjs/actions/workflows/ci.yml)
@@ -71,7 +71,7 @@
 
 - **模块化脚本的网络行为**：除 B 站视频列表页随机播放需要向 B 站接口 `api.bilibili.com/x/v1/medialist/resource/list` 发起带当前站点 Cookie 的分页请求以读取完整列表外，六个模块化脚本不发起其他网络请求、不加载远程代码、不采集或上传任何数据，其余逻辑均在页面本地运行。
 - **Markdown 渲染阅读器的网络行为**：仅在文件树功能中请求当前同源目录的 HTML 目录索引、`file://` 本地目录页（经由 `GM_xmlhttpRequest`，需篡改猴「所有本地文件」访问设置）与 `https://api.github.com/repos/.../contents/...`（`@connect api.github.com`，读取公开仓库目录）；不加载远程代码、不采集或上传任何数据，正文渲染完全在本地完成。
-- **本地存储**：设置保存在 Tampermonkey 的脚本存储（`GM_getValue` / `GM_setValue`）；B 站随机播放顺序与列表缓存使用浏览器 `sessionStorage` / `localStorage`（仅本机，关闭标签页或清理浏览器数据即清除）；Markdown 渲染阅读器将手动选择的本地文件夹句柄保存在本机 IndexedDB（`md-reader-fs`），偏好保存在脚本存储的 `mdreader.theme` / `mdreader.toc` / `mdreader.panel`。
+- **本地存储**：设置保存在 Tampermonkey 的脚本存储（`GM_getValue` / `GM_setValue`）；B 站随机播放顺序与列表缓存使用浏览器 `sessionStorage` / `localStorage`（仅本机，关闭标签页或清理浏览器数据即清除）；Markdown 渲染阅读器将手动选择的本地文件夹句柄保存在本机 IndexedDB（`md-reader-fs`），偏好保存在脚本存储的 `mdreader.theme` / `mdreader.toc` / `mdreader.panel` / `mdreader.sort`。
 - **权限最小化**：六个模块化脚本基础权限为 `GM_getValue`、`GM_setValue`、`GM_registerMenuCommand`；`unsafeWindow` 仅在 B站专版与知乎专版申请（B 站用于接管 `window.player` 与读取 `__INITIAL_STATE__`，知乎用于页面世界的路由 `history` 钩子），回到顶部 / 雪球 / X / 抖音脚本不申请。Markdown 渲染阅读器额外申请 `GM_xmlhttpRequest`（`@connect api.github.com`）与 `unsafeWindow`（仅作为调用文件夹选择器的兼容兜底，本地目录自动读取通过 `GM_xmlhttpRequest` 完成）。
 - **本机地址禁用**：六个模块化脚本在 `localhost`、内网 IP、`*.local` 等地址上自动禁用；Markdown 渲染阅读器可用于任意 `http(s)` 与 `file://` Markdown 地址。
 - 发现安全或权限相关问题请按 [SECURITY.md](SECURITY.md) 私密反馈，不要公开提交 Issue。

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页助手 · B站
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs#bilibili
-// @version      2.55.1
+// @version      2.56.0
 // @description  网页助手 B站专版：合集 / 分P 与视频列表随机播放（当前视频置顶、SPA 免刷新连播、顺序跨刷新续播、列表打乱），视频页默认仅显示视频、清爽 / 影院双模式、宽高自适应、纯 16:9 播放器与仅合集可见的侧栏。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
@@ -2984,8 +2984,10 @@
    * 弹幕列表（video-pod-above-modules）与视频选集 / 推荐（rcmd-tab）。
    *
    * 布局约定：
-   *   - 默认仅显示视频，隐藏顶部标题 / UP 主行；关闭 videoOnly 后恢复
-   *     「标题 + UP 主」72px 顶部区，UP 主卡片 64px 并隐藏简介；
+   *   - 默认仅显示视频，隐藏顶部标题 / UP 主行，并把播放器放大到铺满
+   *     首屏可用高度（下方工具栏 / 简介 / 评论等保留在页面中，滚动可见）；
+   *     关闭 videoOnly 后恢复「标题 + UP 主」72px 顶部区，UP 主卡片 64px
+   *     并隐藏简介；
    *   - 播放器纯 16:9，隐藏底部观看人数 / 弹幕输入工具栏；
    *   - UP 主信息绝对定位在标题行右侧，节点本身不移动；
    *   - 视频始终独立居中；存在合集时默认不展开侧栏，只在右侧提供轻量「选集」入口；
@@ -3020,6 +3022,9 @@
   var BILI_WIDE_CINEMA_MAX = 1920;
   var BILI_WIDE_CLEAN_VW = 78;
   var BILI_WIDE_CINEMA_VW = 88;
+  // 仅视频模式首帧兜底：标题 / UP 主隐藏后顶部只剩导航栏（约 64px），
+  // 播放器按视口可用高度铺满首屏，DOM 就绪后由 applyBiliWideLayout 按实测位置修正
+  var BILI_WIDE_ONLY_RESERVE = 64;
   // 合集抽屉贴视口右缘：宽度 280~320px，默认收起，不参与视频布局，
   // 视频始终独立居中；手动点击「选集」时才以浮层展开
   var BILI_WIDE_DRAWER_MIN_W = 280;
@@ -3043,9 +3048,9 @@
     },
     {
       key: "videoOnly",
-      label: "仅显示视频（默认隐藏标题与 UP 主）",
+      label: "仅显示视频（默认隐藏标题与 UP 主，放大播放器铺满首屏）",
       type: "boolean",
-      hint: "关闭后按当前布局模式恢复标题与 UP 主区域；合集选集入口不受影响"
+      hint: "关闭后按当前布局模式恢复标题与 UP 主区域；下方工具栏 / 简介 / 评论始终保留，滚动即可查看"
     },
     {
       key: "videoWidth",
@@ -3053,7 +3058,7 @@
       min: 0,
       max: 2000,
       step: 10,
-      hint: "0 = 按视口宽高自适应并限制最大宽度"
+      hint: "0 = 按视口宽高自适应（仅视频模式铺满首屏可用空间）"
     }
   ];
 
@@ -3077,13 +3082,24 @@
     return (config && config.modules && config.modules.biliWide) || BILI_WIDE_DEFAULTS;
   }
 
-  function biliWideAdaptiveExpr(mode, unit) {
-    var vw = mode === "cinema" ? BILI_WIDE_CINEMA_VW : BILI_WIDE_CLEAN_VW;
-    var reserve = mode === "cinema" ? BILI_WIDE_CINEMA_RESERVE : BILI_WIDE_CLEAN_RESERVE;
-    var maxW = mode === "cinema" ? BILI_WIDE_CINEMA_MAX : BILI_WIDE_CLEAN_MAX;
-    var subtract = (reserve * BILI_WIDE_ASPECT_FACTOR).toFixed(1);
-    return "max(560px,min(" + vw + "vw,calc(" + BILI_WIDE_VH_COEF + unit + " - " +
-      subtract + "px)," + maxW + "px))";
+  function biliWideAdaptiveExpr(mode, unit, videoOnly) {
+    var vw, reserve, maxW;
+    if (videoOnly) {
+      // 仅视频模式：不再受 78vw / 最大宽度限制，按视口可用高度铺满首屏
+      vw = 100;
+      reserve = mode === "cinema" ? 0 : BILI_WIDE_ONLY_RESERVE;
+      maxW = 0;
+    } else {
+      vw = mode === "cinema" ? BILI_WIDE_CINEMA_VW : BILI_WIDE_CLEAN_VW;
+      reserve = mode === "cinema" ? BILI_WIDE_CINEMA_RESERVE : BILI_WIDE_CLEAN_RESERVE;
+      maxW = mode === "cinema" ? BILI_WIDE_CINEMA_MAX : BILI_WIDE_CLEAN_MAX;
+    }
+    var height = reserve > 0 ?
+      "calc(" + BILI_WIDE_VH_COEF + unit + " - " +
+        (reserve * BILI_WIDE_ASPECT_FACTOR).toFixed(1) + "px)" :
+      "calc(" + BILI_WIDE_VH_COEF + unit + ")";
+    return "max(560px,min(" + vw + "vw," + height +
+      (maxW > 0 ? "," + maxW + "px" : "") + "))";
   }
 
   function biliWideCss(m) {
@@ -3370,6 +3386,8 @@
       "}"
     ];
     if (videoOnly) {
+      // 仅隐藏标题 / UP 主；播放器下方的工具栏 / 简介 / 评论保留，
+      // 靠放大播放器占用首屏空间，让这些内容落到首屏之外
       rules.push(".video-container-v1 #viewbox_report{display:none!important;}");
       rules.push(inner + " > .up-panel-container{display:none!important;}");
     }
@@ -3377,9 +3395,9 @@
     if (w > 0) {
       rules.push(":root{--wb-bili-w:min(" + w + "px,calc(100vw - 20px));}");
     } else {
-      rules.push(":root{--wb-bili-w:" + biliWideAdaptiveExpr(mode, "vh") + ";}");
+      rules.push(":root{--wb-bili-w:" + biliWideAdaptiveExpr(mode, "vh", videoOnly) + ";}");
       rules.push("@supports (height:100dvh){:root{--wb-bili-w:" +
-        biliWideAdaptiveExpr(mode, "dvh") + ";}}");
+        biliWideAdaptiveExpr(mode, "dvh", videoOnly) + ";}}");
     }
     rules.push(".video-container-v1{width:var(--wb-bili-w)!important;" +
       "max-width:calc(100vw - 20px)!important;box-sizing:border-box!important;" +
@@ -3499,8 +3517,9 @@
       Math.round(clamp(vw * 0.21, BILI_WIDE_DRAWER_MIN_W, BILI_WIDE_DRAWER_MAX_W)));
   }
 
-  // 视频始终独立居中（78vw / 88vw、可用高度、最大宽度三者取最小）；
-  // 合集抽屉是贴视口右缘的浮层，展开 / 收起都不改变视频尺寸与位置。
+  // 视频始终独立居中（常规模式 78vw / 88vw、可用高度、最大宽度三者取最小；
+  // 仅视频模式铺满视口可用高度）；合集抽屉是贴视口右缘的浮层，
+  // 展开 / 收起都不改变视频尺寸与位置。
   function applyBiliWideLayout() {
     if (!isBiliWideHost() || !isBiliWidePath()) {
       clearBiliWideLayoutVars();
@@ -3510,6 +3529,7 @@
     if (!wrap) return;
     var m = biliWideCurrentConfig();
     var mode = biliWideMode(m);
+    var videoOnly = biliWideVideoOnly(m);
     var fixed = parseFloat(m.videoWidth);
     var root = document.documentElement;
     var vw = root.clientWidth || window.innerWidth;
@@ -3523,6 +3543,13 @@
       var maxW = mode === "cinema" ? BILI_WIDE_CINEMA_MAX : BILI_WIDE_CLEAN_MAX;
       // 影院模式会把播放器滚到视口顶部；清爽模式要扣掉页面顶部导航与标题区
       var reserve = mode === "cinema" ? BILI_WIDE_CINEMA_RESERVE : topInDoc + 20;
+      if (videoOnly) {
+        // 仅视频模式：不再受 78vw / 最大宽度限制，按视口可用高度放大播放器，
+        // 首屏只看到视频，下方工具栏 / 简介 / 评论随滚动可见
+        vwLimit = availW;
+        maxW = Infinity;
+        reserve = mode === "cinema" ? 0 : topInDoc;
+      }
       var heightLimit = (vh - reserve) * BILI_WIDE_ASPECT_FACTOR;
       if (fixed > 0) w = Math.min(fixed, availW);
       else w = Math.min(vwLimit, heightLimit, maxW, availW);

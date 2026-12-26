@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         网页助手 · Markdown 渲染阅读器
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs#markdown
-// @version      2.55.1
-// @description  在 Chrome 中直接渲染 .md / .markdown / .mdx 等 Markdown 链接：GitHub 风格排版、目录与文件树侧栏、本地文件夹自动索引、代码高亮与复制、深色主题、原文切换、脚注、提示块与图片灯箱。参考 md-reader 的阅读体验。
+// @version      2.56.0
+// @description  在 Chrome 中直接渲染 .md / .markdown / .mdx 等 Markdown 链接：GitHub 风格排版、目录与文件树侧栏（文件列表默认按文件名倒序，可切换正序）、本地文件夹自动索引、代码高亮与复制、深色主题、原文切换、脚注、提示块与图片灯箱。参考 md-reader 的阅读体验。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
 // @supportURL   https://github.com/spirodelazz/web-customizer-userjs/issues
@@ -32,6 +32,7 @@
   var KEY_THEME = "mdreader.theme";
   var KEY_TOC = "mdreader.toc";
   var KEY_PANEL = "mdreader.panel";
+  var KEY_SORT = "mdreader.sort";
   var MD_PATH_RE = /\.(md|markdown|mkd|mkdn|mdown|mdwn|mdx|mdtxt|mdtext)$/i;
 
   var store = {
@@ -1888,6 +1889,11 @@
 }
 .side-icon-btn:hover { background: var(--bg-soft); color: var(--text); }
 .side-icon-btn svg { width: 16px; height: 16px; display: block; }
+.side-icon-btn:disabled { opacity: 0.45; cursor: default; }
+.side-icon-btn:disabled:hover { background: transparent; color: var(--text-soft); }
+.sort-btn .icon-sort-desc { display: none; }
+.sort-btn[data-sort="desc"] .icon-sort-asc { display: none; }
+.sort-btn[data-sort="desc"] .icon-sort-desc { display: block; }
 .file-notice {
   flex: none; margin: 0 10px 6px; padding: 6px 9px; border-radius: 7px;
   background: rgba(207, 34, 46, 0.09); color: #cf222e;
@@ -2232,6 +2238,8 @@ button.ft-row { -webkit-appearance: none; appearance: none; }
   var ICON_CHEVRON = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5.5 6.5 6.5L9 18.5"/></svg>';
   var ICON_FOLDER = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3.2 7A1.8 1.8 0 0 1 5 5.2h4.1c.5 0 .9.2 1.2.6l1.3 1.7H19A1.8 1.8 0 0 1 20.8 9.3v8.4A1.8 1.8 0 0 1 19 19.5H5a1.8 1.8 0 0 1-1.8-1.8V7Z"/></svg>';
   var ICON_REFRESH = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.2A8 8 0 0 0 5.2 7.9M4.5 3.8v4.4h4.4M4 12.8A8 8 0 0 0 18.8 16M19.5 20.2v-4.4h-4.4"/></svg>';
+  var ICON_SORT_ASC = '<svg class="icon-sort-asc" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h9M4 12h6M4 18h3"/><path d="M17 5v14M13.5 15.5 17 19l3.5-3.5"/></svg>';
+  var ICON_SORT_DESC = '<svg class="icon-sort-desc" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h3M4 12h6M4 18h9"/><path d="M17 19V5M13.5 8.5 17 5l3.5 3.5"/></svg>';
 
   var APP_SKELETON =
     '<div class="app" data-theme="light">' +
@@ -2258,7 +2266,8 @@ button.ft-row { -webkit-appearance: none; appearance: none; }
           '<div class="side-panel files-panel" id="md-files-panel" data-panel-body="files" role="tabpanel" hidden>' +
             '<div class="file-bar">' +
               '<input type="search" class="file-search" placeholder="筛选文件名…" aria-label="筛选文件名" autocomplete="off" spellcheck="false">' +
-              '<button type="button" class="side-icon-btn" data-file-act="refresh" title="刷新文件列表" aria-label="刷新文件列表">' + ICON_REFRESH + "</button>" +
+              '<button type="button" class="side-icon-btn sort-btn" data-file-act="sort" data-sort="desc" title="按文件名倒序（Z→A），点击切换为正序" aria-label="按文件名倒序（Z→A），点击切换为正序">' + ICON_SORT_ASC + ICON_SORT_DESC + "</button>" +
+              '<button type="button" class="side-icon-btn refresh-btn" data-file-act="refresh" title="刷新文件列表" aria-label="刷新文件列表">' + ICON_REFRESH + "</button>" +
             "</div>" +
             '<div class="file-notice" hidden></div>' +
             '<div class="file-tree" role="tree" aria-label="当前文件夹文件列表"></div>' +
@@ -2294,6 +2303,7 @@ button.ft-row { -webkit-appearance: none; appearance: none; }
       seq: 0,
       notifiedReady: false,
       filter: "",
+      sortDir: store.get(KEY_SORT, "") === "asc" ? "asc" : "desc",
       currentFileNodeId: null,
       fsHandle: null,
       pendingHandle: null,
@@ -2320,15 +2330,48 @@ button.ft-row { -webkit-appearance: none; appearance: none; }
     }
 
     function sortItems(items) {
+      var factor = state.sortDir === "desc" ? -1 : 1;
       items.sort(function (a, b) {
         if (a.kind !== b.kind) return a.kind === "dir" ? -1 : 1;
+        var diff;
         try {
-          return a.name.localeCompare(b.name, "zh-CN", { numeric: true, sensitivity: "base" });
+          diff = a.name.localeCompare(b.name, "zh-CN", { numeric: true, sensitivity: "base" });
         } catch (e) {
-          return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+          diff = a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
         }
+        return diff * factor;
       });
       return items;
+    }
+
+    function sortLoadedTree(node) {
+      if (!node || !node.children || !node.children.length) return;
+      sortItems(node.children);
+      for (var i = 0; i < node.children.length; i++) {
+        if (node.children[i].kind === "dir") sortLoadedTree(node.children[i]);
+      }
+    }
+
+    function updateSortUi() {
+      var btn = els.sortEl;
+      if (!btn) return;
+      var desc = state.sortDir === "desc";
+      var label = desc
+        ? "按文件名倒序（Z→A），点击切换为正序"
+        : "按文件名正序（A→Z），点击切换为倒序";
+      btn.setAttribute("data-sort", desc ? "desc" : "asc");
+      btn.title = label;
+      btn.setAttribute("aria-label", label);
+    }
+
+    function toggleSort() {
+      state.sortDir = state.sortDir === "desc" ? "asc" : "desc";
+      store.set(KEY_SORT, state.sortDir);
+      updateSortUi();
+      if (state.root) {
+        sortLoadedTree(state.root);
+        updateFilePanel();
+      }
     }
 
     function urlKey(u) {
@@ -3180,6 +3223,7 @@ button.ft-row { -webkit-appearance: none; appearance: none; }
           state.filter = "";
         }
       }
+      if (els.sortEl) els.sortEl.disabled = !readyTree;
       if (ctx.setFilesCount) ctx.setFilesCount(readyTree ? st.root.children.length : 0, readyTree);
     }
 
@@ -3235,6 +3279,7 @@ button.ft-row { -webkit-appearance: none; appearance: none; }
       if (actBtn && els.panelEl && els.panelEl.contains(actBtn)) {
         var act = actBtn.getAttribute("data-file-act");
         if (act === "refresh") { e.preventDefault(); refreshAll(); }
+        else if (act === "sort") { e.preventDefault(); toggleSort(); }
         else if (act === "choose-folder" || act === "change-folder") { e.preventDefault(); chooseFolder(); }
         else if (act === "restore-folder") { e.preventDefault(); restoreFolder(); }
         return;
@@ -3264,11 +3309,13 @@ button.ft-row { -webkit-appearance: none; appearance: none; }
     if (els.searchEl) {
       els.searchEl.addEventListener("input", function () { updateFilePanel(); });
     }
+    updateSortUi();
 
     return {
       start: start,
       onDocChanged: onDocChanged,
-      refresh: refreshAll
+      refresh: refreshAll,
+      toggleSort: toggleSort
     };
   }
 
@@ -3734,6 +3781,9 @@ button.ft-row { -webkit-appearance: none; appearance: none; }
         GM_registerMenuCommand("切换浅色 / 深色主题", function () { toggleTheme(); });
         GM_registerMenuCommand("显示 / 隐藏侧栏", function () { setTocOpen(!tocOpen, true); });
         GM_registerMenuCommand("切换侧栏视图（文件 / 目录）", function () { setPanel(activePanel === "files" ? "toc" : "files", true); });
+        GM_registerMenuCommand("切换文件名排序（正序 / 倒序）", function () {
+          if (filePanel) filePanel.toggleSort();
+        });
         GM_registerMenuCommand("切换原文 / 渲染视图", function () { setRaw(!rawActive); });
       } catch (e) { /* 忽略 */ }
     }
@@ -3747,6 +3797,7 @@ button.ft-row { -webkit-appearance: none; appearance: none; }
         statusEl: q(".file-status"),
         footEl: q(".file-foot"),
         searchEl: q(".file-search"),
+        sortEl: q(".sort-btn"),
         noticeEl: q(".file-notice")
       },
       getCurrentName: function () { return currentName; },
