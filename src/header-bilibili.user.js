@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页助手 · B站
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs#bilibili
-// @description  网页助手 B站专版：合集 / 分P 与视频列表随机播放（当前视频置顶、SPA 免刷新连播、顺序跨刷新续播、列表打乱），视频页清爽 / 影院双模式、宽高自适应、纯 16:9 播放器与仅合集可见的侧栏。
+// @description  网页助手 B站专版：合集 / 分P 与视频列表随机播放（当前视频置顶、SPA 免刷新连播、顺序跨刷新续播、列表打乱），视频页默认仅显示视频、清爽 / 影院双模式、宽高自适应、纯 16:9 播放器与仅合集可见的侧栏。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
 // @supportURL   https://github.com/spirodelazz/web-customizer-userjs/issues

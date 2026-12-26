@@ -5,7 +5,8 @@
    * 弹幕列表（video-pod-above-modules）与视频选集 / 推荐（rcmd-tab）。
    *
    * 布局约定：
-   *   - 顶部「标题 + UP 主」为 72px，UP 主卡片 64px 并隐藏简介；
+   *   - 默认仅显示视频，隐藏顶部标题 / UP 主行；关闭 videoOnly 后恢复
+   *     「标题 + UP 主」72px 顶部区，UP 主卡片 64px 并隐藏简介；
    *   - 播放器纯 16:9，隐藏底部观看人数 / 弹幕输入工具栏；
    *   - UP 主信息绝对定位在标题行右侧，节点本身不移动；
    *   - 视频始终独立居中；存在合集时默认不展开侧栏，只在右侧提供轻量「选集」入口；
@@ -49,17 +50,23 @@
     ".video-pod,.video-sections,.video-episode-info";
   var BILI_WIDE_PANEL_SEL =
     ":is(.rcmd-tab,.video-pod,.video-sections,.video-episode-info)";
-  var BILI_WIDE_DEFAULTS = { layoutMode: "clean", videoWidth: 0 };
+  var BILI_WIDE_DEFAULTS = { layoutMode: "clean", videoOnly: true, videoWidth: 0 };
   var BILI_WIDE_SETTINGS = [
     {
       key: "layoutMode",
       label: "视频页布局模式：",
       type: "select",
       options: [
-        { value: "clean", label: "清爽首屏（保留标题 / UP 主）" },
-        { value: "cinema", label: "影院模式（聚焦播放器）" }
+        { value: "clean", label: "清爽首屏（不自动滚动）" },
+        { value: "cinema", label: "影院模式（自动滚动到播放器）" }
       ],
       hint: "清爽模式不自动滚动；影院模式自动滚到播放器"
+    },
+    {
+      key: "videoOnly",
+      label: "仅显示视频（默认隐藏标题与 UP 主）",
+      type: "boolean",
+      hint: "关闭后按当前布局模式恢复标题与 UP 主区域；合集选集入口不受影响"
     },
     {
       key: "videoWidth",
@@ -83,6 +90,10 @@
     return m && m.layoutMode === "cinema" ? "cinema" : "clean";
   }
 
+  function biliWideVideoOnly(m) {
+    return !m || m.videoOnly !== false;
+  }
+
   function biliWideCurrentConfig() {
     return (config && config.modules && config.modules.biliWide) || BILI_WIDE_DEFAULTS;
   }
@@ -98,6 +109,7 @@
 
   function biliWideCss(m) {
     var mode = biliWideMode(m);
+    var videoOnly = biliWideVideoOnly(m);
     var w = parseFloat(m && m.videoWidth);
     var open = "html[" + BILI_WIDE_OPEN_ATTR + "=\"1\"]";
     var inner = ".video-container-v1 .right-container .right-container-inner";
@@ -378,6 +390,10 @@
       ".wb-bili-toggle{right:8px!important;}",
       "}"
     ];
+    if (videoOnly) {
+      rules.push(".video-container-v1 #viewbox_report{display:none!important;}");
+      rules.push(inner + " > .up-panel-container{display:none!important;}");
+    }
     // 自适应宽度同时约束「宽度 / 高度 / 最大宽度」；固定宽度由用户显式覆盖
     if (w > 0) {
       rules.push(":root{--wb-bili-w:min(" + w + "px,calc(100vw - 20px));}");

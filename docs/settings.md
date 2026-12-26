@@ -10,7 +10,7 @@
   modules: {
     backToTop:    { enabled: true, blacklist: [], showThreshold: 200, btnPos: null },
     biliRandom:   { enabled: true },
-    biliWide:     { enabled: true, layoutMode: "clean", videoWidth: 0 },
+    biliWide:     { enabled: true, layoutMode: "clean", videoOnly: true, videoWidth: 0 },
     xueqiuWide:   { enabled: true, middleWidth: 0, maxWidth: 1000,
                     jumpGuard: true, minJump: 1200, quietMs: 800, hideSideNav: true },
     xSidebarHide: { enabled: true, mainWidth: 720, collapseSideNav: true, hideNavExtras: true },
@@ -63,7 +63,8 @@
 | --- | --- | --- | --- | --- | --- |
 | backToTop | `showThreshold` | —（无面板控件） | — | `200` | 内部字段（不在面板展示） |
 | backToTop | `btnPos` | —（无面板控件） | — | `null` | 内部字段（不在面板展示） |
-| biliWide | `layoutMode` | 视频页布局模式： | select | `clean` | clean = 清爽首屏（保留标题 / UP 主）、cinema = 影院模式（聚焦播放器） |
+| biliWide | `layoutMode` | 视频页布局模式： | select | `clean` | clean = 清爽首屏（不自动滚动）、cinema = 影院模式（自动滚动到播放器） |
+| biliWide | `videoOnly` | 仅显示视频（默认隐藏标题与 UP 主） | boolean | `true` | true / false |
 | biliWide | `videoWidth` | 视频宽度 (px，0=自适应)： | number | `0` | min 0 ~ max 2000，步进 10 |
 | xueqiuWide | `middleWidth` | 登录版首页中间栏宽度 (px，0=自动拉满，≥300 生效)： | number | `0` | min 0 ~ max 1600，步进 10 |
 | xueqiuWide | `maxWidth` | 正文最大宽度 / 全局版心 (px，0=不限，≥400 生效)： | number | `1000` | min 0 ~ max 2400，步进 50 |

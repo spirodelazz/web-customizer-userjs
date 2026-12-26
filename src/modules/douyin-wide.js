@@ -35,14 +35,19 @@
   var DY_MIX_CURRENT_ID = "wb-dy-mix-current";
   var DY_MIX_TOP_ID = "wb-dy-mix-top";
   var DY_MIX_COUNT_ID = "wb-dy-mix-count";
+  var DY_MIX_RESULTS_ID = "wb-dy-mix-results";
   var DY_MIX_LOADING_ATTR = "data-wb-dy-mix-loading";
   var DY_MIX_PAD_ATTR = "data-wb-dy-mix-pad";
+  var DY_MIX_PAD_PROP_ATTR = "data-wb-dy-mix-pad-prop";
   var DY_MIX_COMPACT_ATTR = "data-wb-dy-mix-compact";
   var douyinMixLoadTimer = null;
   var douyinMixLoader = null;
   var douyinMixPrefetchKey = "";
   var douyinMixPrefetchDoneKey = "";
   var douyinMixPrefetchDoneCount = -1;
+  var douyinMixLoadFailKey = "";
+  var douyinMixLoadFailCount = -1;
+  var douyinMixLoadFailQuery = "";
   var douyinMixPositionedKey = "";
   var douyinMixBarCtx = null;
   var douyinMixBarRaf = 0;
@@ -402,6 +407,66 @@
           "text-overflow:ellipsis;font-variant-numeric:tabular-nums;}"
       );
       rules.push("#" + DY_MIX_TOOLBAR_ID + " [hidden]{display:none!important;}");
+      rules.push(
+        "#" +
+          DY_MIX_RESULTS_ID +
+          "{position:fixed;z-index:2147482999;display:none;flex-direction:column;gap:2px;" +
+          "overflow-y:auto;overscroll-behavior:contain;box-sizing:border-box;" +
+          "padding:6px 6px 10px;border-radius:0;" +
+          "background:var(--color-bg-side,var(--semi-color-bg-2,#1c1e29));" +
+          "background-color:var(--color-bg-side,var(--semi-color-bg-2,#1c1e29));" +
+          "box-shadow:none;scrollbar-width:thin;}"
+      );
+      rules.push(
+        "#" +
+          DY_MIX_RESULTS_ID +
+          "::-webkit-scrollbar{width:6px;}#" +
+          DY_MIX_RESULTS_ID +
+          "::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border-radius:3px;}"
+      );
+      rules.push(
+        "#" +
+          DY_MIX_RESULTS_ID +
+          " .wb-dy-mix-result{display:flex;align-items:center;gap:10px;width:100%;flex:none;" +
+          "padding:6px;border:0;border-radius:8px;background:transparent;color:inherit;" +
+          "text-align:left;cursor:pointer;font-family:inherit;box-sizing:border-box;" +
+          "transition:background-color .15s;}"
+      );
+      rules.push(
+        "#" +
+          DY_MIX_RESULTS_ID +
+          " .wb-dy-mix-result:hover{background:var(--semi-color-fill-0,rgba(255,255,255,.08));}" +
+          "#" +
+          DY_MIX_RESULTS_ID +
+          ' .wb-dy-mix-result[data-wb-dy-mix-active="1"]{background:rgba(254,44,85,.14);}' +
+          "#" +
+          DY_MIX_RESULTS_ID +
+          " .wb-dy-mix-result-thumb{flex:none;width:84px;height:48px;border-radius:6px;overflow:hidden;" +
+          "background:var(--semi-color-fill-0,rgba(255,255,255,.08));display:block;}" +
+          "#" +
+          DY_MIX_RESULTS_ID +
+          " .wb-dy-mix-result-thumb img{width:100%;height:100%;object-fit:cover;display:block;}" +
+          "#" +
+          DY_MIX_RESULTS_ID +
+          " .wb-dy-mix-result-body{min-width:0;flex:1 1 auto;display:flex;flex-direction:column;gap:4px;}" +
+          "#" +
+          DY_MIX_RESULTS_ID +
+          " .wb-dy-mix-result-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;" +
+          "overflow:hidden;font-size:13px;line-height:18px;" +
+          "color:var(--semi-color-text-0,rgba(255,255,255,.92));word-break:break-word;}" +
+          "#" +
+          DY_MIX_RESULTS_ID +
+          " .wb-dy-mix-result-ep{color:var(--semi-color-primary,#fe2c55);font-weight:600;}" +
+          "#" +
+          DY_MIX_RESULTS_ID +
+          " .wb-dy-mix-result-meta{font-size:11px;line-height:14px;" +
+          "color:var(--semi-color-text-3,rgba(255,255,255,.45));white-space:nowrap;" +
+          "overflow:hidden;text-overflow:ellipsis;}" +
+          "#" +
+          DY_MIX_RESULTS_ID +
+          " .wb-dy-mix-results-empty{padding:24px 12px;text-align:center;font-size:13px;" +
+          "color:var(--semi-color-text-3,rgba(255,255,255,.45));}"
+      );
     }
     if (m.hidePromo !== false) {
       rules.push('[data-wb-dy-promo="1"]{display:none!important;}');
@@ -943,6 +1008,14 @@
             ctxMiss: douyinMixLoader.ctxMiss || 0
           }
         : null,
+      api: {
+        status: douyinMixApiStatus,
+        forKey: douyinMixApiFor,
+        total: douyinMixApiCatalog ? douyinMixApiCatalog.total : 0,
+        bridge: douyinMixApiBridgeMode,
+        attempts: douyinMixApiAttempts,
+        error: douyinMixApiLastError
+      },
       prefetchKey: douyinMixPrefetchKey,
       prefetchDoneKey: douyinMixPrefetchDoneKey,
       prefetchDoneCount: douyinMixPrefetchDoneCount,
@@ -964,15 +1037,116 @@
     } catch (e) {
       /* 忽略输出异常 */
     }
+    var fallback = function () {
+      try {
+        var ta = document.createElement("textarea");
+        ta.value = txt;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.left = "-9999px";
+        ta.style.top = "0";
+        (document.body || document.documentElement).appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand("copy");
+        } catch (e3) {
+          /* 忽略兜底复制异常 */
+        }
+        if (ta.parentNode) ta.parentNode.removeChild(ta);
+      } catch (e2) {
+        /* 忽略兜底复制异常 */
+      }
+    };
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         var p = navigator.clipboard.writeText(txt);
-        if (p && p.catch) p.catch(function () {});
+        if (p && p.catch) p.catch(fallback);
+      } else {
+        fallback();
       }
     } catch (e2) {
-      /* 忽略剪贴板异常 */
+      fallback();
     }
+    douyinShowDiagOverlay(txt);
     return snap;
+  }
+
+  function douyinShowDiagOverlay(txt) {
+    try {
+      var old = document.getElementById("wb-dy-diag-overlay");
+      if (old && old.parentNode) old.parentNode.removeChild(old);
+      var box = document.createElement("div");
+      box.id = "wb-dy-diag-overlay";
+      box.style.cssText =
+        "position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2147483600;" +
+        "width:min(720px,92vw);max-height:80vh;display:flex;flex-direction:column;gap:8px;" +
+        "padding:12px;border-radius:12px;background:#1f2129;color:#fff;" +
+        "box-shadow:0 12px 40px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.12);" +
+        "font:12px/1.5 system-ui,sans-serif;box-sizing:border-box;";
+      var head = document.createElement("div");
+      head.style.cssText = "display:flex;align-items:center;gap:8px;flex:none;";
+      var title = document.createElement("div");
+      title.textContent = "抖音合集诊断快照（请复制后发回）";
+      title.style.cssText = "flex:1 1 auto;font-weight:600;font-size:13px;";
+      var copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.textContent = "全选并复制";
+      copyBtn.style.cssText =
+        "height:28px;padding:0 10px;border:0;border-radius:6px;background:#fe2c55;" +
+        "color:#fff;font-size:12px;cursor:pointer;";
+      var closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.textContent = "关闭";
+      closeBtn.style.cssText =
+        "height:28px;padding:0 10px;border:1px solid rgba(255,255,255,.2);" +
+        "border-radius:6px;background:transparent;color:#fff;font-size:12px;cursor:pointer;";
+      head.appendChild(title);
+      head.appendChild(copyBtn);
+      head.appendChild(closeBtn);
+      var ta = document.createElement("textarea");
+      ta.readOnly = true;
+      ta.value = txt;
+      ta.style.cssText =
+        "flex:1 1 auto;min-height:220px;width:100%;box-sizing:border-box;resize:none;" +
+        "padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,.14);" +
+        "background:#12131a;color:#e6e6ef;font:11px/1.45 Consolas,Menlo,monospace;outline:none;";
+      var tip = document.createElement("div");
+      tip.textContent =
+        "点击「全选并复制」，或在文本框内按 Ctrl+A → Ctrl+C，然后粘贴到对话中。";
+      tip.style.cssText = "flex:none;color:rgba(255,255,255,.6);font-size:11px;";
+      box.appendChild(head);
+      box.appendChild(ta);
+      box.appendChild(tip);
+      copyBtn.addEventListener("click", function () {
+        try {
+          ta.focus();
+          ta.select();
+        } catch (e) {
+          /* 忽略选中异常 */
+        }
+        try {
+          document.execCommand("copy");
+        } catch (e2) {
+          /* 忽略复制异常 */
+        }
+        copyBtn.textContent = "已复制";
+        setTimeout(function () {
+          copyBtn.textContent = "全选并复制";
+        }, 1500);
+      });
+      closeBtn.addEventListener("click", function () {
+        if (box.parentNode) box.parentNode.removeChild(box);
+      });
+      (document.body || document.documentElement).appendChild(box);
+      try {
+        ta.focus();
+        ta.select();
+      } catch (e3) {
+        /* 忽略聚焦异常 */
+      }
+    } catch (e) {
+      /* 忽略悬浮诊断层异常 */
+    }
   }
 
   function douyinPublishDiag(on) {
@@ -995,6 +1169,15 @@
     if (!isDouyinHost()) return null;
     applyDouyinWide();
     douyinPublishDiag(true);
+    try {
+      if (typeof GM_registerMenuCommand === "function") {
+        GM_registerMenuCommand("📋 输出抖音合集诊断快照（复制到剪贴板）", function () {
+          douyinLogDiag();
+        });
+      }
+    } catch (e) {
+      /* 忽略菜单注册异常 */
+    }
     var offMutation = onBodyMutation(function () {
       if (douyinPromoWanted()) douyinRefreshScheduled();
     }, douyinPromoMutationsRelevant);

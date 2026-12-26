@@ -10,6 +10,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import sync_playwright
 
@@ -462,6 +463,196 @@ html,body{margin:0;font:14px/1.5 sans-serif}
 </script>
 </body></html>"""
 
+DOUYIN_SLOW_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;font:14px/1.5 sans-serif}
+#videoSideCard{position:fixed;right:0;top:60px;width:320px}
+.semi-tabs-bar{display:flex;gap:8px}
+#dy-mix-list{max-height:220px;overflow-y:auto;margin:0;padding:0;list-style:none}
+.dy-mix-item{height:36px;line-height:36px}
+</style></head><body>
+<div id="videoSideCard">
+  <div class="semi-tabs">
+    <div class="semi-tabs-bar" role="tablist">
+      <div class="semi-tabs-tab" role="tab">评论</div>
+      <div class="semi-tabs-tab semi-tabs-tab-active" id="dy-mix-tab" role="tab" aria-selected="true">合集</div>
+    </div>
+    <div class="semi-tabs-content">
+      <div class="semi-tabs-pane semi-tabs-pane-active" id="dy-mix-pane" role="tabpanel">
+        <div class="dy-mix-pane-header">
+          <h2>合集 · 慢速合集测试</h2>
+          <div>4671.9万次播放 · 更新至第16集</div>
+        </div>
+        <div data-e2e="aweme-mix" id="dy-mix-root">
+          <div data-e2e="cover-age-title-container"><h2>合集 · 慢速合集测试</h2></div>
+          <ul id="dy-mix-list"></ul>
+          <button id="dy-load-more" type="button">点击加载更多</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  var list = document.getElementById('dy-mix-list');
+  var button = document.getElementById('dy-load-more');
+  var shown = 0;
+  var loading = false;
+  window.__mixClicks = 0;
+  function addBatch() {
+    var end = Math.min(shown + 3, 15);
+    while (shown < end) {
+      shown++;
+      var li = document.createElement('li');
+      li.className = 'dy-mix-item';
+      li.innerHTML = '<a href="/video/' + (3000 + shown) + '">第' + shown +
+        '集 慢速合集测试 第' + shown + '话</a>';
+      list.appendChild(li);
+    }
+  }
+  function refresh() {
+    button.style.display = shown >= 15 ? 'none' : '';
+  }
+  addBatch();
+  refresh();
+  button.addEventListener('click', function () {
+    window.__mixClicks++;
+    if (loading || shown >= 15) return;
+    loading = true;
+    setTimeout(function () {
+      addBatch();
+      loading = false;
+      refresh();
+    }, 650);
+  });
+})();
+</script>
+</body></html>"""
+
+DOUYIN_STUCK_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;font:14px/1.5 sans-serif}
+#videoSideCard{position:fixed;right:0;top:60px;width:320px}
+.semi-tabs-bar{display:flex;gap:8px}
+#dy-mix-list{max-height:220px;overflow-y:auto;margin:0;padding:0;list-style:none}
+.dy-mix-item{height:36px;line-height:36px}
+</style></head><body>
+<div id="videoSideCard">
+  <div class="semi-tabs">
+    <div class="semi-tabs-bar" role="tablist">
+      <div class="semi-tabs-tab" role="tab">评论</div>
+      <div class="semi-tabs-tab semi-tabs-tab-active" id="dy-mix-tab" role="tab" aria-selected="true">合集</div>
+    </div>
+    <div class="semi-tabs-content">
+      <div class="semi-tabs-pane semi-tabs-pane-active" id="dy-mix-pane" role="tabpanel">
+        <div data-e2e="aweme-mix" id="dy-mix-root">
+          <div data-e2e="cover-age-title-container">
+            <h2>合集 · 按钮失效合集</h2>
+            <div>100万次播放 · 更新至第10集</div>
+          </div>
+          <ul id="dy-mix-list">
+            <li class="dy-mix-item"><a href="/video/4001">第1集 按钮失效测试</a></li>
+            <li class="dy-mix-item"><a href="/video/4002">第2集 按钮失效测试</a></li>
+            <li class="dy-mix-item"><a href="/video/4003">第3集 按钮失效测试</a></li>
+          </ul>
+          <button id="dy-load-more" type="button">点击加载更多</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  var button = document.getElementById('dy-load-more');
+  window.__mixClicks = 0;
+  button.addEventListener('click', function () {
+    window.__mixClicks++;
+  });
+})();
+</script>
+</body></html>"""
+
+DOUYIN_API_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;font:14px/1.5 sans-serif}
+#videoSideCard{position:fixed;right:0;top:60px;width:320px}
+.semi-tabs-bar{display:flex;gap:8px}
+#dy-mix-list{max-height:220px;overflow-y:auto;margin:0;padding:0;list-style:none}
+.dy-mix-item{height:36px;line-height:36px}
+</style></head><body>
+<div id="videoSideCard">
+  <div class="semi-tabs">
+    <div class="semi-tabs-bar" role="tablist">
+      <div class="semi-tabs-tab" role="tab">评论</div>
+      <div class="semi-tabs-tab semi-tabs-tab-active" id="dy-mix-tab" role="tab" aria-selected="true">合集</div>
+    </div>
+    <div class="semi-tabs-content">
+      <div class="semi-tabs-pane semi-tabs-pane-active" id="dy-mix-pane" role="tabpanel">
+        <div data-e2e="aweme-mix" id="dy-mix-root">
+          <div data-e2e="cover-age-title-container">
+            <h2>合集 · 接口测试合集</h2>
+            <div>100万次播放 · 更新至第60集</div>
+          </div>
+          <ul id="dy-mix-list">
+            <li class="dy-mix-item"><a href="/video/8800001">第1集 接口测试合集 剧情标题第1话</a></li>
+            <li class="dy-mix-item"><a href="/video/8800002">第2集 接口测试合集 剧情标题第2话</a></li>
+            <li class="dy-mix-item"><a href="/video/8800003">第3集 接口测试合集 剧情标题第3话</a></li>
+          </ul>
+          <button id="dy-load-more" type="button">点击加载更多</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  window.__mixClicks = 0;
+  document.getElementById('dy-load-more').addEventListener('click', function () {
+    window.__mixClicks++;
+  });
+})();
+</script>
+</body></html>"""
+
+DOUYIN_MODAL_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;font:14px/1.5 sans-serif}
+#modalSide{position:fixed;right:0;top:60px;width:320px}
+.semi-tabs-bar{display:flex;gap:8px}
+#dy-mix-list{max-height:300px;overflow-y:auto;margin:0;padding:0;list-style:none}
+.dy-mix-item{height:36px;line-height:36px}
+.dy-mix-item img{width:32px;height:20px;display:block}
+</style></head><body>
+<div id="modalSide">
+  <div class="semi-tabs">
+    <div class="semi-tabs-bar" role="tablist">
+      <div class="semi-tabs-tab" role="tab">评论</div>
+      <div class="semi-tabs-tab semi-tabs-tab-active" id="dy-mix-tab" role="tab" aria-selected="true">合集</div>
+    </div>
+    <div data-e2e="related-video" id="dy-related-root">
+      <div class="dy-modal-head">
+        <h2>合集 · 接口测试合集</h2>
+        <div>100万次播放 · 更新至第60集</div>
+      </div>
+      <ul id="dy-mix-list"></ul>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  var ul = document.getElementById('dy-mix-list');
+  for (var i = 1; i <= 24; i++) {
+    var li = document.createElement('li');
+    li.className = 'dy-mix-item';
+    var a = document.createElement('a');
+    a.href = '/video/' + (7700000 + i);
+    var img = document.createElement('img');
+    img.alt = '';
+    a.appendChild(img);
+    li.appendChild(a);
+    ul.appendChild(li);
+  }
+  window.__mixClicks = 0;
+})();
+</script>
+</body></html>"""
+
 BT_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
 html,body{margin:0;height:2000px;font:14px/1.5 sans-serif}
 </style></head><body><div>通用页面</div></body></html>"""
@@ -479,7 +670,8 @@ results, check = make_checker()
 errors = []
 
 
-def open_page(browser, host, html, script_text, cfg=None, second_script=None, path="/"):
+def open_page(browser, host, html, script_text, cfg=None, second_script=None, path="/",
+              api_routes=None):
     ctx = browser.new_context(viewport={"width": 1280, "height": 800})
     ctx.add_init_script(GM_STUBS)
     ctx.add_init_script(INSTRUMENT)
@@ -490,10 +682,17 @@ def open_page(browser, host, html, script_text, cfg=None, second_script=None, pa
     )
 
     def handle(route):
-        if route.request.url.endswith("/us2.js"):
+        url = route.request.url
+        if api_routes is not None and "/aweme/v1/web/" in url:
+            payload = api_routes(url)
+            if payload is not None:
+                route.fulfill(status=200, content_type="application/json; charset=utf-8",
+                              body=json.dumps(payload, ensure_ascii=False))
+                return
+        if url.endswith("/us2.js"):
             route.fulfill(status=200, content_type="application/javascript; charset=utf-8",
                           body=second_script or "")
-        elif route.request.url.endswith("/us.js"):
+        elif url.endswith("/us.js"):
             route.fulfill(status=200, content_type="application/javascript; charset=utf-8",
                           body=script_text)
         else:
@@ -510,6 +709,12 @@ def open_page(browser, host, html, script_text, cfg=None, second_script=None, pa
     return ctx, pg
 
 
+def bili_wide_legacy_config():
+    cfg = copy.deepcopy(DEFAULT_CONFIG)
+    cfg["modules"]["biliWide"]["videoOnly"] = False
+    return cfg
+
+
 def menus(pg):
     return pg.evaluate("Object.keys(window.__gmMenu)")
 
@@ -522,6 +727,89 @@ def panel_modules(pg):
       const root = host.shadowRoot;
       return Array.from(root.querySelectorAll('section[data-module]')).map(s => s.getAttribute('data-module'));
     }""")
+
+
+def douyin_api_item(idx):
+    if idx == 33:
+        title = "胤祥大闹刑部 寻找赃物"
+    elif idx == 50:
+        title = "王掞点破郑春华危机"
+    else:
+        title = "剧情标题第%d话" % idx
+    return {
+        "aweme_id": str(8800000 + idx),
+        "item_title": title,
+        "preview_title": title + " #接口测试合集",
+        "desc": "%s 第%d集描述内容 #接口测试合集" % (title, idx),
+        "duration": (60 + idx) * 1000,
+        "author": {"nickname": "接口测试作者"},
+        "series_play_info": {
+            "series_aweme_index": idx,
+            "item_title_prefix": {"text": "第%d集" % idx},
+        },
+        "video": {
+            "duration": (60 + idx) * 1000,
+            "cover": {"url_list": ["data:image/gif;base64,R0lGODlhAQABAAAAACw="]},
+        },
+    }
+
+
+def douyin_api_routes(url):
+    parsed = urlparse(url)
+    query = parse_qs(parsed.query)
+    if "/aweme/detail/" in parsed.path:
+        return {
+            "status_code": 0,
+            "aweme_detail": {
+                "mix_info": {
+                    "mix_id": "mix-60",
+                    "mix_name": "接口测试合集",
+                    "statis": {"updated_to_episode": 60},
+                }
+            },
+        }
+    if "/series/aweme/" in parsed.path:
+        cursor = int(query.get("cursor", ["0"])[0])
+        count = int(query.get("count", ["20"])[0])
+        items = [douyin_api_item(idx) for idx in range(1, 61)]
+        page = items[cursor:cursor + count]
+        return {
+            "status_code": 0,
+            "aweme_list": page,
+            "has_more": 1 if cursor + count < 60 else 0,
+            "max_cursor": cursor + count,
+        }
+    return None
+
+
+def douyin_mix_api_routes(url):
+    parsed = urlparse(url)
+    query = parse_qs(parsed.query)
+    if "/aweme/detail/" in parsed.path:
+        return {
+            "status_code": 0,
+            "aweme_detail": {
+                "mix_info": {
+                    "mix_id": "mix-60",
+                    "mix_name": "接口测试合集",
+                    "statis": {"updated_to_episode": 60},
+                }
+            },
+        }
+    if "/series/aweme/" in parsed.path:
+        return {"status_code": 0, "aweme_list": [], "has_more": 0}
+    if "/mix/aweme/" in parsed.path:
+        cursor = int(query.get("cursor", ["0"])[0])
+        count = int(query.get("count", ["20"])[0])
+        items = [douyin_api_item(idx) for idx in range(1, 61)]
+        page = items[cursor:cursor + count]
+        return {
+            "status_code": 0,
+            "aweme_list": page,
+            "cursor": cursor + count,
+            "has_more": 1 if cursor + count < 60 else 0,
+        }
+    return None
 
 
 with sync_playwright() as p:
@@ -571,8 +859,24 @@ with sync_playwright() as p:
                   mods == ["biliRandom", "biliWide"], mods)
             ctx.close()
 
-            ctx, pg = open_page(browser, "www.bilibili.com", BILI_WIDE_HTML, BILI,
+            ctx, pg = open_page(browser, "www.bilibili.com", BILI_WIDE_NO_COLLECTION_HTML, BILI,
                                 path="/video/BV1test/")
+            video_only_default = pg.evaluate("""() => {
+              const disp = (sel) => getComputedStyle(document.querySelector(sel)).display;
+              const player = document.getElementById('playerWrap').getBoundingClientRect();
+              return {
+                title: disp('#viewbox_report'),
+                up: disp('.up-panel-container'),
+                playerTop: Math.round(player.top)
+              };
+            }""")
+            check("C1b B站视频页：默认仅显示视频，隐藏标题与 UP 主",
+                  video_only_default == {"title": "none", "up": "none", "playerTop": 0},
+                  video_only_default)
+            ctx.close()
+
+            ctx, pg = open_page(browser, "www.bilibili.com", BILI_WIDE_HTML, BILI,
+                                bili_wide_legacy_config(), path="/video/BV1test/")
             bili_wide = pg.evaluate("""() => {
               const box = (id) => {
                 const r = document.getElementById(id).getBoundingClientRect();
@@ -833,7 +1137,7 @@ with sync_playwright() as p:
             ctx.close()
 
             ctx, pg = open_page(browser, "www.bilibili.com", BILI_WIDE_NO_COLLECTION_HTML, BILI,
-                                path="/video/BV1test/")
+                                bili_wide_legacy_config(), path="/video/BV1test/")
             no_collection = pg.evaluate("""() => {
               const disp = (id) => getComputedStyle(document.getElementById(id)).display;
               const toggle = document.getElementById('wb-bili-drawer-toggle');
@@ -866,7 +1170,7 @@ with sync_playwright() as p:
             ctx.close()
 
             ctx, pg = open_page(browser, "www.bilibili.com", BILI_WIDE_EMPTY_HEADER_HTML, BILI,
-                                path="/video/BV1test/")
+                                bili_wide_legacy_config(), path="/video/BV1test/")
             empty_header = pg.evaluate("""() => {
               const root = document.documentElement;
               const box = (sel) => {
@@ -890,7 +1194,7 @@ with sync_playwright() as p:
             ctx.close()
 
             ctx, pg = open_page(browser, "www.bilibili.com", BILI_WIDE_VISIBLE_HEADER_HTML, BILI,
-                                path="/video/BV1test/")
+                                bili_wide_legacy_config(), path="/video/BV1test/")
             visible_header = pg.evaluate("""() => {
               const root = document.documentElement;
               const r = document.querySelector('#viewbox_report').getBoundingClientRect();
@@ -908,7 +1212,7 @@ with sync_playwright() as p:
             ctx.close()
 
             ctx, pg = open_page(browser, "www.bilibili.com", BILI_WIDE_MULTIP_HTML, BILI,
-                                path="/video/BV1test/")
+                                bili_wide_legacy_config(), path="/video/BV1test/")
             multip_default = pg.evaluate("""() => {
               const toggle = document.getElementById('wb-bili-drawer-toggle');
               const members = document.querySelector('.members-info-container');
@@ -977,7 +1281,7 @@ with sync_playwright() as p:
                   multip_next["clicked"] == "BV1bb", multip_next)
             ctx.close()
 
-            cfg = copy.deepcopy(DEFAULT_CONFIG)
+            cfg = bili_wide_legacy_config()
             cfg["modules"]["biliWide"]["videoWidth"] = 800
             ctx, pg = open_page(browser, "www.bilibili.com", BILI_WIDE_HTML, BILI, cfg,
                                 path="/video/BV1test/")
@@ -1001,7 +1305,7 @@ with sync_playwright() as p:
             ctx.close()
 
             ctx, pg = open_page(browser, "www.bilibili.com", BILI_WIDE_SCROLL_HTML, BILI,
-                                path="/video/BV1test/")
+                                bili_wide_legacy_config(), path="/video/BV1test/")
             scroll_state = pg.evaluate("""() => {
               const r = document.getElementById('playerWrap').getBoundingClientRect();
               return { y: Math.round(window.scrollY), top: Math.round(r.top),
@@ -1013,7 +1317,7 @@ with sync_playwright() as p:
                   and not scroll_state["hasToolbar"], scroll_state)
             ctx.close()
 
-            cfg = copy.deepcopy(DEFAULT_CONFIG)
+            cfg = bili_wide_legacy_config()
             cfg["modules"]["biliWide"]["layoutMode"] = "cinema"
             ctx, pg = open_page(browser, "www.bilibili.com", BILI_WIDE_SCROLL_HTML, BILI, cfg,
                                 path="/video/BV1test/")
@@ -1776,6 +2080,383 @@ with sync_playwright() as p:
                   and search_still_loads["count"] == "1/10"
                   and search_still_loads["loading"] is None,
                   [no_prefetch, search_still_loads])
+            ctx.close()
+
+            cfg_no_prefetch = copy.deepcopy(DEFAULT_CONFIG)
+            cfg_no_prefetch["modules"]["douyinWide"]["prefetchMix"] = False
+            ctx, pg = open_page(browser, "www.douyin.com", DOUYIN_SLOW_HTML, DOUYIN,
+                                cfg_no_prefetch, path="/video/3001")
+            pg.click("#wb-dy-mix-search")
+            pg.keyboard.type("第15集")
+            pg.wait_for_function(
+                "() => document.querySelectorAll('#dy-mix-list .dy-mix-item').length === 15"
+                " && document.getElementById('wb-dy-mix-count').textContent === '1/15'",
+                timeout=15000,
+            )
+            slow_result = pg.evaluate("""() => {
+              const diag = typeof window.__wbDyDiag === 'function' ? window.__wbDyDiag() : null;
+              const bar = document.getElementById('wb-dy-mix-toolbar');
+              const list = document.getElementById('dy-mix-list');
+              const btn = document.getElementById('dy-load-more');
+              return {
+                items: list.children.length,
+                visible: Array.from(list.querySelectorAll('.dy-mix-item'))
+                  .filter(el => getComputedStyle(el).display !== 'none')
+                  .map(el => el.textContent.trim()),
+                count: document.getElementById('wb-dy-mix-count').textContent,
+                loading: bar.getAttribute('data-wb-dy-mix-loading'),
+                btnShown: !!btn && getComputedStyle(btn).display !== 'none',
+                clicks: window.__mixClicks,
+                totalHint: diag && diag.mix ? diag.mix.totalHint : null,
+                scrollTop: list.scrollTop,
+                pageScroll: window.scrollY
+              };
+            }""")
+            check("H24 抖音合集慢速多批加载：每批延迟 650ms 且仅 15/16 集可加载时仍全量命中末集，并识别跨容器「更新至第16集」",
+                  slow_result["items"] == 15
+                  and slow_result["visible"] == ["第15集 慢速合集测试 第15话"]
+                  and slow_result["count"] == "1/15"
+                  and slow_result["loading"] is None
+                  and not slow_result["btnShown"]
+                  and slow_result["clicks"] <= 8
+                  and slow_result["totalHint"] == 16
+                  and slow_result["scrollTop"] == 0
+                  and slow_result["pageScroll"] == 0,
+                  slow_result)
+            ctx.close()
+
+            ctx, pg = open_page(browser, "www.douyin.com", DOUYIN_STUCK_HTML, DOUYIN,
+                                cfg_no_prefetch, path="/video/4001")
+            pg.click("#wb-dy-mix-search")
+            pg.keyboard.type("99")
+            pg.wait_for_function(
+                "() => document.getElementById('wb-dy-mix-count').textContent === '无匹配'",
+                timeout=9000,
+            )
+            stuck_result = pg.evaluate("""() => {
+              const bar = document.getElementById('wb-dy-mix-toolbar');
+              return {
+                items: document.querySelectorAll('#dy-mix-list .dy-mix-item').length,
+                visible: Array.from(document.querySelectorAll('#dy-mix-list .dy-mix-item'))
+                  .filter(el => getComputedStyle(el).display !== 'none').length,
+                count: document.getElementById('wb-dy-mix-count').textContent,
+                loading: bar.getAttribute('data-wb-dy-mix-loading'),
+                clicks: window.__mixClicks
+              };
+            }""")
+            pg.evaluate(
+                "() => { const d = document.createElement('div');"
+                " d.textContent = 'mutation';"
+                " document.getElementById('dy-mix-root').appendChild(d); }")
+            pg.wait_for_timeout(700)
+            stuck_after = pg.evaluate("""() => {
+              const bar = document.getElementById('wb-dy-mix-toolbar');
+              return {
+                count: document.getElementById('wb-dy-mix-count').textContent,
+                loading: bar.getAttribute('data-wb-dy-mix-loading'),
+                clicks: window.__mixClicks
+              };
+            }""")
+            miss_notice = pg.evaluate(
+                "() => { const p = document.getElementById('wb-dy-mix-results');"
+                " return p ? p.textContent : ''; }")
+            check("H25 抖音合集加载按钮无响应：有限次重试后退出加载并显示无匹配，不再永久停在加载中",
+                  stuck_result["items"] == 3
+                  and stuck_result["visible"] == 0
+                  and stuck_result["count"] == "无匹配"
+                  and stuck_result["loading"] is None
+                  and 2 <= stuck_result["clicks"] <= 4
+                  and stuck_after["count"] == "无匹配"
+                  and stuck_after["loading"] is None
+                  and stuck_after["clicks"] == stuck_result["clicks"]
+                  and "没有匹配的剧集" in miss_notice
+                  and "合集接口不可用" in miss_notice,
+                  [stuck_result, stuck_after, miss_notice])
+            ctx.close()
+
+            ctx, pg = open_page(browser, "www.douyin.com", DOUYIN_API_HTML, DOUYIN,
+                                cfg_no_prefetch, path="/video/9001",
+                                api_routes=douyin_api_routes)
+            pg.click("#wb-dy-mix-search")
+            pg.keyboard.type("刑部")
+            pg.wait_for_function(
+                "() => { const p = document.getElementById('wb-dy-mix-results');"
+                " return p && getComputedStyle(p).display !== 'none'"
+                " && p.querySelectorAll('.wb-dy-mix-result').length === 1; }",
+                timeout=6000,
+            )
+            api_hit = pg.evaluate("""() => {
+              const panel = document.getElementById('wb-dy-mix-results');
+              const bar = document.getElementById('wb-dy-mix-toolbar');
+              const row = panel.querySelector('.wb-dy-mix-result');
+              const pr = panel.getBoundingClientRect();
+              const br = bar.getBoundingClientRect();
+              return {
+                rows: Array.from(panel.querySelectorAll('.wb-dy-mix-result'))
+                  .map(r => r.textContent.trim()),
+                vid: row.getAttribute('data-wb-dy-mix-video'),
+                count: document.getElementById('wb-dy-mix-count').textContent,
+                loading: bar.getAttribute('data-wb-dy-mix-loading'),
+                domItems: document.querySelectorAll('#dy-mix-list .dy-mix-item').length,
+                clicks: window.__mixClicks,
+                panelAligned: Math.abs(pr.left - br.left) <= 1
+                  && Math.abs(pr.width - br.width) <= 1
+                  && pr.top >= br.bottom - 3 && pr.top <= br.bottom + 1,
+                panelVisible: getComputedStyle(panel).display !== 'none'
+              };
+            }""")
+            pg.keyboard.press("Enter")
+            pg.wait_for_timeout(120)
+            enter_state = pg.evaluate(
+                "() => { const r = document.querySelector('#wb-dy-mix-results .wb-dy-mix-result');"
+                " return r ? r.getAttribute('data-wb-dy-mix-active') : null; }")
+            pg.click("#wb-dy-mix-clear")
+            pg.keyboard.type("50")
+            pg.wait_for_function(
+                "() => { const p = document.getElementById('wb-dy-mix-results');"
+                " const rows = p ? Array.from(p.querySelectorAll('.wb-dy-mix-result')) : [];"
+                " return rows.length === 1 && rows[0].textContent.indexOf('第50集') >= 0"
+                " && document.getElementById('wb-dy-mix-count').textContent === '1/60'; }",
+                timeout=4000,
+            )
+            hit50 = pg.evaluate(
+                "() => document.querySelector('#wb-dy-mix-results .wb-dy-mix-result')"
+                ".textContent.trim()")
+            pg.click("#wb-dy-mix-top")
+            pg.wait_for_timeout(150)
+            after_top = pg.evaluate("""() => {
+              const panel = document.getElementById('wb-dy-mix-results');
+              return {
+                value: document.getElementById('wb-dy-mix-search').value,
+                panelHidden: !panel || getComputedStyle(panel).display === 'none',
+                hiddenItems: document.querySelectorAll('#dy-mix-list [data-wb-dy-mix-hidden]').length,
+                countHidden: document.getElementById('wb-dy-mix-count').hidden
+              };
+            }""")
+            pg.click("#wb-dy-mix-search")
+            pg.keyboard.type("不存在zzz")
+            pg.wait_for_function(
+                "() => document.getElementById('wb-dy-mix-count').textContent === '无匹配'",
+                timeout=4000,
+            )
+            api_miss = pg.evaluate("""() => ({
+              empty: (document.querySelector('#wb-dy-mix-results .wb-dy-mix-results-empty')
+                || {}).textContent || '',
+              rows: document.querySelectorAll('#wb-dy-mix-results .wb-dy-mix-result').length,
+              count: document.getElementById('wb-dy-mix-count').textContent,
+              loading: document.getElementById('wb-dy-mix-toolbar')
+                .getAttribute('data-wb-dy-mix-loading')
+            })""")
+            pg.click("#wb-dy-mix-clear")
+            pg.wait_for_timeout(150)
+            api_clear = pg.evaluate("""() => {
+              const panel = document.getElementById('wb-dy-mix-results');
+              return {
+                panelHidden: !panel || getComputedStyle(panel).display === 'none',
+                hiddenItems: document.querySelectorAll('#dy-mix-list [data-wb-dy-mix-hidden]').length,
+                countHidden: document.getElementById('wb-dy-mix-count').hidden,
+                clicks: window.__mixClicks
+              };
+            }""")
+            check("H26 抖音合集接口全量搜索：DOM 仅 3 集且加载按钮无效时仍检索 60 集、Enter 高亮、顶部/清空恢复列表",
+                  len(api_hit["rows"]) == 1
+                  and "第33集" in api_hit["rows"][0]
+                  and "胤祥大闹刑部" in api_hit["rows"][0]
+                  and api_hit["vid"] == "8800033"
+                  and api_hit["count"] == "1/60"
+                  and api_hit["loading"] is None
+                  and api_hit["domItems"] == 3
+                  and api_hit["clicks"] == 0
+                  and api_hit["panelAligned"] and api_hit["panelVisible"]
+                  and enter_state == "1"
+                  and "第50集" in hit50 and "王掞" in hit50
+                  and after_top["value"] == "" and after_top["panelHidden"]
+                  and after_top["hiddenItems"] == 0 and after_top["countHidden"]
+                  and api_miss["empty"] == "没有匹配的剧集" and api_miss["rows"] == 0
+                  and api_miss["count"] == "无匹配" and api_miss["loading"] is None
+                  and api_clear["panelHidden"] and api_clear["hiddenItems"] == 0
+                  and api_clear["countHidden"] and api_clear["clicks"] == 0,
+                  [api_hit, enter_state, hit50, after_top, api_miss, api_clear])
+            ctx.close()
+
+            ctx, pg = open_page(browser, "www.douyin.com", DOUYIN_API_HTML, DOUYIN,
+                                cfg_no_prefetch, path="/video/9001",
+                                api_routes=douyin_api_routes)
+            pg.click("#wb-dy-mix-search")
+            pg.keyboard.type("刑部")
+            pg.wait_for_function(
+                "() => { const p = document.getElementById('wb-dy-mix-results');"
+                " return p && getComputedStyle(p).display !== 'none'"
+                " && p.querySelectorAll('.wb-dy-mix-result').length === 1; }",
+                timeout=6000,
+            )
+            pg.click("#wb-dy-mix-results .wb-dy-mix-result")
+            pg.wait_for_url("**/video/8800033", timeout=6000)
+            check("H27 抖音合集接口搜索结果点击：未在 DOM 中的剧集跳转到对应 /video/<id>",
+                  "/video/8800033" in pg.url, pg.url)
+            ctx.close()
+
+            ctx, pg = open_page(browser, "www.douyin.com", DOUYIN_API_HTML, DOUYIN,
+                                cfg_no_prefetch, path="/video/9001",
+                                api_routes=douyin_mix_api_routes)
+            pg.click("#wb-dy-mix-search")
+            pg.keyboard.type("刑部")
+            pg.wait_for_function(
+                "() => { const p = document.getElementById('wb-dy-mix-results');"
+                " return p && getComputedStyle(p).display !== 'none'"
+                " && p.querySelectorAll('.wb-dy-mix-result').length === 1; }",
+                timeout=6000,
+            )
+            mix_fallback = pg.evaluate("""() => {
+              const d = typeof window.__wbDyDiag === 'function' ? window.__wbDyDiag() : null;
+              const row = document.querySelector('#wb-dy-mix-results .wb-dy-mix-result');
+              return {
+                text: row ? row.textContent.trim() : '',
+                count: document.getElementById('wb-dy-mix-count').textContent,
+                apiTotal: d && d.api ? d.api.total : null,
+                apiStatus: d && d.api ? d.api.status : null,
+                apiBridge: d && d.api ? d.api.bridge : null,
+                bridgeScript: !!document.getElementById('wb-dy-mix-bridge'),
+                diagMenu: !!(window.__gmMenu && window.__gmMenu['📋 输出抖音合集诊断快照（复制到剪贴板）'])
+              };
+            }""")
+            check("H28 抖音合集 /series/aweme 返回空时自动回退 /mix/aweme 拉全 60 集并可搜索",
+                  "第33集" in mix_fallback["text"]
+                  and mix_fallback["count"] == "1/60"
+                  and mix_fallback["apiTotal"] == 60
+                  and mix_fallback["apiStatus"] == "ready"
+                  and mix_fallback["apiBridge"] == "page"
+                  and mix_fallback["bridgeScript"]
+                  and mix_fallback["diagMenu"],
+                  mix_fallback)
+            pg.evaluate("window.__gmMenu['📋 输出抖音合集诊断快照（复制到剪贴板）']()")
+            pg.wait_for_timeout(120)
+            diag_overlay = pg.evaluate("""() => {
+              const box = document.getElementById('wb-dy-diag-overlay');
+              const ta = box ? box.querySelector('textarea') : null;
+              return {
+                has: !!box,
+                len: ta ? ta.value.length : 0,
+                hasApi: ta ? ta.value.indexOf('"api"') >= 0 : false
+              };
+            }""")
+            check("H29 诊断快照页面内展示：菜单命令弹出可复制文本框，包含 api 诊断字段",
+                  diag_overlay["has"] and diag_overlay["len"] > 200
+                  and diag_overlay["hasApi"],
+                  diag_overlay)
+            ctx.close()
+
+            ctx, pg = open_page(browser, "www.douyin.com", DOUYIN_MODAL_HTML, DOUYIN,
+                                copy.deepcopy(DEFAULT_CONFIG),
+                                path="/user/self?modal_id=7700010&showSubTab=compilation"
+                                     "&showTab=favorite_collection",
+                                api_routes=douyin_api_routes)
+            pg.click("#wb-dy-mix-search")
+            pg.keyboard.type("56")
+            pg.wait_for_function(
+                "() => { const p = document.getElementById('wb-dy-mix-results');"
+                " return p && getComputedStyle(p).display !== 'none'"
+                " && p.querySelectorAll('.wb-dy-mix-result').length === 1; }",
+                timeout=6000,
+            )
+            modal_result = pg.evaluate("""() => {
+              const d = typeof window.__wbDyDiag === 'function' ? window.__wbDyDiag() : null;
+              const row = document.querySelector('#wb-dy-mix-results .wb-dy-mix-result');
+              const panel = document.getElementById('wb-dy-mix-results');
+              const bar = document.getElementById('wb-dy-mix-toolbar');
+              const head = document.querySelector('.dy-modal-head');
+              const listEl = document.getElementById('dy-mix-list');
+              const pr = panel ? panel.getBoundingClientRect() : null;
+              const br = bar ? bar.getBoundingClientRect() : null;
+              const hr = head ? head.getBoundingClientRect() : null;
+              return {
+                text: row ? row.textContent.trim() : '',
+                vid: row ? row.getAttribute('data-wb-dy-mix-video') : null,
+                count: document.getElementById('wb-dy-mix-count').textContent,
+                diagKey: d && d.mix ? d.mix.key : null,
+                mountTag: d && d.mix && d.mix.mount ? d.mix.mount.tag : null,
+                domItems: d && d.mix ? d.mix.items : null,
+                roots: d ? d.roots.total : null,
+                hasButton: d && d.mix ? d.mix.hasLoadMore : null,
+                apiStatus: d && d.api ? d.api.status : null,
+                apiTotal: d && d.api ? d.api.total : null,
+                apiBridge: d && d.api ? d.api.bridge : null,
+                loaderMode: d && d.loader ? d.loader.mode : null,
+                panelAligned: !!(pr && br && Math.abs(pr.top - br.bottom) <= 2
+                  && Math.abs(pr.left - br.left) <= 1
+                  && Math.abs(pr.width - br.width) <= 1),
+                panelHeight: pr ? Math.round(pr.height) : 0,
+                toolbarFlush: !!(hr && br && br.top >= hr.bottom - 1
+                  && br.top - hr.bottom <= 12),
+                listPadStyle: listEl ? listEl.style.paddingTop : null,
+                listMarginStyle: listEl ? listEl.style.marginTop : null,
+                listOffsetTop: listEl
+                  ? Math.max(
+                      parseFloat(getComputedStyle(listEl).paddingTop) || 0,
+                      parseFloat(getComputedStyle(listEl).marginTop) || 0
+                    )
+                  : 0,
+                listScrollTop: listEl ? listEl.scrollTop : -1
+              };
+            }""")
+            check("H30 抖音合集弹层虚拟列表兜底：无文本空 UL（24 条链接、无按钮、无 aweme-mix）时用 vid: 回退键读取接口目录并命中第 56 集",
+                  "第56集" in modal_result["text"]
+                  and modal_result["vid"] == "8800056"
+                  and modal_result["count"] == "1/60"
+                  and modal_result["mountTag"] == "UL"
+                  and modal_result["domItems"] == 24
+                  and modal_result["roots"] == 0
+                  and modal_result["hasButton"] is False
+                  and (modal_result["diagKey"] or "").startswith("vid:")
+                  and modal_result["apiStatus"] == "ready"
+                  and modal_result["apiTotal"] == 60
+                  and modal_result["apiBridge"] == "page"
+                  and modal_result["loaderMode"] is None
+                  and modal_result["panelAligned"]
+                  and modal_result["panelHeight"] >= 80
+                  and modal_result["toolbarFlush"]
+                  and modal_result["listOffsetTop"] >= 48
+                  and modal_result["listPadStyle"] == ""
+                  and modal_result["listMarginStyle"] != "",
+                  modal_result)
+            ctx.close()
+
+            ctx, pg = open_page(browser, "www.douyin.com", DOUYIN_MODAL_HTML, DOUYIN,
+                                cfg_no_prefetch, path="/video/9001",
+                                api_routes=douyin_api_routes)
+            pg.wait_for_timeout(400)
+            pad_before = pg.evaluate("""() => {
+              const outer = document.getElementById('dy-mix-list');
+              return {
+                hasPad: outer.getAttribute('data-wb-dy-mix-pad') !== null,
+                mode: outer.getAttribute('data-wb-dy-mix-pad-prop'),
+                offset: outer.style.marginTop || outer.style.paddingTop
+              };
+            }""")
+            pg.evaluate("""() => {
+              const outer = document.getElementById('dy-mix-list');
+              const inner = document.createElement('ul');
+              inner.id = 'dy-mix-inner';
+              while (outer.firstElementChild) inner.appendChild(outer.firstElementChild);
+              outer.appendChild(inner);
+            }""")
+            pg.wait_for_timeout(900)
+            pad_after = pg.evaluate("""() => {
+              const outer = document.getElementById('dy-mix-list');
+              const inner = document.getElementById('dy-mix-inner');
+              return {
+                outerHasPad: outer.getAttribute('data-wb-dy-mix-pad') !== null,
+                outerOffset: outer.style.marginTop + outer.style.paddingTop,
+                innerHasPad: inner.getAttribute('data-wb-dy-mix-pad') !== null,
+                innerMode: inner.getAttribute('data-wb-dy-mix-pad-prop')
+              };
+            }""")
+            check("H31 抖音合集宿主切换：列表从外层容器换到内层列表后，旧容器顶部留白被还原，仅新宿主保留留白",
+                  pad_before["hasPad"] and pad_before["mode"] == "margin"
+                  and pad_before["offset"] != ""
+                  and not pad_after["outerHasPad"] and pad_after["outerOffset"] == ""
+                  and pad_after["innerHasPad"] and pad_after["innerMode"] == "margin",
+                  [pad_before, pad_after])
             ctx.close()
 
             ctx, pg = open_page(browser, "www.douyin.com", DOUYIN_HTML, DOUYIN,

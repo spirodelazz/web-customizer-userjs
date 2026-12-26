@@ -884,8 +884,10 @@ test("biliWide 默认配置与 CSS：清爽 / 影院宽度自适应、原生外�
   const def = loadVariant("web-customizer-bilibili.user.js").__wbDefs.find(
     (d) => d.id === "biliWide"
   );
-  assert.deepEqual(def.defaults, { layoutMode: "clean", videoWidth: 0 });
+  assert.deepEqual(def.defaults, { layoutMode: "clean", videoOnly: true, videoWidth: 0 });
   assert.equal(def.defaults.autoScroll, undefined, "旧自动滚动开关已由布局模式取代");
+  const videoOnlySetting = def.settings.find((s) => s.key === "videoOnly");
+  assert.equal(videoOnlySetting.type, "boolean");
   const mode = def.settings.find((s) => s.key === "layoutMode");
   assert.equal(mode.type, "select");
   assert.deepEqual(
@@ -898,10 +900,10 @@ test("biliWide 默认配置与 CSS：清爽 / 影院宽度自适应、原生外�
 
   // 隐藏规则、UP 主面板定位、播放器比例与侧栏与宽度设置无关
   for (const m of [
-    { layoutMode: "clean", videoWidth: 0 },
-    { layoutMode: "cinema", videoWidth: 0 },
-    { layoutMode: "clean", videoWidth: 800 },
-    { layoutMode: "cinema", videoWidth: 800 }
+    { layoutMode: "clean", videoOnly: false, videoWidth: 0 },
+    { layoutMode: "cinema", videoOnly: false, videoWidth: 0 },
+    { layoutMode: "clean", videoOnly: false, videoWidth: 800 },
+    { layoutMode: "cinema", videoOnly: false, videoWidth: 800 }
   ]) {
     const text = css(m);
     assert.ok(
@@ -952,7 +954,27 @@ test("biliWide 默认配置与 CSS：清爽 / 影院宽度自适应、原生外�
     );
   }
 
-  const clean = css({ layoutMode: "clean", videoWidth: 0 });
+  const defaultOnly = css({ layoutMode: "clean", videoWidth: 0 });
+  assert.ok(
+    defaultOnly.includes(".video-container-v1 #viewbox_report{display:none!important;}") &&
+      defaultOnly.includes(
+        ".right-container .right-container-inner > .up-panel-container{display:none!important;}"
+      ),
+    "未显式关闭时默认只显示视频，隐藏标题与 UP 主，同时保留合集抽屉节点"
+  );
+  assert.ok(
+    !defaultOnly.includes(".right-container{display:none!important;}"),
+    "仅视频模式不应隐藏承载合集抽屉的右侧容器"
+  );
+
+  const clean = css({ layoutMode: "clean", videoOnly: false, videoWidth: 0 });
+  assert.ok(
+    !clean.includes(".video-container-v1 #viewbox_report{display:none!important;}") &&
+      !clean.includes(
+        ".right-container .right-container-inner > .up-panel-container{display:none!important;}"
+      ),
+    "关闭仅视频模式后应恢复标题与 UP 主区域"
+  );
   assert.ok(
     clean.includes("--wb-bili-w:max(560px,min(78vw,calc(177.78vh - 337.8px),1800px))"),
     "清爽模式默认宽度应按 78vw / 16:9 可用高度 / 1800px 三者取最小值"
@@ -965,7 +987,7 @@ test("biliWide 默认配置与 CSS：清爽 / 影院宽度自适应、原生外�
   );
   assert.ok(!clean.includes("88vw"), "清爽模式不应混入影院宽度");
 
-  const cinema = css({ layoutMode: "cinema", videoWidth: 0 });
+  const cinema = css({ layoutMode: "cinema", videoOnly: false, videoWidth: 0 });
   assert.ok(
     cinema.includes("--wb-bili-w:max(560px,min(88vw,calc(177.78vh - 124.4px),1920px))"),
     "影院模式应使用 88vw 与更小的顶部预留高度，并限制 1920px"
@@ -1159,7 +1181,7 @@ test("biliWide 默认配置与 CSS：清爽 / 影院宽度自适应、原生外�
     "合集底栏应吸底展示进度条与接下来播放，并在最后一集隐藏下一集入口"
   );
 
-  const fixed = css({ layoutMode: "clean", videoWidth: 800 });
+  const fixed = css({ layoutMode: "clean", videoOnly: false, videoWidth: 800 });
   assert.ok(
     fixed.includes("--wb-bili-w:min(800px,calc(100vw - 20px))"),
     "固定宽度模式应写入配置值并限制在视口内"
