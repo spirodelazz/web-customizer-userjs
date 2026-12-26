@@ -51,11 +51,22 @@ test("zhFormatDateTime：支持秒 / 毫秒时间戳与 ISO 文本", () => {
   assert.equal(zh.zhFormatDateTime(""), "");
   assert.equal(zh.zhFormatDateTime(null), "");
   assert.equal(zh.zhFormatDateTime("not-a-date"), "");
-  assert.equal(zh.zhFormatDateTime(0), "1970-01-01 08:00:00");
-  assert.equal(
-    zh.zhFormatDateTime(new Date("2026-01-02T03:04:05").toISOString()),
-    "2026-01-02 03:04:05"
-  );
+
+  const pad = (n) => String(n).padStart(2, "0");
+  const localStamp = (ms) => {
+    const date = new Date(ms);
+    return (
+      `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
+      `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+    );
+  };
+
+  assert.equal(zh.zhFormatDateTime(0), localStamp(0));
+  const seconds = 1767323045;
+  assert.equal(zh.zhFormatDateTime(seconds), localStamp(seconds * 1000));
+  assert.equal(zh.zhFormatDateTime(seconds * 1000), localStamp(seconds * 1000));
+  const iso = "2026-01-02T03:04:05.000Z";
+  assert.equal(zh.zhFormatDateTime(iso), localStamp(Date.parse(iso)));
 });
 
 test("zhKindFromHref：识别问题 / 文章 / 视频 / 想法", () => {
