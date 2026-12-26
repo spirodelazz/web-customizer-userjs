@@ -6,6 +6,7 @@
 //   web-customizer-x.user.js          X 专版：xSidebarHide
 //   web-customizer-douyin.user.js     抖音专版：douyinWide
 //   web-customizer-zhihu.user.js      知乎专版：zhihuWide
+//   web-customizer-markdown.user.js   独立脚本：Markdown 阅读器（不接入模块化框架，单文件主体直接装配）
 // 所有源文件共享同一个 IIFE 作用域（无模块系统），构建只做文本拼接：
 // 改了 src/ 之后运行 `node build.js` 重新生成全部产物，产物需一并提交。
 // 拼接前后做一遍断言（元数据位置、分片自洽、顶层声明不重名、样式表 id 不重复、
@@ -196,6 +197,17 @@ var TARGETS = [
   }
 ];
 
+// 独立脚本：不接入模块化框架，主体为单个完整 IIFE，只校验头部元数据、语法、未声明标识符与版本一致性
+var STANDALONE_TARGETS = [
+  {
+    id: "markdown",
+    out: "web-customizer-markdown.user.js",
+    header: "src/header-markdown.user.js",
+    part: "src/standalone/markdown-reader.js",
+    needsUnsafeWindow: true
+  }
+];
+
 function fail(msg) {
   console.error("build: " + msg);
   process.exit(1);
@@ -266,10 +278,31 @@ function assemble(target) {
   return { rels: rels, texts: texts, code: texts.join("") };
 }
 
+// 独立脚本装配：头部元数据注入版本号后与主体直接拼接，不带上模块化框架的公共分片
+function assembleStandalone(target) {
+  var rels = [target.header, target.part];
+  var texts = rels.map(readPart);
+  if (texts[0].indexOf("// ==UserScript==") !== 0) {
+    fail(target.out + "：第一个分片必须以 // ==UserScript== 开头");
+  }
+  if (texts[1].indexOf("// ==UserScript==") === 0) {
+    fail(target.out + "：独立脚本主体不应重复声明 UserScript 头部：" + target.part);
+  }
+  texts[0] = injectVersion(texts[0], target.header, PROGRAM_VERSION);
+  return { rels: rels, texts: texts, code: texts.join("") };
+}
+
 // 元数据自查：脚本名非空、下载 / 更新地址指向自己的产物文件、声明了 @match、
 // 权限 / 运行时机最小化门禁（只允许白名单 @grant，强制 document-start / noframes / MIT）
 var REQUIRED_GRANTS = ["GM_getValue", "GM_setValue", "GM_registerMenuCommand"];
-var ALLOWED_GRANTS = ["GM_getValue", "GM_setValue", "GM_registerMenuCommand", "unsafeWindow"];
+// GM_xmlhttpRequest 仅 Markdown 阅读器脚本使用：读取同目录索引与 GitHub raw 公开目录（@connect api.github.com）
+var ALLOWED_GRANTS = [
+  "GM_getValue",
+  "GM_setValue",
+  "GM_registerMenuCommand",
+  "GM_xmlhttpRequest",
+  "unsafeWindow"
+];
 function checkHeader(target, header) {
   if (!/^\/\/ @name\s+\S+/m.test(header)) fail(target.out + "：缺少 @name");
   if (!/^\/\/ @match\s+\S+/m.test(header)) fail(target.out + "：缺少 @match");
@@ -370,6 +403,7 @@ var TARGET_BROWSER_GLOBALS = Object.assign({}, globals.browser, {
   GM_setValue: "readonly",
   GM_registerMenuCommand: "readonly",
   GM_info: "readonly",
+  GM_xmlhttpRequest: "readonly",
   unsafeWindow: "readonly",
   module: "writable"
 });
@@ -675,7 +709,16 @@ TARGETS.forEach(function (target) {
   var defs = checkModuleSpecs(target, bundle.code);
   checkHarnessDefaults(target, defs);
   allDefs = allDefs.concat(defs);
-  outputs.push({ target: target, code: bundle.code });
+  outputs.push({ target: target, code: bundle.code, standalone: false });
+});
+STANDALONE_TARGETS.forEach(function (target) {
+  var bundle = assembleStandalone(target);
+  var headerText = bundle.texts[0];
+  headers.push({ out: target.out, text: headerText });
+  checkHeader(target, headerText);
+  checkSyntax(target, bundle.code);
+  checkTargetReferences(target, bundle.code);
+  outputs.push({ target: target, code: bundle.code, standalone: true });
 });
 checkUniqueNames(headers);
 checkHarnessModuleCoverage(allDefs);
@@ -693,17 +736,10 @@ console.log(
     " userscripts:\n" +
     outputs
       .map(function (item) {
-        return (
-          "  - " +
-          item.target.out +
-          " (" +
-          item.code.length +
-          " chars, " +
-          item.target.modules.length +
-          " modules: " +
-          item.target.modules.join(", ") +
-          ")"
-        );
+        var detail = item.standalone
+          ? "standalone"
+          : item.target.modules.length + " modules: " + item.target.modules.join(", ");
+        return "  - " + item.target.out + " (" + item.code.length + " chars, " + detail + ")";
       })
       .join("\n")
 );

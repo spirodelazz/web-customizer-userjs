@@ -58,7 +58,8 @@ test("版本单一来源：头部源码不写 @version，全部产物注入值�
     "src/header-xueqiu.user.js",
     "src/header-bilibili.user.js",
     "src/header-x.user.js",
-    "src/header-douyin.user.js"
+    "src/header-douyin.user.js",
+    "src/header-markdown.user.js"
   ].forEach(function (file) {
     assert.equal(/^\/\/ @version\b/m.test(read(file)), false, file + " 不应手写 @version");
   });
@@ -68,7 +69,8 @@ test("版本单一来源：头部源码不写 @version，全部产物注入值�
     "web-customizer-xueqiu.user.js",
     "web-customizer-bilibili.user.js",
     "web-customizer-x.user.js",
-    "web-customizer-douyin.user.js"
+    "web-customizer-douyin.user.js",
+    "web-customizer-markdown.user.js"
   ].forEach(function (file) {
     var m = read(file).match(/^\/\/ @version\s+(\S+)/m);
     assert.ok(m, file + " 缺少 @version");

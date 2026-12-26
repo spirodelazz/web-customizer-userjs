@@ -2,6 +2,15 @@
 
 本项目所有版本变更记录。版本号遵循语义化版本，最新条目在最前。
 
+## [2.55.0] - 2026-12-26
+
+新增独立脚本 **Markdown 阅读器**（`web-customizer-markdown.user.js`），用于在 Chrome 中直接渲染 `.md` / `.markdown` / `.mdx` 等 Markdown 链接：
+
+- **正文渲染**：单文件零依赖解析器覆盖标题、段落、强调 / 删除线、引用、提示块（NOTE / TIP / IMPORTANT / WARNING / CAUTION）、有序 / 无序 / 嵌套任务列表、GFM 表格、脚注、引用式链接、Setext 标题、围栏 / 缩进代码块与约 20 种常用语言高亮；原始 HTML 按白名单净化，支持 `<details>` 折叠块内 Markdown、脚注回跳与图片灯箱。
+- **侧栏与文件树**：「文件 / 目录」双视图；目录跟随滚动高亮并在窄屏转为抽屉；文件树自动读取当前文档所在文件夹的 Markdown 文件与子目录（本地 `file://` 通过 Chrome 本地目录页与篡改猴本地文件权限自动索引，无需选择文件夹；HTTP 目录索引、GitHub raw 目录与手动选择文件夹提供其余来源与回退）；支持文件名筛选、刷新、当前文档高亮与长文件名换行。
+- **阅读体验**：浅色 / 深色主题（默认跟随系统并记忆）、顶部阅读进度条、回到顶部、原文 / 渲染切换、代码块语言标签与一键复制、标题锚点跳转、菜单命令与偏好记忆（`mdreader.theme` / `mdreader.toc` / `mdreader.panel`）。
+- **构建与权限**：作为独立目标接入 `build.js`（源码 `src/header-markdown.user.js` + `src/standalone/markdown-reader.js`，版本号由 `package.json` 注入，不接入模块化配置框架）；权限为 `GM_getValue` / `GM_setValue` / `GM_registerMenuCommand` / `GM_xmlhttpRequest`（`@connect api.github.com`）/ `unsafeWindow`；本地目录自动读取需在篡改猴「设置 → 安全 → 允许脚本访问本地文件」中选择「所有本地文件」并保存。
+
 ## [2.54.7] - 2026-12-26
 
 修复弹层合集（虚拟列表）滚动到某段后无法继续加载的问题：

@@ -26,6 +26,7 @@ body:
         - B站专版 web-customizer-bilibili.user.js
         - X 专版 web-customizer-x.user.js
         - 抖音专版 web-customizer-douyin.user.js
+        - Markdown 阅读器 web-customizer-markdown.user.js
     validations:
       required: true
   - type: input

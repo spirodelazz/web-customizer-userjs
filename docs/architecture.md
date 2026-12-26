@@ -1,6 +1,6 @@
 # 架构说明
 
-脚本是一个零运行时依赖的 Tampermonkey 用户脚本工程：`src/` 下的源码按构建目标拼接进同一个 IIFE，共享一个作用域；一份源码产出通用回到顶部脚本与五个平台专版共六个独立产物，通过 `defineModule` 注册功能模块，框架统一提供配置、调度、生命周期、样式隔离与设置面板。
+六个模块化脚本是一个零运行时依赖的 Tampermonkey 用户脚本工程：`src/core` 与 `src/modules` 下的源码按构建目标拼接进同一个 IIFE，共享一个作用域；同一份源码产出通用回到顶部脚本与五个平台专版共六个独立产物，通过 `defineModule` 注册功能模块，框架统一提供配置、调度、生命周期、样式隔离与设置面板。另有独立脚本 Markdown 阅读器（`src/header-markdown.user.js` + `src/standalone/markdown-reader.js`），由 `build.js` 单独装配为自包含 IIFE，不接入模块化框架与设置面板，详见 [Markdown 阅读器](markdown-reader.md)。
 
 ## 构建管线
 
@@ -23,7 +23,7 @@ flowchart LR
 - **知乎回答收起**：问题 / 信息流 / 搜索 / 用户主页 / 收藏等内容页进入后通过共享 body 观察器中的独立轻量过滤 + `requestAnimationFrame` 合并扫描，默认收起回答并用 `data-wb-zh-auto-seen` 保证每个回答只自动处理一次；双击收起、自动收起与内容页两侧快捷收起都采用“先收集目标并完成布局读取、再统一点击”的两阶段流程，避免逐条 `click → getBoundingClientRect` 造成强制回流。快捷收起优先读取吸底悬浮栏与真实 `[data-zop-retract-question]` 按钮，并兼容旧版 `.ContentItem-more`。
 - **知乎页面净化与本地过滤**：`zhihu-filter.js`（纯函数在 `zhihu-filter-util.js`、样式在 `zhihu-filter.css`）由共享 `onBodyMutation` 订阅驱动 `requestAnimationFrame` 合并扫描，不删除站点 DOM：过滤项统一打 `data-wb-zh-filter` 标记 + CSS 隐藏，评论关键词命中折叠为可点击展开的占位按钮，站外直链与搜索占位符在停用时回填原值；未登录弹窗仅在判定未登录时移除，点击登录入口改为新标签打开登录页；面板设置按 `group` 字段分组展示，`list` 类型设置以多行文本编辑（保留大小写、压缩空白、大小写不敏感去重）。
 - **知乎信息增强与快捷操作**：`zhihu-enhance.js` 复用过滤分片的条目选择器，提供内容类型小标签、问题作者与创建 / 编辑时间、完整发布时间、置顶发布时间、常驻一键收起入口与悬浮评论关闭兜底；所有注入通过脚本专属 `data-wb-*` 标记或节点实现，路由切换 / 配置关闭 / 模块停用时统一还原。
-- **文档同步**：`docs/settings.md` 的模块总览与设置表由 `scripts/module-docs.js` 汇总六个构建产物中的 `defineModule` 生成，`build.js` 校验其与代码一致（更新后运行 `npm run docs:gen`）。模块声明校验 `scripts/module-specs.js` 只在构建与单测阶段运行，不进入任何产物。
+- **文档同步**：`docs/settings.md` 的模块总览与设置表由 `scripts/module-docs.js` 汇总六个模块化构建产物中的 `defineModule` 生成，`build.js` 校验其与代码一致（更新后运行 `npm run docs:gen`）。模块声明校验 `scripts/module-specs.js` 只在构建与单测阶段运行，不进入任何产物。
 
 ## 模块注册与生命周期
 
