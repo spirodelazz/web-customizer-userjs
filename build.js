@@ -162,7 +162,11 @@ var TARGETS = [
     header: "src/header-douyin.user.js",
     // 首屏预注入 + 推广入口延迟渲染的 DOM 变更订阅；无路由与几何识别
     core: ["earlyBoot", "scheduler"],
-    parts: ["src/modules/douyin-wide.js"],
+    parts: [
+      "src/modules/douyin-util.js",
+      "src/modules/douyin-mix.js",
+      "src/modules/douyin-wide.js"
+    ],
     modules: ["douyinWide"],
     needsUnsafeWindow: false
   },

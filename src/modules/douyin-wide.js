@@ -10,9 +10,12 @@
    * 视频详情页使用稳定的 data-e2e 契约：隐藏右侧合集 / 推荐列并让左列
    * 填满版心，播放器随列宽等比展开；关闭清爽模式时原样恢复。
    * 新版详情页右侧面板（#videoSideCard）使用 Semi Tabs 呈现 AI / TA的作品 /
-   * 评论 / 合集：默认隐藏 AI 标签，CSS 优先命中 AI 图标（35×22 viewBox）与
-   * 首个图标标签，文案变体由轻量标记函数在右侧面板内按精确文案打标隐藏，
-   * 其余标签保持可用。
+   * 评论 / 合集 / 相关推荐：默认隐藏 AI 标签，CSS 优先命中 AI 图标（35×22 viewBox）
+   * 与首个图标标签，文案变体由轻量标记函数在右侧面板内按精确文案打标隐藏；
+   * 合集视频中（同一标签栏存在「合集 / 短剧 / 选集」）进一步隐藏「相关推荐」标签。
+   * 右侧合集列表注入吸顶工具条：关键词搜索按条目文本过滤并在无匹配时给出计数，
+   * 「回到顶部」一键把合集列表滚动容器归零；不依赖站点哈希类名，从条目链接的
+   * 重复父级反推列表容器与滚动祖先，旧版 / 新版详情页结构均可识别。
    * 下载 / APP 推广入口与顶部营销入口没有稳定类名，由带过滤的轻量标记
    * 函数按文字识别；共用 body 观察器并只扫描顶部与左侧导航，不扫信息流。
    * 左侧整栏隐藏后，顶栏左侧空出的位置补一组「推荐 / 关注 / 我的」快捷
@@ -23,6 +26,31 @@
   var DY_WIDE_STYLE_ID = "wb-dy-wide-style";
   var DY_PROMO_ATTR = "data-wb-dy-promo";
   var DY_AI_ATTR = "data-wb-dy-ai";
+  var DY_RELATED_ATTR = "data-wb-dy-related";
+  var DY_MIX_UI_ATTR = "data-wb-dy-mix-ui";
+  var DY_MIX_HIDDEN_ATTR = "data-wb-dy-mix-hidden";
+  var DY_MIX_TOOLBAR_ID = "wb-dy-mix-toolbar";
+  var DY_MIX_SEARCH_ID = "wb-dy-mix-search";
+  var DY_MIX_CLEAR_ID = "wb-dy-mix-clear";
+  var DY_MIX_CURRENT_ID = "wb-dy-mix-current";
+  var DY_MIX_TOP_ID = "wb-dy-mix-top";
+  var DY_MIX_COUNT_ID = "wb-dy-mix-count";
+  var DY_MIX_LOADING_ATTR = "data-wb-dy-mix-loading";
+  var DY_MIX_PAD_ATTR = "data-wb-dy-mix-pad";
+  var DY_MIX_COMPACT_ATTR = "data-wb-dy-mix-compact";
+  var douyinMixLoadTimer = null;
+  var douyinMixLoader = null;
+  var douyinMixPrefetchKey = "";
+  var douyinMixPrefetchDoneKey = "";
+  var douyinMixPrefetchDoneCount = -1;
+  var douyinMixPositionedKey = "";
+  var douyinMixBarCtx = null;
+  var douyinMixBarRaf = 0;
+  var douyinMixHideTimer = null;
+  var douyinRuntimeReady = false;
+  var douyinReadyTimer = null;
+  var douyinReadyOnLoad = null;
+  var douyinReadyAfterDcl = null;
   var DY_QUICK_NAV_ID = "wb-dy-quick-nav";
   var DY_QUICK_ON_ATTR = "data-wb-dy-quick-on";
   var DY_QUICK_KEY_ATTR = "data-wb-dy-quick-key";
@@ -32,7 +60,10 @@
     { key: "user_self", label: "我的", path: "/user/self", tab: "tab-user_self" }
   ];
   var DY_AI_PANEL_SEL =
-    "#videoSideCard,#relatedVideoCard,#chapterVideoSideCard,#chapterVideoCard,#layoutSideCard";
+    "#videoSideCard,#relatedVideoCard,#chapterVideoSideCard,#chapterVideoCard,#layoutSideCard," +
+    "[data-fullscreen-layout-side-card-content]";
+  var DY_PANEL_SEL = DY_AI_PANEL_SEL + ',[data-e2e="related-video"]';
+  var DY_MIX_WATCH_SEL = DY_AI_PANEL_SEL + ",.semi-tabs,[data-e2e=\"aweme-mix\"]";
   var DY_AI_KNOWN_TABS = [
     "TA的作品",
     "我的作品",
@@ -66,6 +97,9 @@
     hideGames: true,
     videoClean: true,
     hideRightAi: true,
+    hideRightRelated: true,
+    mixTools: true,
+    prefetchMix: true,
     hidePromo: true
   };
   var DY_SETTINGS = [
@@ -84,6 +118,21 @@
     {
       key: "hideRightAi",
       label: "隐藏右侧面板「AI」标签（保留 TA的作品 / 评论 / 合集）",
+      type: "boolean"
+    },
+    {
+      key: "hideRightRelated",
+      label: "合集视频中隐藏右侧面板「相关推荐」标签",
+      type: "boolean"
+    },
+    {
+      key: "mixTools",
+      label: "右侧合集列表支持全量搜索与回到顶部",
+      type: "boolean"
+    },
+    {
+      key: "prefetchMix",
+      label: "进入合集后后台静默预加载完整剧集",
       type: "boolean"
     },
     {
@@ -150,8 +199,12 @@
       rules.push(rowSelectors.join(",") + "{display:none!important;}");
     }
     if (m.videoClean !== false) {
+      var keepMixCol =
+        m.mixTools !== false ? ':not(:has([data-e2e="aweme-mix"]))' : "";
       rules.push(
-        '[data-e2e="video-detail"] > div:has(> [data-e2e="related-video"]){display:none!important;}'
+        '[data-e2e="video-detail"] > div:has(> [data-e2e="related-video"])' +
+          keepMixCol +
+          "{display:none!important;}"
       );
       rules.push(
         '[data-e2e="video-detail"] > div:first-child{flex:1 1 auto!important;width:auto!important;' +
@@ -162,7 +215,7 @@
     if (m.hideRightAi !== false) {
       var aiRoots =
         "#videoSideCard,#relatedVideoCard,#chapterVideoCard,#layoutSideCard," +
-        "[data-fullscreen-layout-side-card-content]";
+        '[data-fullscreen-layout-side-card-content],[data-e2e="related-video"]';
       var logoRules = [];
       var firstIconRules = [];
       aiRoots.split(",").forEach(function (root) {
@@ -173,6 +226,182 @@
         logoRules.join(",") + ',[data-wb-dy-ai="1"]{display:none!important;}'
       );
       rules.push(firstIconRules.join(",") + "{display:none!important;}");
+    }
+    if (m.hideRightRelated !== false) {
+      rules.push('[data-wb-dy-related="1"]{display:none!important;}');
+    }
+    if (m.mixTools !== false) {
+      rules.push('[data-wb-dy-mix-hidden="1"]{display:none!important;}');
+      rules.push(
+        '[data-wb-dy-mix-hit="1"]{outline:1px solid var(--semi-color-primary,#fe2c55);' +
+          "outline-offset:-1px;border-radius:6px;}"
+      );
+      rules.push(
+        "#" +
+          DY_MIX_TOOLBAR_ID +
+          "{position:fixed;z-index:2147483000;display:flex;align-items:center;gap:8px;" +
+          "padding:8px 10px;box-sizing:border-box;" +
+          "pointer-events:auto!important;user-select:none;border-radius:8px;" +
+          "background:var(--semi-color-bg-2,#1f2129);" +
+          "box-shadow:0 4px 12px rgba(0,0,0,.22),0 0 0 1px var(--semi-color-border,rgba(255,255,255,.06));" +
+          "backdrop-filter:blur(10px);}"
+      );
+      rules.push(
+        "#" +
+          DY_MIX_TOOLBAR_ID +
+          "[" +
+          DY_MIX_COMPACT_ATTR +
+          '="1"] #' +
+          DY_MIX_COUNT_ID +
+          "{display:none!important;}"
+      );
+      rules.push(
+        "#" +
+          DY_MIX_TOOLBAR_ID +
+          "[" +
+          DY_MIX_COMPACT_ATTR +
+          '="1"] #' +
+          DY_MIX_CURRENT_ID +
+          " span,#" +
+          DY_MIX_TOOLBAR_ID +
+          "[" +
+          DY_MIX_COMPACT_ATTR +
+          '="1"] #' +
+          DY_MIX_TOP_ID +
+          " span{display:none!important;}"
+      );
+      rules.push(
+        "#" +
+          DY_MIX_TOOLBAR_ID +
+          "[" +
+          DY_MIX_COMPACT_ATTR +
+          '="1"] #' +
+          DY_MIX_CURRENT_ID +
+          ",#" +
+          DY_MIX_TOOLBAR_ID +
+          "[" +
+          DY_MIX_COMPACT_ATTR +
+          '="1"] #' +
+          DY_MIX_TOP_ID +
+          "{padding:0 8px;}"
+      );
+      rules.push(
+        "#" +
+          DY_MIX_TOOLBAR_ID +
+          ",#" +
+          DY_MIX_TOOLBAR_ID +
+          " *{pointer-events:auto!important;box-sizing:border-box;}"
+      );
+      rules.push(
+        "@keyframes wb-dy-mix-pulse{0%,100%{opacity:.4}50%{opacity:1}}"
+      );
+      rules.push(
+        "#" +
+          DY_MIX_TOOLBAR_ID +
+          " .wb-dy-mix-search{position:relative;flex:1 1 auto;min-width:0;" +
+          "display:flex;align-items:center;}"
+      );
+      rules.push(
+        "#" +
+          DY_MIX_SEARCH_ID +
+          "{width:100%;height:32px;padding:0 28px 0 32px;box-sizing:border-box;" +
+          "border:1px solid transparent;border-radius:8px;" +
+          "background:var(--semi-color-fill-0,rgba(255,255,255,.08));" +
+          "color:var(--semi-color-text-0,rgba(255,255,255,.92));" +
+          "font-size:13px;line-height:30px;outline:none;cursor:text;" +
+          "transition:background-color .15s,border-color .15s,box-shadow .15s;" +
+          "pointer-events:auto!important;user-select:text!important;" +
+          "-webkit-user-select:text!important;}"
+      );
+      rules.push(
+        "#" +
+          DY_MIX_SEARCH_ID +
+          "::placeholder{color:var(--semi-color-text-3,rgba(255,255,255,.4));}"
+      );
+      rules.push(
+        "#" +
+          DY_MIX_SEARCH_ID +
+          ":focus{border-color:rgba(254,44,85,.65);background:var(--semi-color-fill-1,rgba(255,255,255,.1));" +
+          "box-shadow:0 0 0 2px rgba(254,44,85,.12);}"
+      );
+      rules.push(
+        "#" +
+          DY_MIX_TOOLBAR_ID +
+          " .wb-dy-mix-icon{position:absolute;left:10px;top:50%;width:14px;height:14px;" +
+          "margin-top:-7px;color:var(--semi-color-text-3,rgba(255,255,255,.45));" +
+          "pointer-events:none;display:flex;transition:color .15s;}"
+      );
+      rules.push(
+        "#" + DY_MIX_TOOLBAR_ID + " .wb-dy-mix-icon svg{width:14px;height:14px;display:block;}"
+      );
+      rules.push(
+        "#" +
+          DY_MIX_TOOLBAR_ID +
+          " .wb-dy-mix-search:focus-within .wb-dy-mix-icon{" +
+          "color:var(--semi-color-text-1,rgba(255,255,255,.72));}"
+      );
+      rules.push(
+        "#" +
+          DY_MIX_TOOLBAR_ID +
+          '[data-wb-dy-mix-loading="1"] .wb-dy-mix-icon{' +
+          "color:var(--semi-color-primary,#fe2c55);animation:wb-dy-mix-pulse .9s ease-in-out infinite;}"
+      );
+      rules.push(
+        "#" +
+          DY_MIX_CLEAR_ID +
+          "{position:absolute;right:5px;top:50%;width:22px;height:22px;margin-top:-11px;" +
+          "padding:0;border:0;border-radius:50%;background:transparent;" +
+          "color:var(--semi-color-text-2,rgba(255,255,255,.5));font-size:16px;" +
+          "line-height:1;display:flex;align-items:center;justify-content:center;" +
+          "cursor:pointer;transition:background-color .15s,color .15s;}"
+      );
+      rules.push(
+        "#" +
+          DY_MIX_CLEAR_ID +
+          ":hover{background:var(--semi-color-fill-1,rgba(255,255,255,.14));" +
+          "color:var(--semi-color-text-0,#fff);}"
+      );
+      rules.push(
+        "#" +
+          DY_MIX_TOP_ID +
+          ",#" +
+          DY_MIX_CURRENT_ID +
+          "{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:3px;" +
+          "height:32px;padding:0 10px;border:1px solid transparent;border-radius:8px;" +
+          "background:var(--semi-color-fill-0,rgba(255,255,255,.08));" +
+          "color:var(--semi-color-text-1,rgba(255,255,255,.78));font-size:13px;" +
+          "font-weight:500;line-height:1;cursor:pointer;white-space:nowrap;" +
+          "transition:background-color .15s,color .15s,transform .1s;}"
+      );
+      rules.push(
+        "#" +
+          DY_MIX_TOP_ID +
+          ":hover,#" +
+          DY_MIX_CURRENT_ID +
+          ":hover{background:var(--semi-color-fill-1,rgba(255,255,255,.14));" +
+          "color:var(--semi-color-text-0,#fff);}"
+      );
+      rules.push(
+        "#" + DY_MIX_TOP_ID + ":active,#" + DY_MIX_CURRENT_ID + ":active{transform:scale(.96);}"
+      );
+      rules.push(
+        "#" +
+          DY_MIX_TOP_ID +
+          " svg,#" +
+          DY_MIX_CURRENT_ID +
+          " svg{width:14px;height:14px;display:block;flex:none;}"
+      );
+      rules.push(
+        "#" +
+          DY_MIX_COUNT_ID +
+          "{flex:none;display:inline-flex;align-items:center;justify-content:center;" +
+          "height:22px;max-width:82px;padding:0 6px;border-radius:6px;" +
+          "background:var(--semi-color-fill-0,rgba(255,255,255,.06));" +
+          "color:var(--semi-color-text-2,rgba(255,255,255,.55));" +
+          "font-size:12px;line-height:1;white-space:nowrap;overflow:hidden;" +
+          "text-overflow:ellipsis;font-variant-numeric:tabular-nums;}"
+      );
+      rules.push("#" + DY_MIX_TOOLBAR_ID + " [hidden]{display:none!important;}");
     }
     if (m.hidePromo !== false) {
       rules.push('[data-wb-dy-promo="1"]{display:none!important;}');
@@ -188,6 +417,30 @@
   function douyinAiWanted() {
     var m = (config && config.modules && config.modules.douyinWide) || DY_DEFAULTS;
     return m.hideRightAi !== false;
+  }
+
+  function douyinRelatedWanted() {
+    var m = (config && config.modules && config.modules.douyinWide) || DY_DEFAULTS;
+    return m.hideRightRelated !== false;
+  }
+
+  function douyinMixWanted() {
+    var m = (config && config.modules && config.modules.douyinWide) || DY_DEFAULTS;
+    return m.mixTools !== false;
+  }
+
+  function douyinPrefetchWanted() {
+    var m = (config && config.modules && config.modules.douyinWide) || DY_DEFAULTS;
+    return m.prefetchMix !== false;
+  }
+
+  function douyinVideoCleanWanted() {
+    var m = (config && config.modules && config.modules.douyinWide) || DY_DEFAULTS;
+    return m.videoClean !== false;
+  }
+
+  function douyinRightTabsWanted() {
+    return douyinAiWanted() || douyinRelatedWanted();
   }
 
   function douyinAiTabText(tab) {
@@ -221,34 +474,66 @@
     );
   }
 
-  function douyinMarkRightAi() {
+  function douyinHasCollectionSibling(tabs, self) {
+    for (var i = 0; i < tabs.length; i++) {
+      if (tabs[i] === self) continue;
+      if (/^(合集|短剧|选集)/.test(douyinAiTabText(tabs[i]))) return true;
+    }
+    return false;
+  }
+
+  function douyinIsRelatedTab(tab, tabs) {
+    return douyinAiTabText(tab) === "相关推荐" && douyinHasCollectionSibling(tabs, tab);
+  }
+
+  function douyinSetMarker(el, attr, on) {
+    if (on) {
+      if (el.getAttribute(attr) !== "1") el.setAttribute(attr, "1");
+    } else if (el.getAttribute(attr) === "1") {
+      el.removeAttribute(attr);
+    }
+  }
+
+  function douyinMarkRightTabs() {
     if (!document.body) return;
-    var roots = document.querySelectorAll(DY_AI_PANEL_SEL);
+    var wantAi = douyinAiWanted();
+    var wantRelated = douyinRelatedWanted();
+    var roots = document.querySelectorAll(DY_PANEL_SEL);
     for (var i = 0; i < roots.length; i++) {
       var tabs = roots[i].querySelectorAll(".semi-tabs-bar > .semi-tabs-tab");
       for (var j = 0; j < tabs.length; j++) {
-        if (douyinIsAiTab(tabs[j], j === 0, tabs)) tabs[j].setAttribute(DY_AI_ATTR, "1");
-        else if (tabs[j].getAttribute(DY_AI_ATTR) === "1") tabs[j].removeAttribute(DY_AI_ATTR);
+        douyinSetMarker(
+          tabs[j],
+          DY_AI_ATTR,
+          wantAi && douyinIsAiTab(tabs[j], j === 0, tabs)
+        );
+        douyinSetMarker(
+          tabs[j],
+          DY_RELATED_ATTR,
+          wantRelated && douyinIsRelatedTab(tabs[j], tabs)
+        );
       }
     }
   }
 
-  function douyinRestoreRightAi() {
+  function douyinRestoreRightTabs() {
     var marked = document.querySelectorAll("[data-wb-dy-ai]");
     for (var i = 0; i < marked.length; i++) marked[i].removeAttribute(DY_AI_ATTR);
+    var related = document.querySelectorAll("[data-wb-dy-related]");
+    for (var j = 0; j < related.length; j++) related[j].removeAttribute(DY_RELATED_ATTR);
   }
 
   function douyinAiNodeRelevant(node) {
     if (!node || node.nodeType !== 1) return false;
     if (
       node.matches &&
-      node.matches(DY_AI_PANEL_SEL + ",.semi-tabs,.semi-tabs-bar,.semi-tabs-tab")
+      node.matches(DY_PANEL_SEL + ",.semi-tabs,.semi-tabs-bar,.semi-tabs-tab")
     ) {
       return true;
     }
     return !!(
       node.querySelector &&
-      node.querySelector(DY_AI_PANEL_SEL + ",.semi-tabs-bar,.semi-tabs-tab")
+      node.querySelector(DY_PANEL_SEL + ",.semi-tabs-bar,.semi-tabs-tab")
     );
   }
 
@@ -271,6 +556,32 @@
         var nodes = lists[l];
         for (var k = 0; nodes && k < nodes.length; k++) {
           if (douyinAiNodeRelevant(nodes[k])) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function douyinMixNodeRelevant(node) {
+    if (!node || node.nodeType !== 1) return false;
+    if (node.getAttribute && node.getAttribute(DY_MIX_UI_ATTR)) return false;
+    if (node.matches && node.matches(DY_MIX_WATCH_SEL)) return true;
+    return !!(node.querySelector && node.querySelector(DY_MIX_WATCH_SEL));
+  }
+
+  function douyinMixMutationsRelevant(records) {
+    if (!records || !records.length) return false;
+    for (var i = 0; i < records.length; i++) {
+      var rec = records[i];
+      if (!rec || (rec.type && rec.type !== "childList")) continue;
+      var t = rec.target;
+      var tel = t && t.nodeType === 1 ? t : t && t.parentElement;
+      if (tel && tel.closest && tel.closest(DY_MIX_WATCH_SEL)) return true;
+      var lists = [rec.addedNodes, rec.removedNodes];
+      for (var l = 0; l < lists.length; l++) {
+        var nodes = lists[l];
+        for (var k = 0; nodes && k < nodes.length; k++) {
+          if (douyinMixNodeRelevant(nodes[k])) return true;
         }
       }
     }
@@ -457,10 +768,18 @@
     var css = douyinWideCss(m);
     if (css) setPageStyle(DY_WIDE_STYLE_ID, css);
     else removePageStyle(DY_WIDE_STYLE_ID);
+    if (!douyinRuntimeReady) return;
+    douyinApplyRuntimeDom();
+  }
+
+  function douyinApplyRuntimeDom() {
+    var m = (config && config.modules && config.modules.douyinWide) || DY_DEFAULTS;
     if (m.hidePromo === false) douyinRestorePromo();
     else douyinMarkPromo();
-    if (m.hideRightAi === false) douyinRestoreRightAi();
-    else douyinMarkRightAi();
+    if (douyinRightTabsWanted()) douyinMarkRightTabs();
+    else douyinRestoreRightTabs();
+    if (douyinMixWanted()) douyinSyncMixTools();
+    else douyinRemoveMixTools();
     douyinSyncQuickNav();
   }
 
@@ -474,41 +793,282 @@
   }
 
   var douyinRefreshScheduled = wbThrottle(function () {
+    if (!douyinRuntimeReady) return;
     wbSafeRun("douyinWide", function () {
       if (douyinPromoWanted()) douyinMarkPromo();
-      if (douyinAiWanted()) douyinMarkRightAi();
+      if (douyinRightTabsWanted()) douyinMarkRightTabs();
+      if (douyinMixWanted()) douyinSyncMixTools();
       douyinSyncQuickNav();
     });
   }, 400);
 
+  function douyinOnDocClick(e) {
+    var target = e && e.target;
+    if (!target || !target.closest) return;
+    if (!target.closest(".semi-tabs-bar > .semi-tabs-tab")) return;
+    if (douyinMixWanted()) douyinRefreshScheduled();
+  }
+
+  function douyinOnGlobalKey(e) {
+    if (!e || e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+    var target = e.target;
+    if (
+      target &&
+      (target.tagName === "INPUT" ||
+        target.tagName === "TEXTAREA" ||
+        target.isContentEditable)
+    ) {
+      return;
+    }
+    var input = document.getElementById(DY_MIX_SEARCH_ID);
+    if (!input) return;
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      input.focus({ preventScroll: true });
+    } catch (err) {
+      try {
+        input.focus();
+      } catch (err2) {
+        /* 忽略焦点异常 */
+      }
+    }
+    if (input.select) input.select();
+  }
+
+  function douyinActivateRuntime() {
+    if (!isDouyinHost()) return;
+    douyinRuntimeReady = true;
+    if (douyinReadyTimer) {
+      clearTimeout(douyinReadyTimer);
+      douyinReadyTimer = null;
+    }
+    if (douyinReadyOnLoad) {
+      window.removeEventListener("load", douyinReadyOnLoad);
+      douyinReadyOnLoad = null;
+    }
+    if (douyinReadyAfterDcl) {
+      document.removeEventListener("DOMContentLoaded", douyinReadyAfterDcl);
+      douyinReadyAfterDcl = null;
+    }
+    applyDouyinWide();
+  }
+
+  function douyinOnFullscreenChange() {
+    wbSafeRun("douyinWide", function () {
+      var mount = douyinMixBarMountPoint();
+      var bar = document.getElementById(DY_MIX_TOOLBAR_ID);
+      if (!mount) {
+        if (bar && bar.style.display !== "none") bar.style.display = "none";
+      } else {
+        if (bar && bar.parentNode !== mount) mount.appendChild(bar);
+        if (bar && douyinMixBarCtx) {
+          douyinSyncMixToolbarPosition(douyinMixBarCtx, bar);
+        }
+      }
+      if (douyinRuntimeReady && douyinMixWanted()) douyinSyncMixTools();
+    });
+  }
+
+  function douyinCollectDiag() {
+    var ctx = douyinFindMixContext();
+    var bar = document.getElementById(DY_MIX_TOOLBAR_ID);
+    var roots = document.querySelectorAll('[data-e2e="aweme-mix"]');
+    var visibleRoots = 0;
+    for (var i = 0; i < roots.length; i++) {
+      if (douyinIsVisible(roots[i])) visibleRoots++;
+    }
+    var rect = bar ? bar.getBoundingClientRect() : null;
+    var input = document.getElementById(DY_MIX_SEARCH_ID);
+    var count = document.getElementById(DY_MIX_COUNT_ID);
+    var fs = douyinFullscreenElement();
+    return {
+      time: new Date().toISOString(),
+      url: location.href,
+      viewport: {
+        innerWidth: window.innerWidth || 0,
+        innerHeight: window.innerHeight || 0,
+        devicePixelRatio: window.devicePixelRatio || 1
+      },
+      runtimeReady: douyinRuntimeReady,
+      fullscreen: fs ? fs.tagName : null,
+      videoClean: douyinVideoCleanWanted(),
+      mixTools: douyinMixWanted(),
+      prefetchMix: douyinPrefetchWanted(),
+      mix: ctx
+        ? {
+            key: douyinMixKey(ctx),
+            items: ctx.items.length,
+            totalHint: douyinMixTotalHint(ctx),
+            mount: {
+              tag: ctx.mount.tagName,
+              id: ctx.mount.id || "",
+              className: String(ctx.mount.className || "").slice(0, 80)
+            },
+            list: {
+              tag: ctx.listEl ? ctx.listEl.tagName : "",
+              id: ctx.listEl ? ctx.listEl.id || "" : "",
+              className: ctx.listEl ? String(ctx.listEl.className || "").slice(0, 80) : ""
+            },
+            hasLoadMore: !!douyinFindMixLoadMoreButton(ctx),
+            currentItemFound: !!douyinFindCurrentMixItem(ctx)
+          }
+        : null,
+      roots: { total: roots.length, visible: visibleRoots },
+      toolbar: bar
+        ? {
+            parent: bar.parentElement
+              ? bar.parentElement.tagName + (bar.parentElement.id ? "#" + bar.parentElement.id : "")
+              : "",
+            display: getComputedStyle(bar).display,
+            position: getComputedStyle(bar).position,
+            compact: bar.getAttribute(DY_MIX_COMPACT_ATTR) === "1",
+            loading: bar.getAttribute(DY_MIX_LOADING_ATTR) === "1",
+            rect: rect
+              ? {
+                  x: Math.round(rect.x),
+                  y: Math.round(rect.y),
+                  w: Math.round(rect.width),
+                  h: Math.round(rect.height)
+                }
+              : null
+          }
+        : null,
+      loader: douyinMixLoader
+        ? {
+            mode: douyinMixLoader.mode,
+            key: douyinMixLoader.key,
+            lastCount: douyinMixLoader.lastCount,
+            sawButton: !!douyinMixLoader.sawButton,
+            ctxMiss: douyinMixLoader.ctxMiss || 0
+          }
+        : null,
+      prefetchKey: douyinMixPrefetchKey,
+      prefetchDoneKey: douyinMixPrefetchDoneKey,
+      prefetchDoneCount: douyinMixPrefetchDoneCount,
+      positionedKey: douyinMixPositionedKey,
+      hidePending: !!douyinMixHideTimer,
+      inputValue: input ? input.value : null,
+      countText: count ? count.textContent : null
+    };
+  }
+
+  function douyinLogDiag() {
+    var snap = {
+      base: typeof wbCollectDiagnostic === "function" ? wbCollectDiagnostic() : null,
+      douyin: douyinCollectDiag()
+    };
+    var txt = JSON.stringify(snap, null, 1);
+    try {
+      console.log("[网页助手][抖音合集诊断]\n" + txt);
+    } catch (e) {
+      /* 忽略输出异常 */
+    }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        var p = navigator.clipboard.writeText(txt);
+        if (p && p.catch) p.catch(function () {});
+      }
+    } catch (e2) {
+      /* 忽略剪贴板异常 */
+    }
+    return snap;
+  }
+
+  function douyinPublishDiag(on) {
+    try {
+      if (typeof unsafeWindow !== "undefined" && unsafeWindow) {
+        if (on) {
+          unsafeWindow.__wbDyDiag = function () {
+            return douyinCollectDiag();
+          };
+        } else if (unsafeWindow.__wbDyDiag) {
+          delete unsafeWindow.__wbDyDiag;
+        }
+      }
+    } catch (e) {
+      /* 忽略页面世界挂载异常 */
+    }
+  }
+
   function activateDouyinWide() {
     if (!isDouyinHost()) return null;
     applyDouyinWide();
+    douyinPublishDiag(true);
     var offMutation = onBodyMutation(function () {
       if (douyinPromoWanted()) douyinRefreshScheduled();
     }, douyinPromoMutationsRelevant);
     var offAiMutation = onBodyMutation(function () {
-      if (douyinAiWanted()) douyinRefreshScheduled();
+      if (douyinRightTabsWanted() || douyinMixWanted()) douyinRefreshScheduled();
     }, douyinAiMutationsRelevant);
-    var onReady = function () {
-      if (douyinPromoWanted()) wbSafeRun("douyinWide", douyinMarkPromo);
-      else wbSafeRun("douyinWide", douyinRestorePromo);
-      if (douyinAiWanted()) wbSafeRun("douyinWide", douyinMarkRightAi);
-      else wbSafeRun("douyinWide", douyinRestoreRightAi);
-      wbSafeRun("douyinWide", douyinSyncQuickNav);
+    var offMixMutation = onBodyMutation(function () {
+      if (douyinMixWanted()) douyinRefreshScheduled();
+    }, douyinMixMutationsRelevant);
+    document.addEventListener("click", douyinOnDocClick, true);
+    document.addEventListener("scroll", douyinScheduleMixBarSync, true);
+    document.addEventListener("wheel", douyinScheduleMixBarSync, true);
+    document.addEventListener("keydown", douyinOnGlobalKey, true);
+    document.addEventListener("fullscreenchange", douyinOnFullscreenChange);
+    document.addEventListener("webkitfullscreenchange", douyinOnFullscreenChange);
+    window.addEventListener("resize", douyinScheduleMixBarSync);
+    var armReady = function () {
+      if (douyinRuntimeReady) return;
+      if (document.readyState === "complete") {
+        douyinReadyTimer = setTimeout(function () {
+          wbSafeRun("douyinWide", douyinActivateRuntime);
+        }, 0);
+        return;
+      }
+      douyinReadyOnLoad = function () {
+        douyinReadyOnLoad = null;
+        if (douyinReadyTimer) clearTimeout(douyinReadyTimer);
+        douyinReadyTimer = setTimeout(function () {
+          wbSafeRun("douyinWide", douyinActivateRuntime);
+        }, 120);
+      };
+      window.addEventListener("load", douyinReadyOnLoad);
+      douyinReadyTimer = setTimeout(function () {
+        wbSafeRun("douyinWide", douyinActivateRuntime);
+      }, 1800);
     };
     if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", onReady, { once: true });
+      douyinReadyAfterDcl = function () {
+        douyinReadyAfterDcl = null;
+        armReady();
+      };
+      document.addEventListener("DOMContentLoaded", douyinReadyAfterDcl, { once: true });
     } else {
-      onReady();
+      armReady();
     }
     return function () {
       offMutation();
       offAiMutation();
+      offMixMutation();
+      document.removeEventListener("click", douyinOnDocClick, true);
+      document.removeEventListener("scroll", douyinScheduleMixBarSync, true);
+      document.removeEventListener("wheel", douyinScheduleMixBarSync, true);
+      document.removeEventListener("keydown", douyinOnGlobalKey, true);
+      document.removeEventListener("fullscreenchange", douyinOnFullscreenChange);
+      document.removeEventListener("webkitfullscreenchange", douyinOnFullscreenChange);
+      window.removeEventListener("resize", douyinScheduleMixBarSync);
       douyinRefreshScheduled.cancel();
-      document.removeEventListener("DOMContentLoaded", onReady);
+      if (douyinReadyTimer) {
+        clearTimeout(douyinReadyTimer);
+        douyinReadyTimer = null;
+      }
+      if (douyinReadyOnLoad) {
+        window.removeEventListener("load", douyinReadyOnLoad);
+        douyinReadyOnLoad = null;
+      }
+      if (douyinReadyAfterDcl) {
+        document.removeEventListener("DOMContentLoaded", douyinReadyAfterDcl);
+        douyinReadyAfterDcl = null;
+      }
+      douyinRuntimeReady = false;
+      douyinPublishDiag(false);
       wbSafeRun("douyinWide", douyinRestorePromo);
-      wbSafeRun("douyinWide", douyinRestoreRightAi);
+      wbSafeRun("douyinWide", douyinRestoreRightTabs);
+      wbSafeRun("douyinWide", douyinRemoveMixTools);
       douyinRemoveQuickNav();
       removePageStyle(DY_WIDE_STYLE_ID);
     };
@@ -521,6 +1081,15 @@
     hosts: ["douyin.com"],
     defaults: DY_DEFAULTS,
     settings: DY_SETTINGS,
+    actions: [
+      {
+        id: "diag",
+        label: "输出抖音合集诊断快照（Console + 剪贴板）",
+        run: function () {
+          douyinLogDiag();
+        }
+      }
+    ],
     migrate: function (m, ctx) {
       var legacy = ctx.legacyModules && ctx.legacyModules.douyinNavHide;
       if (!legacy || typeof legacy !== "object") return m;

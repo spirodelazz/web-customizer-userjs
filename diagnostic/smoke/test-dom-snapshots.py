@@ -138,6 +138,50 @@ PROBE_JS = r"""() => {
       const el = document.querySelector('[data-testid="sidebarColumn"]')
         || document.querySelector('main + aside');
       return el ? getComputedStyle(el).display : null;
+    })(),
+    douyinToolbar: (() => {
+      const bar = document.getElementById('wb-dy-mix-toolbar');
+      if (!bar) return null;
+      const cs = getComputedStyle(bar);
+      return {
+        rect: rect(bar),
+        parentIsBody: bar.parentElement === document.body,
+        position: cs.position,
+        display: cs.display
+      };
+    })(),
+    douyinMix: (() => {
+      const roots = Array.from(document.querySelectorAll('[data-e2e="aweme-mix"]'));
+      const visible = roots.filter(r => {
+        const cs = getComputedStyle(r);
+        const rc = r.getBoundingClientRect();
+        return cs.display !== 'none' && cs.visibility !== 'hidden' && rc.width > 0 && rc.height > 0;
+      });
+      const root = visible[0] || null;
+      const ul = root && root.querySelector('ul');
+      const header = root && root.querySelector('[data-e2e="cover-age-title-container"]');
+      const related = root && root.closest('[data-e2e="related-video"]');
+      return {
+        total: roots.length,
+        visible: visible.length,
+        items: ul ? ul.children.length : 0,
+        listPadTop: ul ? (parseFloat(getComputedStyle(ul).paddingTop) || 0) : 0,
+        header: rect(header),
+        listRect: rect(ul),
+        rightPanelVisible: !!(related
+          && getComputedStyle(related).display !== 'none'
+          && related.getBoundingClientRect().width > 0)
+      };
+    })(),
+    douyinDiag: (() => {
+      if (typeof window.__wbDyDiag !== 'function') return null;
+      const d = window.__wbDyDiag();
+      return {
+        ready: d.runtimeReady,
+        items: d.mix ? d.mix.items : -1,
+        currentFound: !!(d.mix && d.mix.currentItemFound),
+        toolbarDisplay: d.toolbar ? d.toolbar.display : null
+      };
     })()
   };
 }"""
@@ -232,6 +276,25 @@ def main():
                             check("%s：新版 X 主栏按默认 720px 加宽" % name,
                                   abs(st["xMain"]["w"] - 720) <= 4,
                                   {"xMain": st["xMain"]})
+                    elif kind == "douyin-video":
+                        tb = st["douyinToolbar"]
+                        mix = st["douyinMix"]
+                        diag = st["douyinDiag"]
+                        toolbar_ok = bool(tb) and tb["parentIsBody"] and tb["position"] == "fixed" and tb["display"] == "flex"
+                        geometry_ok = bool(tb and mix["header"] and mix["listRect"]
+                                            and tb["rect"]["y"] >= mix["header"]["bottom"] - 1
+                                            and tb["rect"]["y"] <= mix["listRect"]["y"] + 2
+                                            and abs(tb["rect"]["w"] - mix["listRect"]["w"]) <= 2
+                                            and tb["rect"]["x"] == mix["listRect"]["x"]
+                                            and mix["listPadTop"] >= tb["rect"]["h"] - 1)
+                        check("%s：抖音合集工具条挂在 body 并贴合合集标题下方与列表宽度" % name,
+                              toolbar_ok and geometry_ok and mix["visible"] == 1 and mix["items"] == 6,
+                              {"toolbar": tb, "mix": mix})
+                        check("%s：清爽模式保留含合集面板的右侧栏且默认定位当前播放集" % name,
+                              mix["rightPanelVisible"] and bool(diag)
+                              and diag["ready"] and diag["items"] == 6
+                              and diag["currentFound"] and diag["toolbarDisplay"] == "flex",
+                              {"mix": mix, "diag": diag})
                     ctx.close()
                 except Exception as e:  # noqa: BLE001
                     check("%s：真实快照回归" % name, False, repr(e))

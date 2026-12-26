@@ -7,6 +7,7 @@
 """
 import copy
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -211,6 +212,7 @@ html,body{margin:0;font:14px/1.5 sans-serif}
 #videoSideCard{top:60px}
 #relatedVideoCard{top:140px}
 .semi-tabs-bar{display:flex;gap:8px}
+.dy-mix-item{height:32px;line-height:32px}
 </style></head><body>
 <div id="douyin-header">顶栏</div>
 <div class="dy-top">
@@ -243,19 +245,221 @@ html,body{margin:0;font:14px/1.5 sans-serif}
   <div id="dy-right-col"><div data-e2e="related-video" id="dy-related">合集 / 推荐视频</div></div>
 </div>
 <div id="videoSideCard">
-  <div class="semi-tabs-bar" role="tablist">
-    <div class="semi-tabs-tab" id="dy-ai-icon-tab" role="tab"><span><svg viewBox="0 0 35 22" width="35" height="22"></svg></span></div>
-    <div class="semi-tabs-tab" id="dy-works-tab" role="tab">TA的作品</div>
-    <div class="semi-tabs-tab" id="dy-comment-tab" role="tab">评论</div>
-    <div class="semi-tabs-tab" id="dy-mix-tab" role="tab">合集</div>
+  <div class="semi-tabs">
+    <div class="semi-tabs-bar" role="tablist">
+      <div class="semi-tabs-tab" id="dy-ai-icon-tab" role="tab"><span><svg viewBox="0 0 35 22" width="35" height="22"></svg></span></div>
+      <div class="semi-tabs-tab" id="dy-works-tab" role="tab">TA的作品</div>
+      <div class="semi-tabs-tab" id="dy-comment-tab" role="tab">评论</div>
+      <div class="semi-tabs-tab semi-tabs-tab-active" id="dy-mix-tab" role="tab" aria-selected="true">合集</div>
+      <div class="semi-tabs-tab" id="dy-related-tab" role="tab">相关推荐</div>
+    </div>
+    <div class="semi-tabs-content">
+      <div class="semi-tabs-pane semi-tabs-pane-active" id="dy-mix-pane" role="tabpanel">
+        <div data-e2e="aweme-mix" id="dy-mix-root">
+          <div data-e2e="cover-age-title-container">
+            <h2>合集 · 测试剧场</h2>
+            <div>100万次播放 · 更新至第6集</div>
+          </div>
+          <div id="dy-mix-list" style="max-height:70px;overflow-y:auto">
+            <div class="dy-mix-item"><a href="/video/1001">第1集 雍正王朝 康熙登基</a></div>
+            <div class="dy-mix-item"><a href="/video/1002">第2集 雍正王朝 九子夺嫡</a></div>
+            <div class="dy-mix-item"><a href="/video/1003">第3集 雍正王朝 江南赈灾</a></div>
+            <div class="dy-mix-item"><a href="/video/1004">第4集 雍正王朝 年羹尧入京</a></div>
+            <div class="dy-mix-item"><a href="/video/1005">第5集 雍正王朝 八爷党发难</a></div>
+            <div class="dy-mix-item"><a href="/video/1044">第44集 雍正王朝 大结局前篇</a></div>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 </div>
 <div id="relatedVideoCard">
   <div class="semi-tabs-bar" role="tablist">
     <div class="semi-tabs-tab" id="dy-ai-text-tab" role="tab">AI抖音</div>
     <div class="semi-tabs-tab" id="dy-works-tab2" role="tab">TA的作品</div>
+    <div class="semi-tabs-tab" id="dy-related-alone" role="tab">相关推荐</div>
   </div>
 </div>
+</body></html>"""
+
+DOUYIN_NO_E2E_HTML = DOUYIN_HTML.replace(' data-e2e="aweme-mix"', "")
+DOUYIN_H3_HTML = re.sub(
+    r'<div class="dy-mix-item"><a href="(/video/\d+)">([^<]+)</a></div>',
+    r'<div class="dy-mix-item"><h3><a href="\1">\2</a></h3></div>',
+    DOUYIN_HTML,
+)
+DOUYIN_NO_ANCHOR_HTML = re.sub(
+    r'<a href="/video/\d+">([^<]+)</a>',
+    r'<span class="dy-mix-thumb" style="background-image:url(x)"></span>'
+    r"<span>\1</span>",
+    DOUYIN_NO_E2E_HTML,
+)
+DOUYIN_MORE_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;font:14px/1.5 sans-serif}
+#videoSideCard{position:fixed;right:0;top:60px;width:320px}
+.semi-tabs-bar{display:flex;gap:8px}
+.dy-mix-item{height:32px;line-height:32px}
+</style></head><body>
+<div id="videoSideCard">
+  <div class="semi-tabs">
+    <div class="semi-tabs-bar" role="tablist">
+      <div class="semi-tabs-tab" role="tab">评论</div>
+      <div class="semi-tabs-tab semi-tabs-tab-active" id="dy-mix-tab" role="tab" aria-selected="true">合集</div>
+    </div>
+    <div class="semi-tabs-content">
+      <div class="semi-tabs-pane semi-tabs-pane-active" id="dy-mix-pane" role="tabpanel">
+        <div data-e2e="aweme-mix" id="dy-mix-root">
+          <div data-e2e="cover-age-title-container">
+            <h2>合集 · 测试合集</h2>
+            <div>100万次播放 · 更新至第10集</div>
+          </div>
+          <ul id="dy-mix-list" style="max-height:160px;overflow-y:auto"></ul>
+          <button id="dy-load-more" type="button">点击加载更多</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  var list = document.getElementById('dy-mix-list');
+  var button = document.getElementById('dy-load-more');
+  var shown = 0;
+  function addBatch() {
+    var end = Math.min(shown + 3, 10);
+    while (shown < end) {
+      shown++;
+      var li = document.createElement('li');
+      li.className = 'dy-mix-item';
+      li.innerHTML = '<a href="/video/' + (1000 + shown) + '">第' + shown + '集 测试合集 第' + shown + '话</a>';
+      list.appendChild(li);
+    }
+    if (shown >= 10) button.style.display = 'none';
+  }
+  addBatch();
+  button.addEventListener('click', function () {
+    setTimeout(addBatch, 120);
+  });
+})();
+</script>
+</body></html>"""
+DOUYIN_SCROLL_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;font:14px/1.5 sans-serif}
+#videoSideCard{position:fixed;right:0;top:60px;width:320px}
+.semi-tabs-bar{display:flex;gap:8px}
+.dy-mix-item{height:32px;line-height:32px}
+#dy-mix-list{max-height:80px;overflow-y:auto}
+</style></head><body>
+<div id="videoSideCard">
+  <div class="semi-tabs">
+    <div class="semi-tabs-bar" role="tablist">
+      <div class="semi-tabs-tab" role="tab">评论</div>
+      <div class="semi-tabs-tab semi-tabs-tab-active" id="dy-mix-tab" role="tab" aria-selected="true">合集</div>
+    </div>
+    <div class="semi-tabs-content">
+      <div class="semi-tabs-pane semi-tabs-pane-active" id="dy-mix-pane" role="tabpanel">
+        <div data-e2e="aweme-mix" id="dy-mix-root">
+          <div data-e2e="cover-age-title-container">
+            <h2>合集 · 滚动加载合集</h2>
+            <div>100万次播放 · 更新至第6集</div>
+          </div>
+          <div id="dy-mix-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  var list = document.getElementById('dy-mix-list');
+  var shown = 0;
+  var fetching = false;
+  function addBatch() {
+    var end = Math.min(shown + 3, 6);
+    while (shown < end) {
+      shown++;
+      var row = document.createElement('div');
+      row.className = 'dy-mix-item';
+      row.innerHTML = '<span>第' + shown + '集 滚动加载测试</span>' +
+        '<span class="dy-mix-duration">05:50</span><span class="dy-mix-like">2503</span>';
+      list.appendChild(row);
+    }
+    fetching = false;
+  }
+  addBatch();
+  list.addEventListener('scroll', function () {
+    if (fetching || shown >= 6) return;
+    if (list.scrollTop + list.clientHeight >= list.scrollHeight - 8) {
+      fetching = true;
+      setTimeout(addBatch, 80);
+    }
+  });
+})();
+</script>
+</body></html>"""
+
+DOUYIN_LONG_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;font:14px/1.5 sans-serif}
+#videoSideCard{position:fixed;right:0;top:60px;width:320px}
+.semi-tabs-bar{display:flex;gap:8px}
+#dy-mix-list{max-height:220px;overflow-y:auto;margin:0;padding:0;list-style:none}
+.dy-mix-item{height:36px;line-height:36px}
+</style></head><body>
+<div id="videoSideCard">
+  <div class="semi-tabs">
+    <div class="semi-tabs-bar" role="tablist">
+      <div class="semi-tabs-tab" role="tab">评论</div>
+      <div class="semi-tabs-tab semi-tabs-tab-active" id="dy-mix-tab" role="tab" aria-selected="true">合集</div>
+    </div>
+    <div class="semi-tabs-content">
+      <div class="semi-tabs-pane semi-tabs-pane-active" id="dy-mix-pane" role="tabpanel">
+        <div data-e2e="aweme-mix" id="dy-mix-root">
+          <div data-e2e="cover-age-title-container">
+            <h2>合集 · 长合集测试</h2>
+            <div>100万次播放 · 更新至第21集</div>
+          </div>
+          <ul id="dy-mix-list"></ul>
+          <button id="dy-load-more" type="button">点击加载更多</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  var list = document.getElementById('dy-mix-list');
+  var button = document.getElementById('dy-load-more');
+  var shown = 0;
+  var loading = false;
+  function addBatch() {
+    var end = Math.min(shown + 5, 21);
+    while (shown < end) {
+      shown++;
+      var li = document.createElement('li');
+      li.className = 'dy-mix-item';
+      li.innerHTML = '<a href="/video/' + (2000 + shown) + '">第' + shown +
+        '集 长合集测试 第' + shown + '话</a>';
+      list.appendChild(li);
+    }
+  }
+  function refresh() {
+    button.style.display = shown >= 21 ? 'none' : '';
+    button.textContent = loading ? '加载中...' : '点击加载更多';
+  }
+  addBatch();
+  refresh();
+  button.addEventListener('click', function () {
+    if (loading || shown >= 21) return;
+    loading = true;
+    refresh();
+    setTimeout(function () {
+      addBatch();
+      loading = false;
+      refresh();
+    }, 220);
+  });
+})();
+</script>
 </body></html>"""
 
 BT_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
@@ -965,6 +1169,8 @@ with sync_playwright() as p:
                 headerWidth: Math.round(header.width),
                 aiIcon: getComputedStyle(document.getElementById('dy-ai-icon-tab')).display,
                 aiText: getComputedStyle(document.getElementById('dy-ai-text-tab')).display,
+                relatedTab: getComputedStyle(document.getElementById('dy-related-tab')).display,
+                relatedAlone: getComputedStyle(document.getElementById('dy-related-alone')).display,
                 keptTabs: ['dy-works-tab', 'dy-comment-tab', 'dy-mix-tab', 'dy-works-tab2']
                   .map(id => getComputedStyle(document.getElementById(id)).display),
                 topPromo: ['diamond', 'client', 'wallpaper'].map(
@@ -975,10 +1181,12 @@ with sync_playwright() as p:
                   document.getElementById('dy-download-promo')).display
               };
             }""")
-            check("H2 抖音默认：隐藏整个左侧导航栏与右侧 AI 标签，保留其余标签及推广隐藏",
+            check("H2 抖音默认：隐藏整个左侧导航栏、右侧 AI 与合集视频「相关推荐」标签，保留其余标签及推广隐藏",
                   dy_state["sideDisplay"] == "none" and dy_state["sideWidth"] == 0
                   and dy_state["headerLeft"] == 0 and dy_state["headerWidth"] == 1280
                   and dy_state["aiIcon"] == "none" and dy_state["aiText"] == "none"
+                  and dy_state["relatedTab"] == "none"
+                  and dy_state["relatedAlone"] != "none"
                   and all(d != "none" for d in dy_state["keptTabs"])
                   and all(d == "none" for d in dy_state["topPromo"])
                   and all(d != "none" for d in dy_state["topKept"])
@@ -1100,21 +1308,25 @@ with sync_playwright() as p:
                 side: getComputedStyle(document.getElementById('dy-side')).display,
                 aiIcon: getComputedStyle(document.getElementById('dy-ai-icon-tab')).display,
                 aiText: getComputedStyle(document.getElementById('dy-ai-text-tab')).display,
+                relatedTab: getComputedStyle(document.getElementById('dy-related-tab')).display,
                 promo: ['diamond', 'client', 'wallpaper'].map(
                   id => getComputedStyle(document.getElementById('dy-top-' + id)).display),
                 download: getComputedStyle(
                   document.getElementById('dy-download-promo')).display,
                 hasStyle: !!document.getElementById('wb-dy-wide-style'),
-                quickNav: !!document.getElementById('wb-dy-quick-nav')
+                quickNav: !!document.getElementById('wb-dy-quick-nav'),
+                mixToolbar: !!document.getElementById('wb-dy-mix-toolbar')
               };
             }""")
-            check("H4 抖音模块关闭：移除样式并恢复全部入口与推广区域",
+            check("H4 抖音模块关闭：移除样式并恢复全部入口、相关推荐标签与推广区域",
                   all(d != "none" for d in restore["rows"])
                   and restore["side"] != "none"
                   and restore["aiIcon"] != "none" and restore["aiText"] != "none"
+                  and restore["relatedTab"] != "none"
                   and all(d != "none" for d in restore["promo"])
                   and restore["download"] != "none"
-                  and not restore["hasStyle"] and not restore["quickNav"],
+                  and not restore["hasStyle"] and not restore["quickNav"]
+                  and not restore["mixToolbar"],
                   restore)
             ctx.close()
 
@@ -1183,6 +1395,512 @@ with sync_playwright() as p:
             check("H7 抖音专版：douyin.com 子域名同样生效",
                   live_hidden["side"] == "none" and live_hidden["ai"] == "none",
                   live_hidden)
+            ctx.close()
+
+            ctx, pg = open_page(browser, "www.douyin.com", DOUYIN_HTML, DOUYIN,
+                                path="/video/1044")
+            mix_ui = pg.evaluate("""() => {
+              const bar = document.getElementById('wb-dy-mix-toolbar');
+              if (!bar) return null;
+              const input = document.getElementById('wb-dy-mix-search');
+              const top = document.getElementById('wb-dy-mix-top');
+              const current = document.getElementById('wb-dy-mix-current');
+              const header = document.querySelector('#dy-mix-root [data-e2e="cover-age-title-container"]');
+              const list = document.getElementById('dy-mix-list');
+              const br = bar.getBoundingClientRect();
+              const hr = header ? header.getBoundingClientRect() : null;
+              const lr = list ? list.getBoundingClientRect() : null;
+              return {
+                parentIsBody: bar.parentElement === document.body,
+                placeholder: input && input.placeholder,
+                topLabel: top && top.textContent.trim(),
+                topIcon: !!(top && top.querySelector('svg')),
+                currentLabel: current && current.textContent.trim(),
+                currentIcon: !!(current && current.querySelector('svg')),
+                belowHeader: !!(hr && br.top >= hr.bottom - 1),
+                withinListWidth: !!(lr && br.left >= lr.left - 1 && br.right <= lr.right + 1),
+                listPad: list ? (parseFloat(getComputedStyle(list).paddingTop) || 0) : 0,
+                barHeight: br.height,
+                visible: getComputedStyle(bar).display !== 'none',
+                positioned: !!(list && list.scrollTop > 0),
+                position: getComputedStyle(bar).position,
+                items: document.querySelectorAll('#dy-mix-list .dy-mix-item').length,
+                countHidden: document.getElementById('wb-dy-mix-count').hidden
+              };
+            }""")
+            check("H8 抖音合集工具条：body 固定悬浮层贴在列表顶部并有留白，默认定位当前播放条目",
+                  mix_ui is not None and mix_ui["parentIsBody"]
+                  and mix_ui["placeholder"] == "搜索合集..."
+                  and mix_ui["topLabel"] == "顶部" and mix_ui["topIcon"]
+                  and mix_ui["currentLabel"] == "当前" and mix_ui["currentIcon"]
+                  and mix_ui["belowHeader"] and mix_ui["withinListWidth"]
+                  and mix_ui["listPad"] >= mix_ui["barHeight"] - 1
+                  and mix_ui["visible"] and mix_ui["positioned"]
+                  and mix_ui["position"] == "fixed"
+                  and mix_ui["items"] == 6 and mix_ui["countHidden"],
+                  mix_ui)
+
+            pg.fill("#wb-dy-mix-search", "第44集")
+            search_hit = pg.evaluate("""() => ({
+              visible: Array.from(document.querySelectorAll('#dy-mix-list .dy-mix-item'))
+                .filter(el => getComputedStyle(el).display !== 'none')
+                .map(el => el.textContent.trim()),
+              count: document.getElementById('wb-dy-mix-count').textContent,
+              countHidden: document.getElementById('wb-dy-mix-count').hidden,
+              clearHidden: document.getElementById('wb-dy-mix-clear').hidden
+            })""")
+            pg.fill("#wb-dy-mix-search", "不存在的剧集")
+            search_miss = pg.evaluate("""() => ({
+              visible: Array.from(document.querySelectorAll('#dy-mix-list .dy-mix-item'))
+                .filter(el => getComputedStyle(el).display !== 'none').length,
+              count: document.getElementById('wb-dy-mix-count').textContent
+            })""")
+            pg.click("#wb-dy-mix-clear")
+            search_clear = pg.evaluate("""() => ({
+              visible: Array.from(document.querySelectorAll('#dy-mix-list .dy-mix-item'))
+                .filter(el => getComputedStyle(el).display !== 'none').length,
+              hiddenAttrs: document.querySelectorAll('[data-wb-dy-mix-hidden]').length,
+              countHidden: document.getElementById('wb-dy-mix-count').hidden,
+              clearHidden: document.getElementById('wb-dy-mix-clear').hidden
+            })""")
+            check("H9 抖音合集搜索：关键词过滤条目并显示命中计数，无匹配提示，清空后恢复全部条目",
+                  search_hit["visible"] == ["第44集 雍正王朝 大结局前篇"]
+                  and search_hit["count"] == "1/6" and not search_hit["countHidden"]
+                  and not search_hit["clearHidden"]
+                  and search_miss["visible"] == 0 and search_miss["count"] == "无匹配"
+                  and search_clear["visible"] == 6 and search_clear["hiddenAttrs"] == 0
+                  and search_clear["countHidden"] and search_clear["clearHidden"],
+                  [search_hit, search_miss, search_clear])
+
+            before_top = pg.evaluate("""() => {
+              const list = document.getElementById('dy-mix-list');
+              list.scrollTop = 80;
+              return { top: list.scrollTop, sh: list.scrollHeight, ch: list.clientHeight };
+            }""")
+            pg.click("#wb-dy-mix-top")
+            after_top = pg.evaluate(
+                "() => document.getElementById('dy-mix-list').scrollTop")
+            check("H10 抖音合集回到顶部：点击按钮把合集滚动容器归零",
+                  before_top["sh"] > before_top["ch"] and before_top["top"] > 0
+                  and after_top == 0,
+                  {"before": before_top, "after": after_top})
+
+            pg.evaluate(
+                "() => { document.getElementById('dy-mix-list').scrollTop = 0; }")
+            pg.click("#wb-dy-mix-current")
+            current_scroll = pg.evaluate(
+                "() => document.getElementById('dy-mix-list').scrollTop")
+            check("H10b 抖音合集定位当前播放：点击「当前」按钮把当前播放条目滚入可视区",
+                  current_scroll > 0, {"scrollTop": current_scroll})
+            ctx.close()
+
+            cfg = copy.deepcopy(DEFAULT_CONFIG)
+            cfg["modules"]["douyinWide"]["hideRightRelated"] = False
+            cfg["modules"]["douyinWide"]["mixTools"] = False
+            ctx, pg = open_page(browser, "www.douyin.com", DOUYIN_HTML, DOUYIN, cfg,
+                                path="/video/1044")
+            mix_off = pg.evaluate("""() => ({
+              related: getComputedStyle(document.getElementById('dy-related-tab')).display,
+              bar: !!document.getElementById('wb-dy-mix-toolbar'),
+              hiddenAttrs: document.querySelectorAll('[data-wb-dy-mix-hidden]').length
+            })""")
+            check("H11 抖音关闭相关推荐隐藏与合集工具后：相关推荐标签与合集列表恢复原样",
+                  mix_off["related"] != "none" and not mix_off["bar"]
+                  and mix_off["hiddenAttrs"] == 0,
+                  mix_off)
+            ctx.close()
+
+            ctx, pg = open_page(browser, "www.douyin.com", DOUYIN_NO_E2E_HTML, DOUYIN,
+                                path="/video/1044")
+            fallback = pg.evaluate("""() => {
+              const bar = document.getElementById('wb-dy-mix-toolbar');
+              const list = document.getElementById('dy-mix-list');
+              if (!bar) return null;
+              return {
+                parentIsBody: bar.parentElement === document.body,
+                sticky: getComputedStyle(bar).position,
+                items: document.querySelectorAll('#dy-mix-list .dy-mix-item').length
+              };
+            }""")
+            pg.fill("#wb-dy-mix-search", "第2集")
+            fallback_hit = pg.evaluate("""() => ({
+              visible: Array.from(document.querySelectorAll('#dy-mix-list .dy-mix-item'))
+                .filter(el => getComputedStyle(el).display !== 'none')
+                .map(el => el.textContent.trim()),
+              count: document.getElementById('wb-dy-mix-count').textContent
+            })""")
+            pg.click("#wb-dy-mix-clear")
+            fallback_top = pg.evaluate("""() => {
+              const list = document.getElementById('dy-mix-list');
+              list.scrollTop = 60;
+              document.getElementById('wb-dy-mix-top').click();
+              return list.scrollTop;
+            }""")
+            check("H12 抖音合集工具：没有 aweme-mix 标记的新版面板仍能识别列表、搜索与回到顶部",
+                  fallback is not None and fallback["parentIsBody"]
+                  and fallback["sticky"] == "fixed" and fallback["items"] == 6
+                  and fallback_hit["visible"] == ["第2集 雍正王朝 九子夺嫡"]
+                  and fallback_hit["count"] == "1/6" and fallback_top == 0,
+                  [fallback, fallback_hit, fallback_top])
+            ctx.close()
+
+            ctx, pg = open_page(browser, "www.douyin.com", DOUYIN_NO_ANCHOR_HTML, DOUYIN,
+                                path="/video/1044")
+            no_anchor = pg.evaluate("""() => {
+              const bar = document.getElementById('wb-dy-mix-toolbar');
+              return {
+                bar: !!bar,
+                parentIsBody: !!bar && bar.parentElement === document.body,
+                items: document.querySelectorAll('#dy-mix-list .dy-mix-item').length
+              };
+            }""")
+            pg.fill("#wb-dy-mix-search", "第3集")
+            no_anchor_hit = pg.evaluate("""() => ({
+              visible: Array.from(document.querySelectorAll('#dy-mix-list .dy-mix-item'))
+                .filter(el => getComputedStyle(el).display !== 'none')
+                .map(el => el.textContent.trim()),
+              count: document.getElementById('wb-dy-mix-count').textContent
+            })""")
+            check("H13 抖音合集工具：条目没有视频链接的新版列表按剧集文本与缩略图识别并过滤",
+                  no_anchor["bar"] and no_anchor["parentIsBody"]
+                  and no_anchor["items"] == 6
+                  and no_anchor_hit["visible"] == ["第3集 雍正王朝 江南赈灾"]
+                  and no_anchor_hit["count"] == "1/6",
+                  [no_anchor, no_anchor_hit])
+            ctx.close()
+
+            ctx, pg = open_page(browser, "www.douyin.com", DOUYIN_HTML, DOUYIN,
+                                path="/video/1044")
+            pg.evaluate("""() => {
+              window.__dySiteKeys = [];
+              document.addEventListener('mousedown', function (e) {
+                if (e.target && e.target.id === 'wb-dy-mix-search') e.preventDefault();
+              }, true);
+              document.addEventListener('keydown', function (e) {
+                window.__dySiteKeys.push(e.key);
+                e.preventDefault();
+              });
+            }""")
+            pg.click("#wb-dy-mix-search")
+            pg.keyboard.type("44")
+            typing = pg.evaluate("""() => ({
+              value: document.getElementById('wb-dy-mix-search').value,
+              focused: document.activeElement === document.getElementById('wb-dy-mix-search'),
+              siteKeys: window.__dySiteKeys,
+              visible: Array.from(document.querySelectorAll('#dy-mix-list .dy-mix-item'))
+                .filter(el => getComputedStyle(el).display !== 'none')
+                .map(el => el.textContent.trim()),
+              count: document.getElementById('wb-dy-mix-count').textContent
+            })""")
+            check("H14 抖音合集搜索：站点拦截鼠标 / 键盘事件时输入框仍可聚焦输入并过滤",
+                  typing["value"] == "44" and typing["focused"]
+                  and typing["siteKeys"] == []
+                  and typing["visible"] == ["第44集 雍正王朝 大结局前篇"]
+                  and typing["count"] == "1/6",
+                  typing)
+            ctx.close()
+
+            ctx, pg = open_page(browser, "www.douyin.com", DOUYIN_MORE_HTML, DOUYIN,
+                                path="/video/1017")
+            pg.click("#wb-dy-mix-search")
+            pg.keyboard.type("第10集")
+            pg.wait_for_function(
+                "() => document.querySelectorAll('#dy-mix-list .dy-mix-item').length === 10"
+                " && document.getElementById('wb-dy-mix-count').textContent === '1/10'",
+                timeout=5000,
+            )
+            loaded_all = pg.evaluate("""() => {
+              const bar = document.getElementById('wb-dy-mix-toolbar');
+              return {
+                total: document.querySelectorAll('#dy-mix-list .dy-mix-item').length,
+                visible: Array.from(document.querySelectorAll('#dy-mix-list .dy-mix-item'))
+                  .filter(el => getComputedStyle(el).display !== 'none')
+                  .map(el => el.textContent.trim()),
+                count: document.getElementById('wb-dy-mix-count').textContent,
+                loading: bar.getAttribute('data-wb-dy-mix-loading'),
+                value: document.getElementById('wb-dy-mix-search').value
+              };
+            }""")
+            check("H15 抖音合集搜索：自动分批加载完整合集后匹配未在首屏展示的剧集",
+                  loaded_all["total"] == 10
+                  and loaded_all["visible"] == ["第10集 测试合集 第10话"]
+                  and loaded_all["count"] == "1/10"
+                  and loaded_all["loading"] is None
+                  and loaded_all["value"] == "第10集",
+                  loaded_all)
+            ctx.close()
+
+            ctx, pg = open_page(browser, "www.douyin.com", DOUYIN_SCROLL_HTML, DOUYIN,
+                                path="/video/1005")
+            pg.click("#wb-dy-mix-search")
+            pg.keyboard.type("50")
+            pg.wait_for_function(
+                "() => document.querySelectorAll('#dy-mix-list .dy-mix-item').length === 6"
+                " && document.getElementById('wb-dy-mix-count').textContent === '无匹配'",
+                timeout=6000,
+            )
+            meta_result = pg.evaluate("""() => {
+              const bar = document.getElementById('wb-dy-mix-toolbar');
+              return {
+                total: document.querySelectorAll('#dy-mix-list .dy-mix-item').length,
+                visible: Array.from(document.querySelectorAll('#dy-mix-list .dy-mix-item'))
+                  .filter(el => getComputedStyle(el).display !== 'none').length,
+                count: document.getElementById('wb-dy-mix-count').textContent,
+                loading: bar.getAttribute('data-wb-dy-mix-loading')
+              };
+            }""")
+            pg.click("#wb-dy-mix-clear")
+            pg.keyboard.type("第6集")
+            pg.wait_for_timeout(150)
+            scroll_hit = pg.evaluate("""() => ({
+              visible: Array.from(document.querySelectorAll('#dy-mix-list .dy-mix-item'))
+                .filter(el => getComputedStyle(el).display !== 'none')
+                .map(el => el.textContent.trim()),
+              count: document.getElementById('wb-dy-mix-count').textContent
+            })""")
+            check("H16 抖音合集搜索：滚动到底自动加载后续剧集，且忽略时长 / 点赞数避免误匹配",
+                  meta_result["total"] == 6 and meta_result["visible"] == 0
+                  and meta_result["count"] == "无匹配" and meta_result["loading"] is None
+                  and scroll_hit["visible"] == ["第6集 滚动加载测试05:502503"]
+                  and scroll_hit["count"] == "1/6",
+                  [meta_result, scroll_hit])
+            ctx.close()
+
+            ctx, pg = open_page(browser, "www.douyin.com", DOUYIN_SCROLL_HTML, DOUYIN,
+                                path="/video/1005")
+            pg.wait_for_function(
+                "() => document.querySelectorAll('#dy-mix-list .dy-mix-item').length === 6",
+                timeout=6000,
+            )
+            prefetch = pg.evaluate("""() => {
+              const bar = document.getElementById('wb-dy-mix-toolbar');
+              const list = document.getElementById('dy-mix-list');
+              const input = document.getElementById('wb-dy-mix-search');
+              return {
+                total: document.querySelectorAll('#dy-mix-list .dy-mix-item').length,
+                inputValue: input.value,
+                focused: document.activeElement === input,
+                loading: bar.getAttribute('data-wb-dy-mix-loading'),
+                countHidden: document.getElementById('wb-dy-mix-count').hidden,
+                scrollTop: list.scrollTop
+              };
+            }""")
+            pg.click("#wb-dy-mix-search")
+            pg.keyboard.type("第6集")
+            pg.wait_for_timeout(80)
+            prefetch_search = pg.evaluate("""() => ({
+              visible: Array.from(document.querySelectorAll('#dy-mix-list .dy-mix-item'))
+                .filter(el => getComputedStyle(el).display !== 'none')
+                .map(el => el.textContent.trim()),
+              count: document.getElementById('wb-dy-mix-count').textContent,
+              loading: document.getElementById('wb-dy-mix-toolbar')
+                .getAttribute('data-wb-dy-mix-loading')
+            })""")
+            check("H17 抖音合集后台静默预加载：进入合集自动加载完整列表且不显示加载状态、不改变滚动位置",
+                  prefetch["total"] == 6 and prefetch["inputValue"] == ""
+                  and not prefetch["focused"] and prefetch["loading"] is None
+                  and prefetch["countHidden"] and prefetch["scrollTop"] == 0
+                  and prefetch_search["visible"] == ["第6集 滚动加载测试05:502503"]
+                  and prefetch_search["count"] == "1/6"
+                  and prefetch_search["loading"] is None,
+                  [prefetch, prefetch_search])
+            ctx.close()
+
+            ctx, pg = open_page(browser, "www.douyin.com", DOUYIN_LONG_HTML, DOUYIN,
+                                path="/video/2001")
+            pg.click("#wb-dy-mix-search")
+            pg.keyboard.type("第21集")
+            pg.wait_for_function(
+                "() => document.querySelectorAll('#dy-mix-list .dy-mix-item').length === 21"
+                " && document.getElementById('wb-dy-mix-count').textContent === '1/21'",
+                timeout=10000,
+            )
+            long_result = pg.evaluate("""() => {
+              const bar = document.getElementById('wb-dy-mix-toolbar');
+              const list = document.getElementById('dy-mix-list');
+              const input = document.getElementById('wb-dy-mix-search');
+              return {
+                items: list.children.length,
+                visible: Array.from(list.querySelectorAll('.dy-mix-item'))
+                  .filter(el => getComputedStyle(el).display !== 'none')
+                  .map(el => el.textContent.trim()),
+                count: document.getElementById('wb-dy-mix-count').textContent,
+                loading: bar.getAttribute('data-wb-dy-mix-loading'),
+                listLoading: list.getAttribute('data-wb-dy-mix-list-loading'),
+                listVisibility: getComputedStyle(list).visibility,
+                value: input.value,
+                focused: document.activeElement === input,
+                scrollTop: list.scrollTop,
+                pageScroll: window.scrollY
+              };
+            }""")
+            check("H19 抖音合集多批慢加载：按钮加载中隐藏且预加载未完成时搜索，仍静默加载完整 21 集并命中末集",
+                  long_result["items"] == 21
+                  and long_result["visible"] == ["第21集 长合集测试 第21话"]
+                  and long_result["count"] == "1/21"
+                  and long_result["loading"] is None
+                  and long_result["listLoading"] is None
+                  and long_result["listVisibility"] == "visible"
+                  and long_result["value"] == "第21集"
+                  and long_result["focused"]
+                  and long_result["scrollTop"] == 0
+                  and long_result["pageScroll"] == 0,
+                  long_result)
+            ctx.close()
+
+            cfg_off = copy.deepcopy(DEFAULT_CONFIG)
+            cfg_off["modules"]["douyinWide"]["prefetchMix"] = False
+            ctx, pg = open_page(browser, "www.douyin.com", DOUYIN_MORE_HTML, DOUYIN,
+                                cfg_off, path="/video/1017")
+            pg.wait_for_timeout(700)
+            no_prefetch = pg.evaluate("""() => ({
+              items: document.querySelectorAll('#dy-mix-list .dy-mix-item').length,
+              btn: !!document.getElementById('dy-load-more')
+            })""")
+            pg.click("#wb-dy-mix-search")
+            pg.keyboard.type("第10集")
+            pg.wait_for_function(
+                "() => document.querySelectorAll('#dy-mix-list .dy-mix-item').length === 10"
+                " && document.getElementById('wb-dy-mix-count').textContent === '1/10'",
+                timeout=8000,
+            )
+            search_still_loads = pg.evaluate("""() => ({
+              items: document.querySelectorAll('#dy-mix-list .dy-mix-item').length,
+              count: document.getElementById('wb-dy-mix-count').textContent,
+              loading: document.getElementById('wb-dy-mix-toolbar')
+                .getAttribute('data-wb-dy-mix-loading')
+            })""")
+            check("H20 抖音合集关闭后台预加载：进入合集不自动拉取，输入搜索时仍按需加载完整合集",
+                  no_prefetch["items"] == 3 and no_prefetch["btn"]
+                  and search_still_loads["items"] == 10
+                  and search_still_loads["count"] == "1/10"
+                  and search_still_loads["loading"] is None,
+                  [no_prefetch, search_still_loads])
+            ctx.close()
+
+            ctx, pg = open_page(browser, "www.douyin.com", DOUYIN_HTML, DOUYIN,
+                                path="/video/1044")
+            ime_state = pg.evaluate("""() => {
+              const input = document.getElementById('wb-dy-mix-search');
+              input.focus();
+              input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+              input.value = '44';
+              input.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }));
+              return null;
+            }""")
+            ime_mid = pg.evaluate("""() => ({
+              visible: Array.from(document.querySelectorAll('#dy-mix-list .dy-mix-item'))
+                .filter(el => getComputedStyle(el).display !== 'none').length,
+              countHidden: document.getElementById('wb-dy-mix-count').hidden
+            })""")
+            pg.evaluate("""() => {
+              const input = document.getElementById('wb-dy-mix-search');
+              input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '44' }));
+            }""")
+            ime_done = pg.evaluate("""() => ({
+              visible: Array.from(document.querySelectorAll('#dy-mix-list .dy-mix-item'))
+                .filter(el => getComputedStyle(el).display !== 'none')
+                .map(el => el.textContent.trim()),
+              count: document.getElementById('wb-dy-mix-count').textContent
+            })""")
+            check("H21 抖音合集输入法组合输入：拼音过程中不触发过滤，compositionend 后再应用关键词",
+                  ime_mid["visible"] == 6 and ime_mid["countHidden"]
+                  and ime_done["visible"] == ["第44集 雍正王朝 大结局前篇"]
+                  and ime_done["count"] == "1/6",
+                  [ime_mid, ime_done])
+            pg.fill("#wb-dy-mix-search", "第四十四集")
+            pg.wait_for_timeout(80)
+            cn_hit = pg.evaluate("""() => ({
+              visible: Array.from(document.querySelectorAll('#dy-mix-list .dy-mix-item'))
+                .filter(el => getComputedStyle(el).display !== 'none')
+                .map(el => el.textContent.trim()),
+              count: document.getElementById('wb-dy-mix-count').textContent
+            })""")
+            pg.fill("#wb-dy-mix-search", "４４")
+            pg.wait_for_timeout(80)
+            fullwidth_hit = pg.evaluate("""() => ({
+              visible: Array.from(document.querySelectorAll('#dy-mix-list .dy-mix-item'))
+                .filter(el => getComputedStyle(el).display !== 'none')
+                .map(el => el.textContent.trim()),
+              count: document.getElementById('wb-dy-mix-count').textContent
+            })""")
+            check("H22 抖音合集搜索归一：支持中文数字「第四十四集」与全角数字「４４」匹配第44集",
+                  cn_hit["visible"] == ["第44集 雍正王朝 大结局前篇"]
+                  and cn_hit["count"] == "1/6"
+                  and fullwidth_hit["visible"] == ["第44集 雍正王朝 大结局前篇"]
+                  and fullwidth_hit["count"] == "1/6",
+                  [cn_hit, fullwidth_hit])
+            ctx.close()
+
+            ctx, pg = open_page(browser, "www.douyin.com", DOUYIN_HTML, DOUYIN,
+                                path="/video/1044")
+            pg.evaluate("""() => {
+              const fsRoot = document.createElement('div');
+              fsRoot.id = 'dy-fs-root';
+              fsRoot.style.cssText = 'position:fixed;inset:0;background:#000';
+              document.body.appendChild(fsRoot);
+              window.__fsEl = fsRoot;
+              Object.defineProperty(document, 'fullscreenElement', {
+                configurable: true,
+                get: () => window.__fsEl || null
+              });
+              document.dispatchEvent(new Event('fullscreenchange'));
+            }""")
+            fs_container = pg.evaluate("""() => {
+              const bar = document.getElementById('wb-dy-mix-toolbar');
+              return { parent: bar && bar.parentElement && bar.parentElement.id,
+                display: bar && getComputedStyle(bar).display };
+            }""")
+            pg.evaluate("""() => {
+              window.__fsEl = document.createElement('video');
+              document.dispatchEvent(new Event('fullscreenchange'));
+            }""")
+            fs_video = pg.evaluate(
+                "() => getComputedStyle(document.getElementById('wb-dy-mix-toolbar')).display")
+            pg.evaluate("""() => {
+              window.__fsEl = null;
+              document.dispatchEvent(new Event('fullscreenchange'));
+            }""")
+            fs_exit = pg.evaluate("""() => {
+              const bar = document.getElementById('wb-dy-mix-toolbar');
+              return { parent: bar && bar.parentElement && bar.parentElement.tagName,
+                display: bar && getComputedStyle(bar).display };
+            }""")
+            check("H23 抖音合集全屏兼容：容器全屏时工具条挂到全屏元素内，视频全屏时隐藏，退出后恢复 body 显示",
+                  fs_container["parent"] == "dy-fs-root"
+                  and fs_container["display"] == "flex"
+                  and fs_video == "none"
+                  and fs_exit["parent"] == "BODY"
+                  and fs_exit["display"] == "flex",
+                  [fs_container, fs_video, fs_exit])
+            ctx.close()
+
+            ctx, pg = open_page(browser, "www.douyin.com", DOUYIN_H3_HTML, DOUYIN,
+                                path="/video/1044")
+            h3_place = pg.evaluate("""() => {
+              const bar = document.getElementById('wb-dy-mix-toolbar');
+              const list = document.getElementById('dy-mix-list');
+              const root = document.getElementById('dy-mix-root');
+              const header = root && root.querySelector('[data-e2e="cover-age-title-container"]');
+              const br = bar ? bar.getBoundingClientRect() : null;
+              const hr = header ? header.getBoundingClientRect() : null;
+              const lr = list ? list.getBoundingClientRect() : null;
+              return {
+                parentIsBody: !!bar && bar.parentElement === document.body,
+                position: bar ? getComputedStyle(bar).position : '',
+                belowHeader: !!(br && hr && br.top >= hr.bottom - 1),
+                insideListArea: !!(br && lr && br.left >= lr.left - 1 && br.right <= lr.right + 1),
+                insideList: !!(list && list.contains(bar)),
+                listPad: list ? (parseFloat(getComputedStyle(list).paddingTop) || 0) : 0,
+                barHeight: br ? br.height : 0
+              };
+            }""")
+            check("H18 抖音合集工具条位置：条目标题使用 h3 时工具条仍浮在列表顶部且不进入列表 DOM",
+                  h3_place["parentIsBody"] and h3_place["position"] == "fixed"
+                  and h3_place["belowHeader"] and h3_place["insideListArea"]
+                  and not h3_place["insideList"]
+                  and h3_place["listPad"] >= h3_place["barHeight"] - 1,
+                  h3_place)
             ctx.close()
         except Exception as e:
             check("H 抖音专版流程", False, str(e))

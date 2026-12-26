@@ -21,12 +21,12 @@
 | `test-module-lifecycle.py` | 模块 activate / deactivate / disposer：开关切换时定时器、body 观察器、history 路由、播放器接管与样式真正撤销或恢复（含雪球单模块统一激活 / 还原、精简导航子开关、通用回到顶部独立生命周期） | 27 |
 | `test-mutation-filter.py` | `mutationRelevant` 相关性与忽略区域过滤：无关区域变更不触发调度，布局 / 导航 / 创作按钮变更仍派发 | 13 |
 | `test-ui-preferences.py` | 主题 auto / light / dark、`:focus-visible` 焦点轮廓、调试日志开关、面板保存越界数值修正与提示、单脚本面板筛选 / 折叠 / 搜索、通用回到顶部黑名单、配置导入大小 / 结构校验与 Esc 关闭 | 33 |
-| `test-platform-scripts.py` | 通用回到顶部与五个平台脚本独立初始化、只注册设置菜单、面板只含对应模块、平台效果生效（含抖音默认隐藏整个左侧导航并释放顶栏偏移、右侧面板隐藏 AI 标签（图标 / 文案 / 延迟渲染）、关闭整栏隐藏后左侧入口独立开关、推广入口隐藏与延迟渲染重扫、视频页清爽模式隐藏右侧栏并加宽播放器、子域名生效、模块关闭还原；B 站视频页隐藏右侧栏、标题 / UP 主行与视频区同宽并扩宽视频、默认宽度按视口 77% 居中、进入页面自动滚动到视频区顶部；新版 X 无 `data-testid` 布局隐藏侧栏与导航入口、72px 图标窄栏与 720 主栏整体居中、自定义主栏宽度、折叠 / 隐藏入口开关）、通用回到顶部与平台脚本独立宿主同页共存、通用诊断快照 `__wbDiag`、无异常 | 30 |
+| `test-platform-scripts.py` | 通用回到顶部与五个平台脚本独立初始化、只注册设置菜单、面板只含对应模块、平台效果生效（含抖音默认隐藏整个左侧导航并释放顶栏偏移、右侧面板隐藏 AI 标签（图标 / 文案 / 延迟渲染）、合集视频隐藏「相关推荐」标签而普通面板保留、关闭整栏隐藏后左侧入口独立开关、推广入口隐藏与延迟渲染重扫、视频页清爽模式隐藏纯推荐右侧栏并保留含合集面板的列、右侧合集工具条 body 固定悬浮层贴在标题下方并留白 / 默认定位当前播放条目 / 「当前」按钮定位 / 关键词搜索过滤与命中计数 / 无匹配提示 / 清空恢复 / 回到合集顶部、无 `aweme-mix` 标记面板兜底、无视频链接条目按背景缩略图与「第N集」文本识别、站点拦截鼠标与键盘事件时输入框仍可聚焦输入过滤、搜索自动分批加载完整合集后匹配未在首屏展示的剧集、滚动到底触发懒加载且忽略时长 / 点赞数避免误匹配、进入合集后台静默预加载完整列表且不改变滚动位置与焦点、多批慢加载按钮隐藏时仍全量加载并命中末集、关闭预加载后仅搜索按需加载、输入法组合输入不误触发、中文数字 / 全角数字归一、条目标题使用 h3 时工具条仍浮在列表顶部且不进入列表 DOM、容器全屏 / 视频全屏 / 退出全屏工具条挂载切换、关闭合集工具与相关推荐隐藏后还原、子域名生效、模块关闭还原；B 站视频页隐藏右侧栏、标题 / UP 主行与视频区同宽并扩宽视频、默认宽度按视口 77% 居中、进入页面自动滚动到视频区顶部；新版 X 无 `data-testid` 布局隐藏侧栏与导航入口、72px 图标窄栏与 720 主栏整体居中、自定义主栏宽度、折叠 / 隐藏入口开关）、通用回到顶部与平台脚本独立宿主同页共存、通用诊断快照 `__wbDiag`、无异常 | 62 |
 | `test-zhihu-filter.py` | 知乎页面净化与内容过滤：展开问题描述只点击一次、未登录弹窗移除与已登录不误伤、搜索净化与占位隐藏、高亮链接还原、站外直链解码与 `rel` 补齐、屏蔽用户 / 关键词 / 视频 / 文章 / 想法 / 盐选、关注页动态与热榜非问题条目、搜索推广卡片、评论关键词折叠与点击显示、列表面板设置保存 / 清空、停用模块还原原始属性、搜索页自动收起与两侧快捷收起、信息类型标签 / 问题作者与时间 / 完整发布时间 / 一键收起与悬浮评论关闭、关闭增强开关还原、无异常 | 21 |
 | `test-xueqiu-offset.py` | 雪球登录版内容容器负边距导致整体右偏的修复验证 | 6 |
 | `test-xueqiu.py` | 雪球专项：各页面类型版心宽度与按页覆盖、左侧导航分项开关与锚点改名兜底、阅读字号 / 行高、防跳顶（普通点击不抑制 / 回顶控件静默 / 非零落点部分回退 / 滚轮取消还原） | 14 |
-| `test-dom-snapshots.py` | 真实页面脱敏快照回归（`diagnostic/snapshots/*.json`）：注入平台专版脚本后校验个人主页头部 / 吸顶按钮、关注页导航不压 Logo、问题主列宽度、雪球侧栏隐藏与导航精简、B 站随机按钮、X 右侧栏隐藏与新版主栏宽度；无快照时自动跳过 | 按快照动态（每个快照 3–5 项） |
-| `test-visual-baselines.py` | 视觉几何基线：对 7 份真实快照采样关键元素矩形 / 可见性，与 `diagnostic/snapshots/visual-baseline.json` 按容差比对；`WB_UPDATE_VISUAL=1` 可更新基线 | 7（每个快照 1 项） |
+| `test-dom-snapshots.py` | 真实页面脱敏快照回归（`diagnostic/snapshots/*.json`）：注入平台专版脚本后校验个人主页头部 / 吸顶按钮、关注页导航不压 Logo、问题主列宽度、雪球侧栏隐藏与导航精简、B 站随机按钮、X 右侧栏隐藏与新版主栏宽度、抖音合集工具条固定层贴合标题 / 清爽模式保留合集栏 / 当前播放集定位；无快照时自动跳过 | 按快照动态（每个快照 3–5 项） |
+| `test-visual-baselines.py` | 视觉几何基线：对 8 份真实快照采样关键元素矩形 / 可见性，与 `diagnostic/snapshots/visual-baseline.json` 按容差比对；`WB_UPDATE_VISUAL=1` 可更新基线 | 8（每个快照 1 项） |
 
 运行方式（需要 Python 3 + `pip install playwright`，本机有 Chrome / Edge 时优先复用，否则用 Playwright 自带 Chromium）：
 
@@ -39,7 +39,7 @@ WB_SMOKE_BROWSER=webkit npm run test:browser    # 指定 WebKit
 ### 真实 DOM 快照夹具
 
 1. **先临时停用本用户脚本**（Tampermonkey 关闭本脚本，或使用已登录的无痕窗口），避免快照混入脚本自身注入的样式与改动。
-2. 在**已登录**浏览器打开目标页面（如知乎个人主页 `/people/...`、关注页 `/follow`、问题页 `/question/...`；雪球首页 / 个股页；B 站分P页；X 时间线），等待页面渲染稳定；需要吸顶状态时先滚动到目标位置。
+2. 在**已登录**浏览器打开目标页面（如知乎个人主页 `/people/...`、关注页 `/follow`、问题页 `/question/...`；雪球首页 / 个股页；B 站分P页；X 时间线；抖音视频页 `/video/...`），等待页面渲染稳定；需要吸顶状态时先滚动到目标位置。
 3. F12 → Console 粘贴 `live/capture-dom-snapshot.js` 全文回车，浏览器会下载 `snapshot-<kind>.json`。
 4. 把下载文件移动或重命名到 `diagnostic/snapshots/`（如 `zhihu-profile.json`、`zhihu-follow.json`），再重新启用脚本。
 5. 运行 `npm run test:browser`，`test-dom-snapshots.py` 会离线加载快照并校验真实结构下的脚本行为。
@@ -60,7 +60,7 @@ WB_SMOKE_BROWSER=webkit npm run test:browser    # 指定 WebKit
 | `test-scroll-guard.py` | 雪球真实页面复现「内容塌陷 → scrollTop 归零」，验证防自动跳顶还原位置（需 `patchright` + webpool） |
 | `xq-layout-probe.py` | 雪球页面布局探针：查看 `xueqiuWide` 的 CSS 命中了哪些元素、命中后高度变化（需 webpool） |
 | `xq-console-diagnostic.js` | 雪球个股页诊断：浏览器 F12 Console 粘贴执行，输出布局标记与命中链并复制到剪贴板 |
-| `capture-dom-snapshot.js` | 登录态下采集脱敏 DOM + CSS 快照（F12 Console 粘贴执行并下载 JSON），供 `diagnostic/snapshots/` 与 `smoke/test-dom-snapshots.py` 使用 |
+| `capture-dom-snapshot.js` | 登录态下采集脱敏 DOM + CSS 快照（F12 Console 粘贴执行并下载 JSON；支持知乎 / 雪球 / B 站 / X / 抖音），供 `diagnostic/snapshots/` 与 `smoke/test-dom-snapshots.py` 使用 |
 | `scroll-jump-trace.js` | 控制台追踪脚本：监控滚动位置归零来源，抓出触发自动跳顶的调用栈 |
 
 ## archive/

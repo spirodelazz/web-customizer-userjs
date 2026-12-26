@@ -1019,14 +1019,20 @@ test("biliWide 默认配置与 CSS：清爽 / 影院宽度自适应、原生外�
     "标题 / 信息行应在 72px 内垂直居中"
   );
   assert.ok(
-    clean.includes("#viewbox_report .video-info-title{height:24px!important;min-height:24px!important;}") &&
-      clean.includes(".video-title{font-size:18px!important;line-height:24px!important;font-weight:600!important;}"),
+    clean.includes(
+      "#viewbox_report .video-info-title{height:24px!important;min-height:24px!important;}"
+    ) &&
+      clean.includes(
+        ".video-title{font-size:18px!important;line-height:24px!important;font-weight:600!important;}"
+      ),
     "标题容器高度应与单行标题一致"
   );
 
   // 合集浮层：卡片化、细滚动条、响应式头部与紧凑条目
   assert.ok(
-    clean.includes("border:1px solid var(--line_regular,rgba(0,0,0,.08))!important;border-radius:12px!important;"),
+    clean.includes(
+      "border:1px solid var(--line_regular,rgba(0,0,0,.08))!important;border-radius:12px!important;"
+    ),
     "合集浮层应有轻量边框与圆角"
   );
   assert.ok(
@@ -1039,29 +1045,40 @@ test("biliWide 默认配置与 CSS：清爽 / 影院宽度自适应、原生外�
     "合集浮层应声明容器查询以适配窄栏"
   );
   assert.ok(
-    clean.includes(".video-pod__header .header-top{display:flex!important;align-items:center!important;") &&
-      clean.includes(".video-pod__header .header-bottom{display:flex!important;flex-wrap:wrap!important;") &&
+    clean.includes(
+      ".video-pod__header .header-top{display:flex!important;align-items:center!important;"
+    ) &&
+      clean.includes(
+        ".video-pod__header .header-bottom{display:flex!important;flex-wrap:wrap!important;"
+      ) &&
       clean.includes(".header-bottom .left .total-view{") &&
       clean.includes("white-space:nowrap!important;flex-shrink:0!important;"),
     "合集头部两行应使用 flex 布局且播放量不竖排换行"
   );
   assert.ok(
     clean.includes(".video-pod__header .view-mode:not(.wb-shuffle-btn){display:none!important;}") &&
-      clean.includes(".video-pod__header:not(:has(.header-bottom)) .header-top{padding-bottom:10px!important;"),
+      clean.includes(
+        ".video-pod__header:not(:has(.header-bottom)) .header-top{padding-bottom:10px!important;"
+      ),
     "多 P 视频选集应隐藏原生视图切换图标，并给只有一行的头部补分隔线"
   );
   assert.ok(
-    clean.includes(".header-bottom .right .subscribe-btn{width:auto!important;min-width:0!important;") &&
-      clean.includes("white-space:nowrap!important;"),
+    clean.includes(
+      ".header-bottom .right .subscribe-btn{width:auto!important;min-width:0!important;"
+    ) && clean.includes("white-space:nowrap!important;"),
     "订阅按钮应自适应内容并禁止文字换行"
   );
   assert.ok(
     clean.includes("@container wb-bili-pod (max-width:165px){") &&
-      clean.includes(".video-pod__header .wb-shuffle-btn .wb-shuffle-text{display:none!important;}"),
+      clean.includes(
+        ".video-pod__header .wb-shuffle-btn .wb-shuffle-text{display:none!important;}"
+      ),
     "窄面板下随机播放与简介应缩成图标"
   );
   assert.ok(
-    clean.includes(".video-pod__item .simple-base-item{display:flex!important;align-items:center!important;") &&
+    clean.includes(
+      ".video-pod__item .simple-base-item{display:flex!important;align-items:center!important;"
+    ) &&
       clean.includes("min-height:36px!important;padding:7px 6px!important;") &&
       clean.includes(".video-pod__item .title .title-txt{display:-webkit-box!important;") &&
       clean.includes("-webkit-line-clamp:2!important;"),
@@ -1075,21 +1092,33 @@ test("biliWide 默认配置与 CSS：清爽 / 影院宽度自适应、原生外�
     "合集条目应显示两位数序号，当前播放条目显示播放标识"
   );
   assert.ok(
-    clean.includes(".video-pod__body{max-height:none!important;height:auto!important;overflow:visible!important;padding:0!important;margin:0!important;}") &&
-      clean.includes(".video-pod__list.multip{display:block!important;padding:8px 8px 10px!important;}"),
+    clean.includes(
+      ".video-pod__body{max-height:none!important;height:auto!important;overflow:visible!important;padding:0!important;margin:0!important;}"
+    ) &&
+      clean.includes(
+        ".video-pod__list.multip{display:block!important;padding:8px 8px 10px!important;}"
+      ),
     "多 P 视频选集应清除站点负外边距并强制列表单列排布"
   );
   assert.ok(
-    clean.includes(".video-pod__item.simple-base-item{display:flex!important;align-items:center!important;") &&
-      clean.includes(".video-pod__item.simple-base-item::before{content:\"\"!important;") &&
-      clean.includes(".video-pod__item.simple-base-item.active{background:rgba(0,174,236,.10)!important;") &&
-      clean.includes(".video-pod__item.simple-base-item.active .title{color:var(--Lb5,#00aeec)!important;"),
+    clean.includes(
+      ".video-pod__item.simple-base-item{display:flex!important;align-items:center!important;"
+    ) &&
+      clean.includes('.video-pod__item.simple-base-item::before{content:""!important;') &&
+      clean.includes(
+        ".video-pod__item.simple-base-item.active{background:rgba(0,174,236,.10)!important;"
+      ) &&
+      clean.includes(
+        ".video-pod__item.simple-base-item.active .title{color:var(--Lb5,#00aeec)!important;"
+      ),
     "simple-base-item 与 video-pod__item 同元素的多 P 条目应命中同款布局与选中态"
   );
   assert.ok(
     clean.includes("box-shadow:inset 3px 0 0 var(--Lb5,#00aeec)!important;") &&
       clean.includes("padding:1px 5px!important;border-radius:4px!important;") &&
-      clean.includes("background:rgba(0,174,236,.14)!important;color:var(--Lb5,#00aeec)!important;"),
+      clean.includes(
+        "background:rgba(0,174,236,.14)!important;color:var(--Lb5,#00aeec)!important;"
+      ),
     "当前播放条目应有左侧强调条，时长显示为轻量标签"
   );
   assert.ok(
@@ -1099,7 +1128,9 @@ test("biliWide 默认配置与 CSS：清爽 / 影院宽度自适应、原生外�
   // 视频始终独立居中；合集为贴视口右缘的默认收起抽屉
   assert.ok(
     clean.includes(".video-container-v1{width:var(--wb-bili-w)!important;") &&
-      clean.includes(".video-container-v1 .left-container{width:100%!important;flex:none!important;min-width:0!important;}") &&
+      clean.includes(
+        ".video-container-v1 .left-container{width:100%!important;flex:none!important;min-width:0!important;}"
+      ) &&
       !clean.includes("--wb-bili-total-w") &&
       !clean.includes("--wb-bili-side-w"),
     "视频容器始终按自身居中宽度计算，不再为侧栏让位"
@@ -1113,7 +1144,9 @@ test("biliWide 默认配置与 CSS：清爽 / 影院宽度自适应、原生外�
   );
   assert.ok(
     clean.includes("right:var(--wb-bili-panel-right,10px)!important;left:auto!important;") &&
-      clean.includes("height:auto!important;max-height:var(--wb-bili-panel-max-h,520px)!important;") &&
+      clean.includes(
+        "height:auto!important;max-height:var(--wb-bili-panel-max-h,520px)!important;"
+      ) &&
       clean.includes("border-radius:12px!important;") &&
       clean.includes("box-shadow:0 12px 32px rgba(0,0,0,.16)!important;"),
     "合集抽屉应贴视口右缘以浮层展示，高度随内容自适应"
@@ -1176,6 +1209,31 @@ test("douyinWideCss：默认隐藏左侧整栏、右侧面板隐藏 AI、视频�
     "应兜底隐藏右侧面板首个图标标签"
   );
   assert.ok(text.includes('[data-wb-dy-ai="1"]'), "应隐藏已标记的右侧 AI 标签");
+  assert.ok(
+    text.includes('[data-wb-dy-related="1"]{display:none!important;}'),
+    "应隐藏合集视频右侧面板的「相关推荐」标签"
+  );
+  assert.ok(
+    text.includes('[data-wb-dy-mix-hidden="1"]{display:none!important;}'),
+    "应隐藏合集搜索未命中的条目"
+  );
+  assert.ok(
+    text.includes("#wb-dy-mix-toolbar{position:fixed;"),
+    "合集工具条应以固定悬浮层显示，避免被站点重渲染挪到列表内部"
+  );
+  assert.ok(
+    text.includes(
+      '[data-e2e="video-detail"] > div:has(> [data-e2e="related-video"]):not(:has([data-e2e="aweme-mix"])){display:none!important;}'
+    ),
+    "清爽模式应保留包含合集面板的右侧栏，只隐藏纯推荐列"
+  );
+  assert.ok(text.includes("#wb-dy-mix-search{"), "应提供合集搜索输入框样式");
+  assert.ok(text.includes("#wb-dy-mix-top{"), "应提供回到合集顶部按钮样式");
+  assert.ok(text.includes("#wb-dy-mix-current{"), "应提供定位当前播放剧集按钮样式");
+  assert.ok(
+    text.includes('#wb-dy-mix-toolbar[data-wb-dy-mix-compact="1"]'),
+    "窄侧栏应启用紧凑工具条样式"
+  );
   assert.ok(text.includes('[data-wb-dy-promo="1"]'), "应隐藏已标记的推广入口");
   assert.ok(
     text.includes("#wb-dy-quick-nav{position:absolute;left:0;top:0;height:100%;"),
@@ -1192,6 +1250,8 @@ test("douyinWideCss：默认隐藏左侧整栏、右侧面板隐藏 AI、视频�
     hideGames: false,
     videoClean: false,
     hideRightAi: false,
+    hideRightRelated: false,
+    mixTools: false,
     hidePromo: false
   });
   assert.ok(!partial.includes("#douyin-navigation"), "关闭整列隐藏后不注入左侧整栏规则");
@@ -1201,6 +1261,9 @@ test("douyinWideCss：默认隐藏左侧整栏、右侧面板隐藏 AI、视频�
   assert.ok(!partial.includes(".tab-microgame"), "关闭的小游戏入口应恢复");
   assert.ok(!partial.includes('[data-e2e="video-detail"]'), "关闭清爽模式后不注入视频页规则");
   assert.ok(!partial.includes("semi-tabs-tab"), "关闭右侧 AI 隐藏后不注入右侧面板规则");
+  assert.ok(!partial.includes("data-wb-dy-related"), "关闭相关推荐隐藏后不注入对应规则");
+  assert.ok(!partial.includes("wb-dy-mix-toolbar"), "关闭合集工具后不注入工具条规则");
+  assert.ok(!partial.includes("data-wb-dy-mix-hidden"), "关闭合集工具后不注入过滤规则");
   assert.ok(!partial.includes('[data-wb-dy-promo="1"]'), "关闭推广隐藏后不注入推广规则");
   assert.ok(!partial.includes("#wb-dy-quick-nav"), "关闭整列隐藏后不注入顶栏快捷入口规则");
   assert.equal(
@@ -1214,6 +1277,8 @@ test("douyinWideCss：默认隐藏左侧整栏、右侧面板隐藏 AI、视频�
       hideGames: false,
       videoClean: false,
       hideRightAi: false,
+      hideRightRelated: false,
+      mixTools: false,
       hidePromo: false
     }),
     ""
@@ -1226,8 +1291,14 @@ test("构建产物：抖音默认隐藏整个左侧导航栏与右侧面板 AI �
   assert.ok(dy, "应存在 douyinWide 模块");
   assert.equal(dy.defaults.hideSideNav, true);
   assert.equal(dy.defaults.hideRightAi, true);
+  assert.equal(dy.defaults.hideRightRelated, true);
+  assert.equal(dy.defaults.mixTools, true);
+  assert.equal(dy.defaults.prefetchMix, true);
   assert.ok(dy.settings.some((s) => s.key === "hideSideNav" && s.type === "boolean"));
   assert.ok(dy.settings.some((s) => s.key === "hideRightAi" && s.type === "boolean"));
+  assert.ok(dy.settings.some((s) => s.key === "hideRightRelated" && s.type === "boolean"));
+  assert.ok(dy.settings.some((s) => s.key === "mixTools" && s.type === "boolean"));
+  assert.ok(dy.settings.some((s) => s.key === "prefetchMix" && s.type === "boolean"));
 });
 
 test("头部元数据：知乎默认宽度描述与模块 defaults 一致", () => {

@@ -4,6 +4,28 @@
     "snapshot-bilibili-pod.json": {
       "shuffleBtn": true
     },
+    "snapshot-douyin-video.json": {
+      "listPadTop": 56,
+      "mixList": [
+        1080,
+        213,
+        360,
+        740
+      ],
+      "mixRoot": [
+        1080,
+        187,
+        360,
+        824
+      ],
+      "toolbar": [
+        1080,
+        213,
+        360,
+        48
+      ],
+      "toolbarParentBody": true
+    },
     "snapshot-x-timeline.json": {
       "sidebarHidden": true,
       "xMain": [

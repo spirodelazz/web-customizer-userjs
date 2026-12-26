@@ -17,7 +17,9 @@
     douyinWide:   { enabled: true, hideSideNav: true, hideDiscover: true,
                     hideAiSearch: true, hideLive: true, hideTheater: true,
                     hideSeries: true, hideGames: true, videoClean: true,
-                    hideRightAi: true, hidePromo: true },
+                    hideRightAi: true, hideRightRelated: true, mixTools: true,
+                    prefetchMix: true,
+                    hidePromo: true },
     zhihuWide:    { enabled: true, contentWidth: 850, questionWidth: 0, feedWidth: 0,
                     profileWidth: 0, articleWidth: 0, hideSideNav: true,
                     doubleClickCollapse: true, autoCollapseAnswers: true,
@@ -52,7 +54,7 @@
 | 📺 B站视频页优化（清爽 / 影院双模式） | `biliWide` | `www.bilibili.com` | — |
 | 📈 雪球优化（隐藏右侧栏 / 精简左侧导航 / 防跳顶） | `xueqiuWide` | `xueqiu.com` | 输出雪球布局诊断（Console + 剪贴板） |
 | 🐦 X（推特）隐藏右侧栏 | `xSidebarHide` | `x.com`、`twitter.com` | — |
-| 🎵 抖音优化（精简左侧入口 / 视频页清爽） | `douyinWide` | `douyin.com` | — |
+| 🎵 抖音优化（精简左侧入口 / 视频页清爽） | `douyinWide` | `douyin.com` | 输出抖音合集诊断快照（Console + 剪贴板） |
 | 📘 知乎优化（隐藏左右侧栏 / 自定义内容宽度） | `zhihuWide` | `zhihu.com` | 输出知乎布局诊断快照（Console + 剪贴板） |
 
 ### 设置项与默认值
@@ -91,6 +93,9 @@
 | douyinWide | `hideGames` | 隐藏左侧「小游戏」 | boolean | `true` | true / false |
 | douyinWide | `videoClean` | 视频页清爽模式（隐藏右侧栏并加宽播放器） | boolean | `true` | true / false |
 | douyinWide | `hideRightAi` | 隐藏右侧面板「AI」标签（保留 TA的作品 / 评论 / 合集） | boolean | `true` | true / false |
+| douyinWide | `hideRightRelated` | 合集视频中隐藏右侧面板「相关推荐」标签 | boolean | `true` | true / false |
+| douyinWide | `mixTools` | 右侧合集列表支持全量搜索与回到顶部 | boolean | `true` | true / false |
+| douyinWide | `prefetchMix` | 进入合集后后台静默预加载完整剧集 | boolean | `true` | true / false |
 | douyinWide | `hidePromo` | 隐藏下载 / APP 推广与顶部营销入口（充钻石 / 客户端 / 壁纸） | boolean | `true` | true / false |
 | zhihuWide | `contentWidth` | 全局默认内容宽度 (px，0=自适应铺满)： | number | `850` | min 0 ~ max 2000，步进 10 |
 | zhihuWide | `questionWidth` | 问题页覆盖宽度 (px，0=跟随全局)： | number | `0` | min 0 ~ max 2000，步进 10 |

@@ -122,6 +122,16 @@ def measure(browser, snap, script_text):
         const el = q('[data-testid="sidebarColumn"]') || q('main + aside');
         out.sidebarHidden = !el || getComputedStyle(el).display === 'none';
         out.xMain = box(q('main'));
+      } else if (kind === "douyin-video") {
+        const bar = q('#wb-dy-mix-toolbar');
+        const root = Array.from(document.querySelectorAll('[data-e2e="aweme-mix"]'))
+          .find(el => el.getBoundingClientRect().width > 0);
+        const ul = root && root.querySelector('ul');
+        out.toolbar = box(bar);
+        out.mixRoot = box(root);
+        out.mixList = box(ul);
+        out.toolbarParentBody = !!bar && bar.parentElement === document.body;
+        out.listPadTop = ul ? Math.round(parseFloat(getComputedStyle(ul).paddingTop) || 0) : 0;
       }
       return out;
     }""", snap.get("kind") or "other")

@@ -14,7 +14,7 @@
  *
  * 脱敏规则：
  *   - 移除 script / iframe / link / 图片真实地址 / 事件属性 / data-*（仅保留 data-testid /
- *     data-key / data-bvid）；
+ *     data-key / data-bvid / data-e2e）；
  *   - href 只保留同源站内路径（去掉域名与查询参数 / hash），供 B 站选集等按链接 / data-key 读取；
  *   - 文本保留已知 UI 标签（行情 / 基金 / 关注 / 热榜 / 动态等），其余字符替换为「字」并保持长度；
  *   - 图片替换为透明占位图，SVG 仅保留外框与尺寸；
@@ -51,6 +51,10 @@
       if (/^\/space\//.test(path)) return "bilibili-space";
       return "bilibili-other";
     }
+    if (/(^|\.)douyin\.com$/.test(host)) {
+      if (/^\/video\//.test(path)) return "douyin-video";
+      return "douyin-other";
+    }
     if (/(^|\.)(x|twitter)\.com$/.test(host)) return "x-timeline";
     return "other";
   })(location.hostname, location.pathname);
@@ -61,13 +65,17 @@
     "写文章", "提问题", "发视频", "创作中心", "关注", "热榜", "行情", "基金",
     "私募", "首页", "自选", "消息", "私信", "动态", "回答", "视频", "提问",
     "文章", "专栏", "想法", "收藏", "搜索", "登录", "注册", "分享", "赞同",
-    "评论", "喜欢", "感谢"
+    "评论", "喜欢", "感谢",
+    "合集", "短剧", "选集", "相关推荐", "TA的作品", "点击加载更多", "加载更多",
+    "播放中", "第", "集"
   ];
+  var KEEP_DIGITS = KIND === "douyin-video";
 
   // 属性白名单：去掉 href/src/data-* 等可能带用户信息或触发外部请求的属性
   var KEEP_ATTRS = {
     "class": 1, "id": 1, "style": 1, "role": 1, "type": 1, "dir": 1, "href": 1,
     "width": 1, "height": 1, "data-testid": 1, "data-key": 1, "data-bvid": 1,
+    "data-e2e": 1,
     "aria-hidden": 1, "aria-label": 1, "aria-expanded": 1, "aria-modal": 1
   };
 
@@ -96,7 +104,7 @@
         i += matched.length;
       } else {
         var ch = text.charAt(i);
-        out += /\s/.test(ch) ? ch : TRACKING_ANON;
+        out += (/\s/.test(ch) || (KEEP_DIGITS && /[0-9]/.test(ch))) ? ch : TRACKING_ANON;
         i++;
       }
     }
@@ -105,7 +113,7 @@
 
   function safeStyle(style) {
     var s = String(style || "");
-    s = s.replace(/url\([^)]*\)/gi, "none");
+    s = s.replace(/url\(\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^)]*)\s*\)/gi, "none");
     s = s.replace(/@import[^;]*;?/gi, "");
     return s;
   }
@@ -211,7 +219,10 @@
     }
     var css = chunks.join("\n");
     css = css.replace(/@font-face\s*\{[^}]*\}/gi, "");
-    css = css.replace(/url\([^)]*\)/gi, "none");
+    css = css.replace(
+      /url\(\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^)]*)\s*\)/gi,
+      "none"
+    );
     css = css.replace(/<\/style/gi, "<\\/style");
     return { css: css, warnings: warnings };
   }
