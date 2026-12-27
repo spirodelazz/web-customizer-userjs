@@ -1550,11 +1550,36 @@
     syncModuleLifecycle();
   }
 
+  // 已装配到 Shadow Root 的构造样式表（重建时按引用移除旧表，避免重复叠加）
+  var shadowStyleSheet = null;
+
   function buildStyles(root) {
+    // 悬浮球样式只随「回到顶部」目标装配：其它脚本拿到空串，不必携带这些规则
+    var css = wbShadowCss() + (WB_CSS_BACK_TO_TOP || "");
+    // 优先用 Constructable Stylesheet：站点 CSP 为 style-src 'self'（不允许内联样式）时，
+    // 注入的 <style> 会被拦截，悬浮球 / 面板会退化成无样式内容（悬浮球的 SVG 圆环
+    // 会变成铺满页面的黑色大圆）。adoptedStyleSheets 不受 style-src 限制；
+    // 浏览器不支持或构造失败时再回退到 <style>。
+    try {
+      var win = (root.ownerDocument && root.ownerDocument.defaultView) || window;
+      var Sheet = win && win.CSSStyleSheet;
+      if (typeof Sheet === "function" && "adoptedStyleSheets" in root) {
+        var sheet = new Sheet();
+        sheet.replaceSync(css);
+        var next = [];
+        var prev = root.adoptedStyleSheets || [];
+        for (var i = 0; i < prev.length; i++) {
+          if (prev[i] !== shadowStyleSheet) next.push(prev[i]);
+        }
+        next.push(sheet);
+        root.adoptedStyleSheets = next;
+        shadowStyleSheet = sheet;
+        return;
+      }
+    } catch (e) { /* 回退到 <style> */ }
     var style = document.createElement("style");
     style.id = WB_SHADOW_STYLE_ID;
-    // 悬浮球样式只随「回到顶部」目标装配：其它脚本拿到空串，不必携带这些规则
-    style.textContent = wbShadowCss() + (WB_CSS_BACK_TO_TOP || "");
+    style.textContent = css;
     root.appendChild(style);
   }
 

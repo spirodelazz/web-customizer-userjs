@@ -1751,13 +1751,16 @@ with sync_playwright() as p:
             pg.evaluate("""() => {
               document.body.style.minHeight = '4000px';
               const host = document.getElementById('wb-customizer-shadow-host');
-              window.__wbOldStyle = host.shadowRoot.querySelector('style');
+              window.__wbOldStyle = host.shadowRoot.querySelector('style') ||
+                host.shadowRoot.adoptedStyleSheets[0];
               window.scrollTo(0, 600);
             }""")
             pg.wait_for_timeout(150)
             same_style = pg.evaluate("""() => {
               const host = document.getElementById('wb-customizer-shadow-host');
-              return host.shadowRoot.querySelector('style') === window.__wbOldStyle;
+              const cur = host.shadowRoot.querySelector('style') ||
+                host.shadowRoot.adoptedStyleSheets[0];
+              return !!window.__wbOldStyle && cur === window.__wbOldStyle;
             }""")
             check("D2b X 专版：滚动时不重建 Shadow UI / 不重复激活模块", same_style)
             ctx.close()
