@@ -15,11 +15,15 @@
   var douyinMixApiBridgeMode = "";
   var douyinMixApiLastError = "";
   var douyinMixApiAttempts = 0;
+  var douyinMixApiRetryTimer = 0;
+  var douyinMixApiFailStreak = 0;
   var douyinMixSeenKey = "";
   var douyinMixSeenAt = 0;
   var douyinMixHeaderCacheKey = "";
   var douyinMixHeaderCacheEl = null;
   var douyinMixHeaderCacheAt = 0;
+  var douyinMixCatalogIndexRef = null;
+  var douyinMixCatalogIndexMaps = null;
 
   function douyinIsVisible(el) {
     if (!el || el.nodeType !== 1 || !el.getBoundingClientRect) return false;
@@ -218,18 +222,33 @@
     return items.length ? items[0].parentElement : null;
   }
 
+  function douyinMixHeaderKeyText(header) {
+    if (!header) return "";
+    var title = header.querySelector ? header.querySelector("h1,h2,h3,h4") : null;
+    var text = douyinCleanText(title || header);
+    text = text.replace(
+      /(?:\d+(?:\.\d+)?万?次?播放|更新至第?\d+集|全\d+集|共\d+集|播放中)/g,
+      ""
+    );
+    return text.slice(0, 80);
+  }
+
   function douyinMixKey(ctx) {
     var mount = ctx && ctx.mount;
     var header =
       mount && mount.querySelector
         ? mount.querySelector('[data-e2e="cover-age-title-container"]')
         : null;
-    var key = header ? douyinCleanText(header).slice(0, 80) : "";
-    if (!key && ctx && ctx.listEl && ctx.listEl.firstElementChild) {
-      key = douyinCleanText(ctx.listEl.firstElementChild.textContent || "").slice(0, 40);
-    }
-    if (!key && mount) key = douyinCleanText(mount.textContent || "").slice(0, 40);
+    var key = douyinMixHeaderKeyText(header);
+    var modalId = douyinMixModalId();
     if (!key) key = douyinMixKeyFromAncestors(ctx);
+    if (!key && modalId) key = "cur:" + modalId;
+    if (!key) {
+      var currentId = douyinMixCurrentVideoId();
+      if (currentId) key = "cur:" + currentId;
+    }
+    // 弹层虚拟列表会随滚动回收条目：首条文本 / 首个 vid 都会变化，
+    // 若拿它们当合集键，输入搜索触发列表回到顶部时会被误判成切换合集而清空输入。
     if (!key && ctx && ctx.items && ctx.items.length) {
       key = douyinMixItemText(ctx.items[0]).slice(0, 40);
     }
@@ -242,11 +261,16 @@
         }
       }
     }
-    if (!key) {
-      var currentId = douyinMixCurrentVideoId();
-      if (currentId) key = "cur:" + currentId;
+    if (!key && !modalId && ctx && ctx.listEl && ctx.listEl.firstElementChild) {
+      key = douyinCleanText(ctx.listEl.firstElementChild.textContent || "").slice(0, 40);
     }
+    if (!key && !modalId && mount) key = douyinCleanText(mount.textContent || "").slice(0, 40);
     return key;
+  }
+
+  function douyinMixModalId() {
+    var match = String((location && location.search) || "").match(/[?&]modal_id=([^&#]+)/);
+    return match ? match[1] : "";
   }
 
   // 弹层 / 虚拟列表场景下 mount 可能只是无文本的 UL，标题容器位于其祖先侧栏内。
@@ -258,7 +282,7 @@
         ? node.querySelector('[data-e2e="cover-age-title-container"]')
         : null;
       if (header) {
-        var text = douyinCleanText(header).slice(0, 80);
+        var text = douyinMixHeaderKeyText(header);
         if (text) return text;
       }
     }
@@ -506,7 +530,13 @@
       host.setAttribute(DY_MIX_PAD_ATTR, host.style[styleProp] || "");
       host.setAttribute(DY_MIX_PAD_PROP_ATTR, desiredMode);
     }
-    var padPx = Math.max(8, Math.round(top + height + 8 - baseRectTop));
+    var padBaseTop = baseRectTop;
+    if (box && box !== host && desiredMode === "margin") {
+      // 弹层列表在独立滚动容器内：宿主 top 会随 scrollTop 变化，
+      // 若把 scrollTop 算进留白，会每滚一下就把 margin 叠高，最终破坏站点懒加载。
+      padBaseTop = baseRectTop + Math.max(0, box.scrollTop || 0);
+    }
+    var padPx = Math.max(8, Math.round(top + height + 8 - padBaseTop));
     var pad = padPx + "px";
     if (host.style[styleProp] !== pad) host.style[styleProp] = pad;
   }
@@ -692,7 +722,10 @@
   }
 
   function douyinMixCurrentVideoId() {
-    return douyinVideoIdFromUrl(location.pathname, location.search);
+    var search = String((location && location.search) || "");
+    var modal = search.match(/[?&](?:modal_id|aweme_id)=(\d{3,})/);
+    if (modal) return modal[1];
+    return douyinVideoIdFromUrl(location.pathname, search);
   }
 
   function douyinMixItemHasId(item, id) {
@@ -909,6 +942,40 @@
     }
   }
 
+  function douyinMixFetchJsonRetry(path, timeoutMs, done) {
+    var retried = false;
+    var run = function () {
+      douyinMixFetchJson(path, timeoutMs, function (err, data) {
+        if (err && !retried && !/timeout/i.test(String((err && err.message) || err))) {
+          retried = true;
+          setTimeout(run, 200);
+          return;
+        }
+        done(err, data);
+      });
+    };
+    run();
+  }
+
+  function douyinMixClearApiRetry() {
+    if (!douyinMixApiRetryTimer) return;
+    clearTimeout(douyinMixApiRetryTimer);
+    douyinMixApiRetryTimer = 0;
+  }
+
+  function douyinMixScheduleApiRetry(key) {
+    if (!key || douyinMixApiFailStreak > 3) return;
+    douyinMixClearApiRetry();
+    douyinMixApiRetryTimer = setTimeout(function () {
+      douyinMixApiRetryTimer = 0;
+      if (!douyinMixWanted()) return;
+      if (douyinMixApiStatus !== "failed" || douyinMixApiFor !== key) return;
+      var ctx = douyinFindMixContext();
+      if (!ctx || douyinMixKey(ctx) !== key) return;
+      douyinMixMaybePrepareApi(ctx, true);
+    }, 4000);
+  }
+
   function douyinMixApiPagePath(kind, mixId, cursor, count) {
     return (
       "/aweme/v1/web/" +
@@ -928,6 +995,17 @@
     if (data && data.max_cursor != null) return Number(data.max_cursor);
     if (data && data.cursor != null) return Number(data.cursor);
     return cursor + listLength;
+  }
+
+  function douyinMixCacheSet(cache, key, value, limit) {
+    if (!cache || key == null) return;
+    cache[String(key)] = value;
+    var keys = Object.keys(cache);
+    if (keys.length <= limit) return;
+    keys.sort(function (a, b) {
+      return ((cache[a] && cache[a].at) || 0) - ((cache[b] && cache[b].at) || 0);
+    });
+    for (var i = 0; i < keys.length - limit; i++) delete cache[keys[i]];
   }
 
   function douyinMixFormatDuration(sec) {
@@ -980,6 +1058,15 @@
     if (Date.now() - douyinMixApiCatalog.at > 5 * 60 * 1000) return null;
     var key = douyinMixKey(ctx);
     if (key && douyinMixApiFor === key) return douyinMixApiCatalog;
+    var name = douyinCleanText(douyinMixApiCatalog.name || "");
+    if (
+      key &&
+      name.length >= 2 &&
+      (key.indexOf(name) >= 0 || (key.length >= 4 && name.indexOf(key) >= 0))
+    ) {
+      douyinMixApiFor = key;
+      return douyinMixApiCatalog;
+    }
     var currentId = douyinMixApiCurrentAwemeId(ctx);
     var detail = currentId ? douyinMixApiDetailCache[currentId] : null;
     if (detail && String(detail.mixId) === String(douyinMixApiCatalog.id)) {
@@ -1014,7 +1101,10 @@
   function douyinMixApiAfterChange(key) {
     if (!douyinMixWanted()) return;
     var ctx = douyinFindMixContext();
-    if (!ctx || douyinMixKey(ctx) !== key) return;
+    if (!ctx) return;
+    if (douyinMixKey(ctx) !== key && douyinMixApiCatalogFor(ctx) !== douyinMixApiCatalog) {
+      return;
+    }
     var input = document.getElementById(DY_MIX_SEARCH_ID);
     var query = input ? douyinNormalizeMixQuery(input.value) : "";
     if (query) {
@@ -1053,12 +1143,14 @@
       items: rows,
       at: Date.now()
     };
-    douyinMixApiCache[info.mixId] = catalog;
+    douyinMixCacheSet(douyinMixApiCache, info.mixId, catalog, 24);
     douyinMixApiCatalog = catalog;
     douyinMixApiStatus = "ready";
     douyinMixApiFor = key;
     douyinMixApiFailKey = "";
     douyinMixApiLastError = "";
+    douyinMixApiFailStreak = 0;
+    douyinMixClearApiRetry();
     douyinMixApiAfterChange(key);
   }
 
@@ -1090,6 +1182,8 @@
       /* 忽略调试输出异常 */
     }
     douyinMixApiAfterChange(key);
+    douyinMixApiFailStreak++;
+    douyinMixScheduleApiRetry(key);
   }
 
   function douyinMixApiFetchRemaining(seq, key, info, cursor, collected, kind) {
@@ -1098,7 +1192,7 @@
       douyinMixApiFinish(seq, key, info, collected, kind);
       return;
     }
-    douyinMixFetchJson(
+    douyinMixFetchJsonRetry(
       douyinMixApiPagePath(kind, info.mixId, cursor, 20),
       8000,
       function (err, data) {
@@ -1127,6 +1221,8 @@
       douyinMixApiFor = key;
       douyinMixApiFailKey = "";
       douyinMixApiLastError = "";
+      douyinMixApiFailStreak = 0;
+      douyinMixClearApiRetry();
       douyinMixApiAfterChange(key);
       return;
     }
@@ -1171,7 +1267,7 @@
       };
     };
     for (var i = 0; i < cursors.length; i++) {
-      douyinMixFetchJson(
+      douyinMixFetchJsonRetry(
         douyinMixApiPagePath(kind, info.mixId, cursors[i], pageSize),
         8000,
         onPage(i)
@@ -1189,7 +1285,9 @@
     }
     if (douyinMixApiStatus === "loading" && douyinMixApiFor === key) return;
     var now = Date.now();
-    if (!force && douyinMixApiFailKey === key && now - douyinMixApiFailAt < 15000) return;
+    if (!force && douyinMixApiFailKey === key && now - douyinMixApiFailAt < 4000) return;
+    if (douyinMixApiFailKey !== key) douyinMixApiFailStreak = 0;
+    douyinMixClearApiRetry();
     douyinMixApiReqSeq++;
     var seq = douyinMixApiReqSeq;
     douyinMixApiStatus = "loading";
@@ -1206,7 +1304,7 @@
       "&aweme_id=" +
       encodeURIComponent(awemeId) +
       "&request_source=600&origin_type=video_page";
-    douyinMixFetchJson(detailPath, 7000, function (err, data) {
+    douyinMixFetchJsonRetry(detailPath, 7000, function (err, data) {
       if (seq !== douyinMixApiReqSeq) return;
       var detail = data && data.aweme_detail;
       var mix = detail && detail.mix_info;
@@ -1218,9 +1316,10 @@
       var info = {
         mixId: String(mix.mix_id),
         name: String(mix.mix_name || ""),
-        total: Number((mix.statis && mix.statis.updated_to_episode) || 0) || 0
+        total: Number((mix.statis && mix.statis.updated_to_episode) || 0) || 0,
+        at: Date.now()
       };
-      douyinMixApiDetailCache[awemeId] = info;
+      douyinMixCacheSet(douyinMixApiDetailCache, awemeId, info, 24);
       douyinMixApiLoadPages(seq, key, info, "series");
     });
   }
@@ -1258,20 +1357,495 @@
     return panel;
   }
 
-  function douyinOpenMixEpisode(videoId) {
-    if (!videoId) return;
-    var links = document.querySelectorAll('a[href*="/video/' + videoId + '"]');
-    for (var i = 0; i < links.length; i++) {
-      var link = links[i];
-      if (!link.closest || !link.closest('[data-e2e="aweme-mix"]')) continue;
-      try {
-        link.click();
-        return;
-      } catch (e) {
-        /* 回退到地址跳转 */
+  function douyinMixHrefHasVideo(href, videoId) {
+    var needle = "/video/" + videoId;
+    var index = String(href || "").indexOf(needle);
+    while (index >= 0) {
+      var next = href.charAt(index + needle.length);
+      if (!next || !/\d/.test(next)) return true;
+      index = href.indexOf(needle, index + 1);
+    }
+    return false;
+  }
+
+  function douyinMixFindEpisodeLink(ctx, videoId) {
+    var scopes = [];
+    function addScope(el) {
+      if (el && el.querySelectorAll && scopes.indexOf(el) < 0) scopes.push(el);
+    }
+    if (ctx) {
+      addScope(ctx.listEl);
+      addScope(douyinMixItemsHost(ctx));
+    } else {
+      var roots = document.querySelectorAll('[data-e2e="aweme-mix"]');
+      for (var r = 0; r < roots.length; r++) addScope(roots[r]);
+    }
+    var fallback = null;
+    for (var s = 0; s < scopes.length; s++) {
+      var links = scopes[s].querySelectorAll('a[href*="/video/"]');
+      for (var i = 0; i < links.length; i++) {
+        var link = links[i];
+        var href = link.getAttribute("href") || "";
+        if (!douyinMixHrefHasVideo(href, videoId)) continue;
+        if (douyinIsVisible(link)) return link;
+        if (!fallback) fallback = link;
       }
     }
-    location.href = "/video/" + encodeURIComponent(videoId);
+    return fallback;
+  }
+
+  function douyinMixCatalogForClick(ctx) {
+    return (
+      douyinMixApiCatalogFor(ctx) ||
+      (douyinMixApiStatus === "ready" ? douyinMixApiCatalog : null)
+    );
+  }
+
+  function douyinMixCatalogPosition(catalog, videoId) {
+    var maps = douyinMixCatalogMaps(catalog);
+    if (!maps) return -1;
+    var pos = maps.byId[String(videoId)];
+    return typeof pos === "number" ? pos : -1;
+  }
+
+  function douyinMixCatalogMaps(catalog) {
+    if (!catalog || !catalog.items) return null;
+    if (douyinMixCatalogIndexRef === catalog) return douyinMixCatalogIndexMaps;
+    var byId = {};
+    var byPrefix = {};
+    var byIndex = {};
+    for (var i = 0; i < catalog.items.length; i++) {
+      var row = catalog.items[i];
+      var id = String(row.id);
+      if (byId[id] === undefined) byId[id] = i;
+      var prefix = row.prefix || "第" + row.index + "集";
+      if (byPrefix[prefix] === undefined) byPrefix[prefix] = i;
+      if (row.index && byIndex[row.index] === undefined) byIndex[row.index] = i;
+    }
+    douyinMixCatalogIndexRef = catalog;
+    douyinMixCatalogIndexMaps = {
+      byId: byId,
+      byPrefix: byPrefix,
+      byIndex: byIndex
+    };
+    return douyinMixCatalogIndexMaps;
+  }
+
+  function douyinMixItemEpisodeNumber(item) {
+    if (!item) return 0;
+    var text = douyinMixItemPlainText(item);
+    var match = text.match(/第\s*(\d{1,4})\s*[集期话回]/);
+    return match ? parseInt(match[1], 10) : 0;
+  }
+
+  function douyinMixFindEpisodeItem(ctx, videoId) {
+    var items = (ctx && ctx.items) || [];
+    var i;
+    for (i = 0; i < items.length; i++) {
+      if (douyinMixItemHasId(items[i], videoId)) return items[i];
+    }
+    var catalog = douyinMixCatalogForClick(ctx);
+    var pos = douyinMixCatalogPosition(catalog, videoId);
+    if (pos < 0) return null;
+    var row = catalog.items[pos];
+    var prefix = row.prefix || "第" + row.index + "集";
+    for (i = 0; i < items.length; i++) {
+      if (douyinMixItemHasEpisode(items[i], prefix)) return items[i];
+    }
+    var rowIndex = parseInt(row.index, 10) || 0;
+    if (rowIndex > 0) {
+      for (i = 0; i < items.length; i++) {
+        if (douyinMixItemEpisodeNumber(items[i]) === rowIndex) return items[i];
+      }
+    }
+    var title = douyinCleanText(row.title || "").slice(0, 12);
+    if (title.length >= 4) {
+      for (i = 0; i < items.length; i++) {
+        if (douyinCleanText(items[i].textContent || "").indexOf(title) >= 0) {
+          return items[i];
+        }
+      }
+    }
+    return null;
+  }
+
+  function douyinMixItemClickTarget(item, exclude) {
+    if (!item) return null;
+    if (item.querySelector) {
+      var videoLink = item.querySelector('a[href*="/video/"]');
+      if (videoLink && videoLink !== exclude) return videoLink;
+      var direct = item.querySelector('a[href],button,[role="button"]');
+      if (direct && direct !== exclude) return direct;
+      var media = item.querySelector("img");
+      if (media && media !== exclude) return media;
+    }
+    return item === exclude ? null : item;
+  }
+
+  function douyinMixClickElement(target) {
+    if (!target || typeof target.click !== "function") return false;
+    // 站点未接管时阻止 <a> 默认整页跳转；站点 SPA 路由处理器（在 document
+    // 之前触发）仍会正常收到事件并完成原地切换。
+    var guard = function (e) {
+      if (!e) return;
+      var t = e.target;
+      if (t === target || (target.contains && target.contains(t))) {
+        if (e.preventDefault) e.preventDefault();
+      }
+    };
+    document.addEventListener("click", guard, false);
+    try {
+      target.click();
+    } catch (e) {
+      document.removeEventListener("click", guard, false);
+      return false;
+    }
+    document.removeEventListener("click", guard, false);
+    return true;
+  }
+
+  function douyinMixVisibleRowSpan(ctx, catalog) {
+    var host = (ctx && (ctx.listEl || ctx.mount)) || null;
+    if (!host || !host.querySelectorAll) return null;
+    var items = douyinFindMixItems(host);
+    if (!items || !items.length) items = (ctx && ctx.items) || [];
+    var min = -1;
+    var max = -1;
+    var catalogItems = (catalog && catalog.items) || [];
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i];
+      var pos = -1;
+      var links = item.querySelectorAll ? item.querySelectorAll('a[href*="/video/"]') : [];
+      for (var l = 0; l < links.length && pos < 0; l++) {
+        var href = links[l].getAttribute("href") || "";
+        var match = href.match(/\/video\/(\d+)/);
+        if (match) pos = douyinMixCatalogPosition(catalog, match[1]);
+      }
+      if (pos < 0 && catalogItems.length) {
+        var episodeText = douyinEpisodeFromText(douyinMixItemPlainText(item));
+        var maps = douyinMixCatalogMaps(catalog);
+        if (episodeText && maps) {
+          var byPrefix = maps.byPrefix[episodeText];
+          if (typeof byPrefix === "number") pos = byPrefix;
+          else {
+            var epNum = parseInt(episodeText.replace(/\D/g, ""), 10);
+            var byIndex = epNum ? maps.byIndex[epNum] : undefined;
+            if (typeof byIndex === "number") pos = byIndex;
+          }
+        }
+        for (var c = 0; c < catalogItems.length && pos < 0; c++) {
+          var prefix =
+            catalogItems[c].prefix || "第" + catalogItems[c].index + "集";
+          if (douyinMixItemHasEpisode(item, prefix)) pos = c;
+        }
+      }
+      if (pos < 0) continue;
+      if (min < 0 || pos < min) min = pos;
+      if (pos > max) max = pos;
+    }
+    return min >= 0 ? { min: min, max: max } : null;
+  }
+
+  function douyinRevealMixEpisodeLink(ctx, videoId, done) {
+    var direct = douyinMixFindEpisodeLink(ctx, videoId);
+    if (direct) {
+      done(direct);
+      return;
+    }
+    var directItem = douyinMixFindEpisodeItem(ctx, videoId);
+    if (directItem) {
+      done(douyinMixItemClickTarget(directItem));
+      return;
+    }
+    var catalog = douyinMixCatalogForClick(ctx);
+    var total = (catalog && catalog.items && catalog.items.length) || 0;
+    var pos = douyinMixCatalogPosition(catalog, videoId);
+    var box = douyinMixScrollTarget(ctx, true, false);
+    if (pos < 0 || !box) {
+      done(null);
+      return;
+    }
+    var prev = box.scrollTop;
+    var jumped = false;
+    var maxTries = douyinMixModalId() ? 90 : 60;
+    var lastMin = -1;
+    var lastMax = -1;
+    var lastTriggerAt = 0;
+    var lastCount = ((ctx.items && ctx.items.length) || 0);
+    var lastGrowAt = Date.now();
+    var lastButtonAt = 0;
+    var clickedButton = false;
+    var finish = function (target) {
+      clearInterval(timer);
+      if (!target) {
+        try {
+          box.scrollTop = prev;
+        } catch (e) {
+          /* 忽略恢复异常 */
+        }
+      }
+      done(target);
+    };
+    var triggerScroll = function (top) {
+      try {
+        box.scrollTop = top;
+        box.dispatchEvent(new Event("scroll", { bubbles: true }));
+        window.dispatchEvent(new Event("scroll"));
+      } catch (e) {
+        /* 忽略滚动触发异常 */
+      }
+    };
+    var triggerWheel = function (deltaY) {
+      try {
+        box.dispatchEvent(
+          new WheelEvent("wheel", {
+            deltaY: deltaY,
+            bubbles: true,
+            cancelable: true
+          })
+        );
+      } catch (e) {
+        /* 忽略滚轮触发异常 */
+      }
+    };
+    var tries = 0;
+    var timer = setInterval(function () {
+      tries++;
+      var now = Date.now();
+      var fresh = douyinRefreshMixCtx(ctx) || douyinFindMixContext() || ctx;
+      var link = douyinMixFindEpisodeLink(fresh, videoId);
+      if (link) {
+        finish(link);
+        return;
+      }
+      var item = douyinMixFindEpisodeItem(fresh, videoId);
+      if (item) {
+        finish(douyinMixItemClickTarget(item));
+        return;
+      }
+      var count = (fresh.items && fresh.items.length) || 0;
+      if (count !== lastCount) {
+        lastCount = count;
+        lastGrowAt = now;
+      }
+      var button = douyinFindMixLoadMoreButton(fresh);
+      if (button && now - lastButtonAt > 450) {
+        lastButtonAt = now;
+        clickedButton = true;
+        try {
+          button.click();
+        } catch (e) {
+          /* 忽略加载更多点击异常 */
+        }
+      }
+      if (clickedButton && now - lastGrowAt > 3800) {
+        finish(null);
+        return;
+      }
+      var span = douyinMixVisibleRowSpan(fresh, catalog);
+      if (span) {
+        if (pos < span.min) {
+          var stepUp = Math.max(160, Math.round(box.clientHeight * 0.8));
+          if (box.scrollTop > 4) {
+            box.scrollTop = Math.max(0, box.scrollTop - stepUp);
+            triggerWheel(-stepUp);
+          } else if (span.min !== lastMin || now - lastTriggerAt > 600) {
+            lastMin = span.min;
+            lastTriggerAt = now;
+            triggerScroll(0);
+            triggerWheel(-stepUp);
+          }
+        } else if (pos > span.max) {
+          var limit = Math.max(0, box.scrollHeight - box.clientHeight);
+          var stepDown = Math.max(160, Math.round(box.clientHeight * 0.8));
+          if (box.scrollTop < limit - 4) {
+            box.scrollTop = Math.min(limit, box.scrollTop + stepDown);
+            triggerWheel(stepDown);
+          } else if (span.max !== lastMax || now - lastTriggerAt > 900) {
+            lastMax = span.max;
+            lastTriggerAt = now;
+            triggerScroll(limit);
+            triggerWheel(stepDown);
+          }
+        } else if (!jumped) {
+          jumped = true;
+          var max = Math.max(0, box.scrollHeight - box.clientHeight);
+          box.scrollTop = Math.round(max * (total > 1 ? pos / (total - 1) : 0));
+        }
+      } else if (!jumped) {
+        jumped = true;
+        var maxAll = Math.max(0, box.scrollHeight - box.clientHeight);
+        box.scrollTop = Math.round(maxAll * (total > 1 ? pos / (total - 1) : 0));
+        triggerScroll(box.scrollTop);
+      }
+      if (tries >= maxTries) finish(null);
+    }, 100);
+  }
+
+  function douyinMixCaptureState() {
+    var video = document.querySelector("video");
+    return {
+      route: location.pathname + location.search,
+      title: document.title || "",
+      src: video ? video.currentSrc || video.src || "" : ""
+    };
+  }
+
+  function douyinMixDidSwitch(ctx, videoId, prev) {
+    if (String(douyinMixCurrentVideoId()) === String(videoId)) return true;
+    if (prev.route !== location.pathname + location.search) return true;
+    if (prev.title && document.title && document.title !== prev.title) return true;
+    var video = document.querySelector("video");
+    var src = video ? video.currentSrc || video.src || "" : "";
+    if (prev.src && src && src !== prev.src) return true;
+    var fresh = douyinRefreshMixCtx(ctx) || douyinFindMixContext() || ctx;
+    var playing = douyinFindCurrentMixItem(fresh);
+    if (!playing) return false;
+    if (douyinMixItemHasId(playing, videoId)) return true;
+    var catalog = douyinMixCatalogForClick(ctx);
+    var pos = douyinMixCatalogPosition(catalog, videoId);
+    if (pos < 0) return false;
+    var row = catalog.items[pos];
+    var prefix = row.prefix || "第" + row.index + "集";
+    return douyinMixItemHasEpisode(playing, prefix);
+  }
+
+  function douyinMixAwaitSwitch(ctx, videoId, prev, done) {
+    var started = Date.now();
+    var check = function () {
+      if (douyinMixDidSwitch(ctx, videoId, prev)) {
+        done(true);
+        return;
+      }
+      if (Date.now() - started >= 3500) {
+        done(false);
+        return;
+      }
+      setTimeout(check, 100);
+    };
+    check();
+  }
+
+  function douyinMixSwitchUrlInPlace(videoId) {
+    var modalId = douyinMixModalId();
+    var targetPath = "/video/" + encodeURIComponent(videoId);
+    var next = targetPath;
+    if (modalId) {
+      try {
+        var url = new URL(location.href);
+        url.searchParams.set("modal_id", videoId);
+        next = url.pathname + url.search + url.hash;
+      } catch (e) {
+        next =
+          (location.pathname || "/") +
+          "?modal_id=" +
+          encodeURIComponent(videoId);
+      }
+    }
+    if (location.pathname + location.search + location.hash === next) return;
+    var state = history.state;
+    try {
+      history.pushState(state, "", next);
+    } catch (e2) {
+      location.href = next;
+      return;
+    }
+    try {
+      window.dispatchEvent(new PopStateEvent("popstate", { state: state }));
+    } catch (e3) {
+      try {
+        window.dispatchEvent(new Event("popstate"));
+      } catch (e4) {
+        /* 忽略事件派发异常 */
+      }
+    }
+  }
+
+  function douyinOpenMixEpisode(videoId) {
+    if (!videoId) return;
+    var ctx = douyinFindMixContext();
+    var fallback = function () {
+      douyinResetMixSearchAfterSwitch();
+      douyinMixSwitchUrlInPlace(videoId);
+    };
+    if (!ctx) {
+      fallback();
+      return;
+    }
+    var prev = douyinMixCaptureState();
+    var triedEl = null;
+    var clickAndWait = function (target, onFail) {
+      if (!target) {
+        onFail();
+        return;
+      }
+      triedEl = target;
+      if (!douyinMixClickElement(target)) {
+        onFail();
+        return;
+      }
+      douyinMixAwaitSwitch(ctx, videoId, prev, function (ok) {
+        if (ok) douyinResetMixSearchAfterSwitch();
+        else onFail();
+      });
+    };
+    var tryReveal = function () {
+      douyinRevealMixEpisodeLink(ctx, videoId, function (found) {
+        var fresh = douyinRefreshMixCtx(ctx) || douyinFindMixContext() || ctx;
+        var link = douyinMixFindEpisodeLink(fresh, videoId);
+        var target =
+          (found && found !== triedEl ? found : null) ||
+          (link && link !== triedEl ? link : null) ||
+          douyinMixItemClickTarget(douyinMixFindEpisodeItem(fresh, videoId), triedEl);
+        clickAndWait(target, fallback);
+      });
+    };
+    var tryItem = function () {
+      var fresh = douyinRefreshMixCtx(ctx) || ctx;
+      var target = douyinMixItemClickTarget(
+        douyinMixFindEpisodeItem(fresh, videoId),
+        triedEl
+      );
+      if (!target) {
+        tryReveal();
+        return;
+      }
+      clickAndWait(target, tryReveal);
+    };
+    var link = douyinMixFindEpisodeLink(ctx, videoId);
+    if (link) {
+      clickAndWait(link, tryItem);
+      return;
+    }
+    tryItem();
+  }
+
+  // 点击搜索结果切集成功后恢复抖音原生合集：清空关键词、隐藏结果面板、
+  // 移除条目隐藏标记并回到默认（非搜索）状态。
+  function douyinResetMixSearchAfterSwitch() {
+    var input = document.getElementById(DY_MIX_SEARCH_ID);
+    if (input && document.activeElement === input && input.blur) {
+      try {
+        input.blur();
+      } catch (e) {
+        /* 忽略失焦异常 */
+      }
+    }
+    if (typeof douyinMixToolbarReset === "function") {
+      douyinMixToolbarReset();
+    } else {
+      if (input) input.value = "";
+      douyinStopMixLoadAll();
+      douyinClearMixLoadFailed();
+      douyinHideMixResults();
+      var ctx = douyinFindMixContext();
+      if (ctx) douyinApplyMixFilter(ctx, "", false);
+    }
+    var fresh = douyinFindMixContext();
+    if (fresh) {
+      douyinMaybePositionMix(fresh);
+      douyinScheduleMixBarSync();
+    }
   }
 
   function douyinBuildMixResultRow(row) {
@@ -1640,6 +2214,7 @@
     douyinMixLoadFailKey = state.key || "";
     douyinMixLoadFailCount = ctx ? ctx.items.length : -1;
     douyinMixLoadFailQuery = input ? douyinNormalizeMixQuery(input.value) : "";
+    if (douyinMixApiStatus === "failed") douyinMixScheduleApiRetry(douyinMixLoadFailKey);
   }
 
   function douyinClearMixLoadFailed() {
@@ -1662,16 +2237,16 @@
       lastGrow: now,
       start: now,
       pendingSince: 0,
-      pendingMs: mode === "search" ? 1600 : 1800,
+      pendingMs: mode === "search" ? 2200 : 2000,
       stalls: 0,
-      maxStalls: 2,
+      maxStalls: 3,
       clicks: 0,
       maxClicks: 80,
       maxMs: 45000,
       lastKick: 0,
       kickCount: 0,
       sawButton: false,
-      idleMs: 1000,
+      idleMs: 2400,
       graceMs: mode === "search" ? 0 : 1200
     };
   }
@@ -1857,6 +2432,17 @@
     if (!ctx || !input || !douyinNormalizeMixQuery(input.value)) return;
     var key = douyinMixKey(ctx);
     var normQuery = douyinNormalizeMixQuery(input.value);
+    if (douyinMixApiCatalogFor(ctx)) {
+      if (douyinMixLoader && douyinMixLoader.mode === "search") douyinStopMixLoadAll();
+      return;
+    }
+    if (
+      douyinMixLoadFailKey === key &&
+      douyinMixLoadFailCount === ctx.items.length &&
+      douyinMixLoadFailQuery === normQuery
+    ) {
+      return;
+    }
     douyinMixMaybePrepareApi(ctx, false);
     if (douyinMixApiCatalogFor(ctx)) {
       if (douyinMixLoader && douyinMixLoader.mode === "search") douyinStopMixLoadAll();
@@ -1865,13 +2451,6 @@
     if (douyinMixApiSearchLoading(ctx)) {
       if (douyinMixLoader && douyinMixLoader.mode === "search") douyinStopMixLoadAll();
       douyinSetMixLoadingUi(true);
-      return;
-    }
-    if (
-      douyinMixLoadFailKey === key &&
-      douyinMixLoadFailCount === ctx.items.length &&
-      douyinMixLoadFailQuery === normQuery
-    ) {
       return;
     }
     var total = douyinMixTotalHint(ctx);
@@ -1890,10 +2469,11 @@
       active.stalls = 0;
       active.clicks = 0;
       active.start = Date.now();
-      active.pendingMs = 1600;
+      active.pendingMs = 2200;
+      active.maxStalls = 3;
       active.maxMs = 45000;
       active.maxClicks = 80;
-      active.idleMs = 1000;
+      active.idleMs = 2400;
       douyinSetMixLoadingUi(true);
       return;
     }
@@ -2111,8 +2691,10 @@
       if (ctx) douyinMaybePrefetchMix(ctx);
       runFilter(false);
     };
+    douyinMixToolbarReset = resetSearch;
     var handleInput = function () {
       if (douyinNormalizeMixQuery(input.value)) {
+        douyinClearMixLoadFailed();
         douyinStartMixLoadAll();
       } else {
         douyinStopMixLoadAll();
@@ -2274,15 +2856,19 @@
     for (var i = 0; i < ui.length; i++) {
       if (ui[i].parentNode) ui[i].parentNode.removeChild(ui[i]);
     }
-    var padded = document.querySelectorAll("[" + DY_MIX_PAD_ATTR + "]");
-    for (var j = 0; j < padded.length; j++) {
-      padded[j].style.paddingTop = padded[j].getAttribute(DY_MIX_PAD_ATTR) || "";
-      padded[j].removeAttribute(DY_MIX_PAD_ATTR);
-    }
+    douyinReleaseMixPads(null);
+    douyinMixToolbarReset = null;
     var hidden = document.querySelectorAll("[" + DY_MIX_HIDDEN_ATTR + "]");
     for (var k = 0; k < hidden.length; k++) hidden[k].removeAttribute(DY_MIX_HIDDEN_ATTR);
     douyinMixResultsKey = "";
+    douyinMixSeenKey = "";
+    douyinMixSeenAt = 0;
+    douyinMixHeaderCacheKey = "";
+    douyinMixHeaderCacheEl = null;
+    douyinMixHeaderCacheAt = 0;
+    douyinMixPositionedKey = "";
     douyinMixApiReqSeq++;
+    douyinMixClearApiRetry();
     if (douyinMixApiStatus === "loading") {
       douyinMixApiStatus = "idle";
       douyinMixApiFor = "";

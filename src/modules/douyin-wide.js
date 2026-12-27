@@ -42,6 +42,7 @@
   var DY_MIX_COMPACT_ATTR = "data-wb-dy-mix-compact";
   var douyinMixLoadTimer = null;
   var douyinMixLoader = null;
+  var douyinMixToolbarReset = null;
   var douyinMixPrefetchKey = "";
   var douyinMixPrefetchDoneKey = "";
   var douyinMixPrefetchDoneCount = -1;
@@ -857,6 +858,14 @@
     });
   }
 
+  function douyinMutationsRelevant(records) {
+    return (
+      douyinPromoMutationsRelevant(records) ||
+      douyinAiMutationsRelevant(records) ||
+      douyinMixMutationsRelevant(records)
+    );
+  }
+
   var douyinRefreshScheduled = wbThrottle(function () {
     if (!douyinRuntimeReady) return;
     wbSafeRun("douyinWide", function () {
@@ -921,16 +930,6 @@
 
   function douyinOnFullscreenChange() {
     wbSafeRun("douyinWide", function () {
-      var mount = douyinMixBarMountPoint();
-      var bar = document.getElementById(DY_MIX_TOOLBAR_ID);
-      if (!mount) {
-        if (bar && bar.style.display !== "none") bar.style.display = "none";
-      } else {
-        if (bar && bar.parentNode !== mount) mount.appendChild(bar);
-        if (bar && douyinMixBarCtx) {
-          douyinSyncMixToolbarPosition(douyinMixBarCtx, bar);
-        }
-      }
       if (douyinRuntimeReady && douyinMixWanted()) douyinSyncMixTools();
     });
   }
@@ -1179,14 +1178,10 @@
       /* 忽略菜单注册异常 */
     }
     var offMutation = onBodyMutation(function () {
-      if (douyinPromoWanted()) douyinRefreshScheduled();
-    }, douyinPromoMutationsRelevant);
-    var offAiMutation = onBodyMutation(function () {
-      if (douyinRightTabsWanted() || douyinMixWanted()) douyinRefreshScheduled();
-    }, douyinAiMutationsRelevant);
-    var offMixMutation = onBodyMutation(function () {
-      if (douyinMixWanted()) douyinRefreshScheduled();
-    }, douyinMixMutationsRelevant);
+      if (douyinPromoWanted() || douyinRightTabsWanted() || douyinMixWanted()) {
+        douyinRefreshScheduled();
+      }
+    }, douyinMutationsRelevant);
     document.addEventListener("click", douyinOnDocClick, true);
     document.addEventListener("scroll", douyinScheduleMixBarSync, true);
     document.addEventListener("wheel", douyinScheduleMixBarSync, true);
@@ -1225,8 +1220,6 @@
     }
     return function () {
       offMutation();
-      offAiMutation();
-      offMixMutation();
       document.removeEventListener("click", douyinOnDocClick, true);
       document.removeEventListener("scroll", douyinScheduleMixBarSync, true);
       document.removeEventListener("wheel", douyinScheduleMixBarSync, true);
