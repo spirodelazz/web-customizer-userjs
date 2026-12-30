@@ -24,6 +24,7 @@
 | [设置与配置](docs/settings.md) | 配置结构、自动生成的模块 / 设置项表、黑名单规则、旧版配置迁移、备份恢复 |
 | [架构说明](docs/architecture.md) | 构建管线、模块注册与生命周期、统一调度与变更过滤、共享几何识别、样式与主题 |
 | [开发指南](docs/development.md) | 环境与命令、源码约定、扩展新模块 / 新平台、测试体系、项目结构、版本发布 |
+| [当前 Chrome 实测验证](docs/live-chrome-verification.md) | 登录态真实站点验证流程、输出要求、Tampermonkey 更新边界与只读探针约定 |
 | [常见问题](docs/faq.md) | 兼容性、已知限制、排查与调试日志、FAQ |
 | [诊断脚本索引](diagnostic/README.md) | 冒烟回归 / 线上巡检 / 历史排查脚本分组与运行前提 |
 | [更新日志](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md) | 版本变更记录与参与开发流程 |

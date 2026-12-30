@@ -20,8 +20,26 @@ npm run test:browser   # 浏览器冒烟回归，见下文
 | `npm run format` / `format:check` | Prettier 格式化 / 校验（只覆盖 `build.js`、`scripts/`、`test/`、`diagnostic/run-browser-test.js`、`package.json`） |
 | `npm run version:set -- X.Y.Z` | 同步 `package.json`、`package-lock.json` 与 README 徽章（先校验 CHANGELOG 已有条目） |
 | `npm run docs:gen` / `docs:check` | 重新生成 / 校验 `docs/settings.md` 的模块与设置表 |
+| `npm run dev:loaders` | 根据当前构建产物生成 `dev-loaders/` 下的 7 个本地开发加载器与安装页 |
+| `npm run dev:serve` | 生成开发加载器并在 `127.0.0.1:8799` 启动仅服务 `dev-loaders/` 的安装页，首次安装后即可停止 |
 
 CI 会重新构建并校验产物与仓库中的一致（`git diff --exit-code`），随后执行 lint、格式检查、文档模块表检查、单测，以及 Ubuntu + Playwright 下的浏览器冒烟回归（Chromium / Firefox / WebKit 三种内核各跑一遍；本地可用 `WB_SMOKE_BROWSER=firefox` 或 `webkit` 指定内核，默认 Chromium 并优先复用本机 Chrome / Edge）。
+
+## 本地开发加载器
+
+需要反复验证本地用户脚本并复用真实站点登录态时，使用开发加载器，避免每次构建后重新走 Tampermonkey 安装确认流程。
+
+首次安装：先执行 `node build.js` 生成全部构建产物，再执行 `npm run dev:serve` 生成 `dev-loaders/` 并启动本地安装页（默认 `http://127.0.0.1:8799/dev-loaders/`，仅服务 `dev-loaders/` 目录）。在 Chrome 扩展详情中允许 Tampermonkey 访问文件网址，然后逐个点击安装页中的脚本链接，在 Tampermonkey 确认页完成安装或“重新安装”。首次安装完成后按 `Ctrl+C` 停止本地服务；日常源码改动只需执行 `node build.js` 并刷新目标网站页面，关闭浏览器或重启后仍然有效。
+
+实现与限制：
+
+- `scripts/gen-dev-loaders.js` 保留原脚本的 `@name` / `@namespace` / `@match` / `@grant`，移除 `@downloadURL` / `@updateURL`，并通过 `@require file:///绝对路径/xxx.user.js` 直接读取工作区最新构建产物。相同的 `@name` + `@namespace` 让 Tampermonkey 按同一脚本替换安装，脚本身份与存储命名空间保持一致；移除更新地址可避免被 GitHub 正式版自动覆盖。
+- 生成结果位于 `dev-loaders/`，已加入 `.gitignore` 与 ESLint 忽略列表，不要手工编辑。生成器只处理 `OUTPUTS` 中列出的 7 个构建产物；新增脚本时需同步扩展该列表并重新生成、首次安装新加载器。
+- 加载器读取固定的绝对 `file:///` 路径：仓库移动 / 重命名，或脚本头部元数据（`@match` / `@grant` / `@connect` / `@name` 等）变化后，必须重新执行 `npm run dev:loaders` 并让用户重新安装对应加载器。
+- 不要用页面内 `eval` / `new Function` 动态执行本地构建产物：Tampermonkey 默认用户脚本 world 的 CSP 不含 `unsafe-eval`，且还会受站点 CSP / 沙箱模式影响。`@require file:///` 无需动态执行，权限和存储行为与正式脚本一致。
+- 验证加载器确实读取最新构建：向某个根目录构建产物末尾临时追加唯一 `console.log("[WB_DEV_REFRESH_PROBE] ...")`，刷新目标站点临时页，用 `tab.dev.logs({ filter: "WB_DEV_REFRESH_PROBE" })` 只检查刷新后的日志；命中后必须重新执行 `node build.js` 恢复产物，再刷新确认探针消失且脚本仍正常加载。不要把探针留在构建产物中。
+- Tampermonkey `5.5.1` 实测（2026-12-30 验证，升级后重新核对）：Chrome 扩展详情需开启“允许访问文件网址”，Tampermonkey 的“允许脚本访问本地文件”保持默认“仅 @require/@resource”时 `@require file:///` 会在每次页面加载时重新读取文件；`Track from disk`（编辑器“从硬盘跟踪更改”）只是编辑器标签页会话级能力，关闭编辑器标签页或重启浏览器即停止，不是持久设置；“自动安装”默认开启，但版本检查周期默认 24 小时、UI 最短 6 小时（后台调度最小间隔 1 小时），且 `file://` 会被排除在 `@updateURL` / `@downloadURL` 更新源之外，持久自动更新必须使用 HTTP / HTTPS 地址并递增 `@version`，首次安装或更新源地址变化仍需一次确认。
+- 涉及当前 Chrome 标签页操作、登录态保护、已安装脚本更新与实测输出的完整约束见 [当前 Chrome 登录态实测验证](live-chrome-verification.md)。
 
 ## 源码约定
 
@@ -162,6 +180,8 @@ web-customizer-userjs/
 ├── scripts/
 │   ├── release-notes.js             从 CHANGELOG 抽取当前版本说明（Release workflow 用）
 │   ├── set-version.js               版本号唯一来源入口：同步 package.json / lock / README 徽章并校验 CHANGELOG
+│   ├── gen-dev-loaders.js           生成 dev-loaders/ 下的 7 个 @require 本地开发加载器与安装页
+│   ├── dev-serve.js                 仅服务 dev-loaders/ 的本地安装页静态服务器
 │   ├── module-docs.js               模块总览 / 设置表生成逻辑（build.js 与 docs:gen 共用）
 │   ├── module-specs.js              构建期模块声明校验（不进产物，build.js 与单测共用）
 │   └── gen-module-docs.js           写入或校验 docs/settings.md 的模块与设置表
@@ -170,6 +190,7 @@ web-customizer-userjs/
 │   ├── settings.md                  配置结构、自动生成模块 / 设置表、黑名单与旧版迁移
 │   ├── architecture.md              构建管线、模块生命周期、调度、几何识别、样式隔离（含 mermaid 图）
 │   ├── development.md               本文件
+│   ├── live-chrome-verification.md  当前 Chrome 登录态验证流程、输出要求与 Tampermonkey 实测经验
 │   └── faq.md                       兼容性、已知限制、排查与调试日志、常见问题
 ├── diagnostic/
 │   ├── README.md                    诊断脚本目录索引与运行前提
@@ -177,7 +198,7 @@ web-customizer-userjs/
 │   ├── run-browser-test.js          挑选装有 playwright 的 Python 并依次运行 smoke/ 回归
 │   ├── snapshots/                   真实页面脱敏 DOM 快照（test-dom-snapshots.py 消费）
 │   ├── smoke/                       8 个浏览器冒烟脚本（npm run test:browser / CI）
-│   ├── live/                        真实站点 / 登录态 / 人工操作的手动诊断脚本
+│   ├── live/                        真实站点 / 登录态 / 人工操作的手动诊断脚本（含 probes/ 页面内只读探针）
 │   └── archive/                     历史一次性排查脚本留档
 ├── eslint.config.js                 ESLint 扁平配置（源码分片 ES5、构建 / 脚本 / 测试 ES2022）
 ├── .prettierrc.json / .prettierignore Prettier 配置（格式化 build.js / scripts / test 等独立文件）

@@ -50,8 +50,11 @@ WB_SMOKE_BROWSER=webkit npm run test:browser    # 指定 WebKit
 
 真实站点 / 登录态 / 人工操作相关，不进入自动回归；部分脚本依赖 `patchright` 或本机登录态，运行前按文件头说明确认环境。
 
+当前 Chrome 登录态实测验证的流程、输出要求与 Tampermonkey 操作边界见 [docs/live-chrome-verification.md](../docs/live-chrome-verification.md)。
+
 | 文件 | 用途 |
 | --- | --- |
+| [`probes/`](live/probes/README.md) | 当前 Chrome 现场只读探针：`generic.js` / `zhihu.js` 与统一返回协议 |
 | `live-check-xq.py` | 匿名访问雪球公开页面，检查右栏是否隐藏、是否误标记（可能落到滑块验证页） |
 | `test-bili-list-shuffle.py` | B 站 `/list/...` 列表页注入随机播放并验证点按钮后按打乱顺序连播 |
 | `test-bili-space-shuffle.py` | B 站 UP 主投稿页随机播放按钮位置、点击跳转与 `#wb-shuffle` 标记 |

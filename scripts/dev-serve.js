@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-// 本地静态服务：仅用于首次安装开发加载器；安装完成后不需要保持运行。
+// 本地静态服务：仅服务 dev-loaders/ 目录，用于首次安装开发加载器；安装完成后不需要保持运行。
 "use strict";
 
 var http = require("http");
 var fs = require("fs");
 var path = require("path");
 
-var ROOT = path.resolve(__dirname, "..");
+var LOADER_DIR = path.join(path.resolve(__dirname, ".."), "dev-loaders");
+var BASE_PATH = "/dev-loaders/";
 var HOST = process.env.DEV_SERVE_HOST || "127.0.0.1";
 var PORT = Number(process.env.DEV_SERVE_PORT || process.env.PORT || 8799);
 var MIME = {
@@ -34,14 +35,18 @@ var server = http.createServer(function (req, res) {
     send(res, 400, "Bad Request");
     return;
   }
-  if (pathname === "/") {
-    res.writeHead(302, { Location: "/dev-loaders/" });
+  if (pathname === "/" || pathname === "/dev-loaders") {
+    res.writeHead(302, { Location: BASE_PATH });
     res.end();
     return;
   }
-  var relative = pathname.replace(/^\/+/, "");
-  var filePath = path.resolve(ROOT, relative);
-  if (filePath !== ROOT && filePath.indexOf(ROOT + path.sep) !== 0) {
+  if (pathname.indexOf(BASE_PATH) !== 0) {
+    send(res, 404, "Not Found");
+    return;
+  }
+  var relative = pathname.slice(BASE_PATH.length);
+  var filePath = path.resolve(LOADER_DIR, relative);
+  if (filePath !== LOADER_DIR && filePath.indexOf(LOADER_DIR + path.sep) !== 0) {
     send(res, 403, "Forbidden");
     return;
   }
@@ -92,6 +97,11 @@ server.on("error", function (err) {
   }
   process.exitCode = 1;
 });
+
+if (!fs.existsSync(LOADER_DIR)) {
+  console.error("找不到开发加载器目录：" + LOADER_DIR + "（请先运行 npm run dev:loaders）");
+  process.exit(1);
+}
 
 server.listen(PORT, HOST, function () {
   console.log("开发加载器安装页：http://" + HOST + ":" + PORT + "/dev-loaders/");
