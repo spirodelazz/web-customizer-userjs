@@ -941,17 +941,61 @@
 
   // 页面实际背景是否偏暗：沿 body → html 找第一层不透明背景色算相对亮度；
   // 都是透明/渐变时无法判断，回退系统深色偏好
+  var wbPageDarkCacheKey = "";
+  var wbPageDarkCacheVal = false;
+  var wbPageDarkCacheValid = false;
+
+  function wbResetPageDarkCache() {
+    wbPageDarkCacheKey = "";
+    wbPageDarkCacheVal = false;
+    wbPageDarkCacheValid = false;
+  }
+
+  // 主题相关属性快照：属性未变时复用上次背景亮度判定，避免重复 getComputedStyle。
+  function wbPageDarkSnapshot() {
+    var attrs = [
+      "class",
+      "style",
+      "data-theme",
+      "data-color-scheme",
+      "data-color-mode",
+      "data-mode"
+    ];
+    var body = document.body;
+    var root = document.documentElement;
+    var key = "";
+    for (var i = 0; i < attrs.length; i++) {
+      key += (body && body.getAttribute(attrs[i])) || "";
+      key += "\u0001";
+      key += (root && root.getAttribute(attrs[i])) || "";
+      key += "\n";
+    }
+    return key;
+  }
+
   function wbPageIsDark() {
     try {
+      var key = wbPageDarkSnapshot();
+      if (wbPageDarkCacheValid && key === wbPageDarkCacheKey) return wbPageDarkCacheVal;
+      var dark = false;
+      var decided = false;
       var nodes = [document.body, document.documentElement];
       for (var i = 0; i < nodes.length; i++) {
         if (!nodes[i]) continue;
         var c = wbParseRgb(getComputedStyle(nodes[i]).backgroundColor);
         if (!c || c.a < 0.2) continue;
         var lum = (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) / 255;
-        return lum < 0.5;
+        dark = lum < 0.5;
+        decided = true;
+        break;
       }
-      if (window.matchMedia) return window.matchMedia("(prefers-color-scheme: dark)").matches;
+      if (!decided && window.matchMedia) {
+        dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+      }
+      wbPageDarkCacheKey = key;
+      wbPageDarkCacheVal = dark;
+      wbPageDarkCacheValid = true;
+      return dark;
     } catch (e) { /* ignore */ }
     return false;
   }
@@ -2571,7 +2615,10 @@
     var scheduleTheme = wbRafThrottle(function () {
       if (config && config.theme === "auto") wbApplyUiTheme();
     });
-    var observer = new MutationObserver(function () { scheduleTheme(); });
+    var observer = new MutationObserver(function () {
+      if (!config || config.theme !== "auto") return;
+      scheduleTheme();
+    });
     var opts = {
       attributes: true,
       attributeFilter: ["class", "style", "data-theme", "data-color-scheme", "data-color-mode", "data-mode"]
@@ -2610,9 +2657,15 @@
       if (window.matchMedia) {
         var darkMq = window.matchMedia("(prefers-color-scheme: dark)");
         if (darkMq.addEventListener) {
-          darkMq.addEventListener("change", function () { wbApplyUiTheme(); });
+          darkMq.addEventListener("change", function () {
+            wbResetPageDarkCache();
+            wbApplyUiTheme();
+          });
         } else if (darkMq.addListener) {
-          darkMq.addListener(function () { wbApplyUiTheme(); });
+          darkMq.addListener(function () {
+            wbResetPageDarkCache();
+            wbApplyUiTheme();
+          });
         }
       }
     } catch (e) { /* ignore */ }

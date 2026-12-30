@@ -18,3 +18,7 @@ __pycache__/
 .venv/
 .trae/
 web-customizer-overview.html
+dev-loaders/
+
+# 本地提示词
+prompt/

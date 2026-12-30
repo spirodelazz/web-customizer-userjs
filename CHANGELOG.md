@@ -566,7 +566,7 @@ P0 稳定性与兼容性批次：
 - **模块迁移钩子下沉**：`defineModule` 新增可选 `migrate(m, ctx)`，`ctx` 提供 `{ schema, upgrading, legacy, legacyModules, legacyGlobalBlacklist, hostsHit(patterns) }`；`registry.js` 移除对 `scrollGuard` / `backToTop` / `zhihuWide` 的硬编码特例，各模块自行处理专属旧配置迁移（`xueqiuWide` 并入旧 `scrollGuard`、`zhihuWide` 旧默认宽度 800→900、`backToTop` 校验 `btnPos`）；`hasLegacyConfigFields` 改为通用识别已移除模块命名空间；`validateModuleSpecs` 校验 `migrate` 必须为函数。
 - **雪球共享常量抽离**：新增 `src/modules/xueqiu-common.js` 承载 `XQ_DENY_SEL` / `XQ_MUTATION_IGNORE_SEL` / `XQ_MUTATION_IGNORE_NODE_SEL`，聚合版与雪球专版构建清单都在两个雪球模块之前拼接，不再依赖模块文件声明顺序。
 - **测试补强**：新增 `test/scheduler.test.js`（`everyTask` 注册去重与停表、`onBodyMutation` 单观察器 / filter 过滤 / 异常兜底 / 注销断开）；`test/modules.test.js` 增加配置迁移矩阵（v1 扁平 / v2 无 schema / 当前 schema / 幂等）、迁移钩子归属与非法 `migrate` 校验；浏览器冒烟 `test-ui-preferences.py` 增加面板保存越界数值夹取与提示断言（单测 48 项、浏览器冒烟 79 项）。
-- **诊断目录归档**：`diagnostic/` 拆分为 `smoke/`（5 个自动化浏览器冒烟）、`live/`（真实站点 / 登录态 / webpool / 控制台手动诊断）、`archive/`（历史一次性排查脚本），新增 `diagnostic/README.md` 索引；更新 `run-browser-test.js`、移动后脚本的相对导入路径与使用说明，移除过时的「不进入 CI」描述。
+- **诊断目录归档**：`diagnostic/` 拆分为 `smoke/`（5 个自动化浏览器冒烟）、`live/`（真实站点 / 登录态 / 控制台手动诊断）、`archive/`（历史一次性排查脚本），新增 `diagnostic/README.md` 索引；更新 `run-browser-test.js`、移动后脚本的相对导入路径与使用说明，移除过时的「不进入 CI」描述。
 - **文档拆分与自动生成**：README 精简为项目入口与安装/隐私/快速开发；新增 `docs/usage.md`、`docs/settings.md`、`docs/architecture.md`（mermaid 构建管线 / 生命周期 / 几何识别图）、`docs/development.md`、`docs/faq.md`；`CONTRIBUTING.md` 精简并指向开发指南。新增 `scripts/module-docs.js` 与 `scripts/gen-module-docs.js`，`docs/settings.md` 的模块总览与设置表由 `defineModule` 生成，`build.js` 断言文档与代码同步；新增 `npm run docs:gen` / `npm run docs:check`。
 - **CI 与依赖维护**：GitHub Actions `checkout` / `setup-node` / `setup-python` 升级到 `v7`；CI 与 Release 增加 `docs:check` 步骤；新增 `.github/dependabot.yml`（npm 与 GitHub Actions 每周检查）。
 
@@ -899,7 +899,7 @@ B 站「UP主的全部视频」列表新增随机播放（此前只有合集/分
   - 还原最多重试约 1.2s：塌陷期间文档高度可能为 0，一次性 `scrollTo` 会被夹住，需等内容恢复后补位；首次命中弹一次 toast。
   - `scrollToTop()`（悬浮球 / 菜单）会写入 `guardSelfAt`，防跳顶模块据此放行，两者不会互相打架。
 - 雪球布局识别降频：上一轮全量扫描未命中时把启发式扫描从 2s 放宽到 4s，命中时 2s——用户主页、个股页这类无侧栏页面不再每 2s 做一次整页布局读取。
-- 新增 `diagnostic/` 复现工具：`scroll-jump-trace.js`（浏览器控制台抓跳顶调用栈）、`xq-bottom-scroll-repro.py` / `repro-with-userscript.py` / `xq-layout-probe.py` / `test-scroll-guard.py`（在 webpool 容器内用隐形 Chromium 复现与验证）。
+- 新增 `diagnostic/` 复现工具：`scroll-jump-trace.js`（浏览器控制台抓跳顶调用栈）、`xq-bottom-scroll-repro.py` / `xq-layout-probe.py` / `test-scroll-guard.py`（用隐形 Chromium 复现与验证）。
 
 ## [2.5.1] - 2026-10-17
 

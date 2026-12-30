@@ -8,7 +8,10 @@
     var scheduleTheme = wbRafThrottle(function () {
       if (config && config.theme === "auto") wbApplyUiTheme();
     });
-    var observer = new MutationObserver(function () { scheduleTheme(); });
+    var observer = new MutationObserver(function () {
+      if (!config || config.theme !== "auto") return;
+      scheduleTheme();
+    });
     var opts = {
       attributes: true,
       attributeFilter: ["class", "style", "data-theme", "data-color-scheme", "data-color-mode", "data-mode"]
@@ -47,9 +50,15 @@
       if (window.matchMedia) {
         var darkMq = window.matchMedia("(prefers-color-scheme: dark)");
         if (darkMq.addEventListener) {
-          darkMq.addEventListener("change", function () { wbApplyUiTheme(); });
+          darkMq.addEventListener("change", function () {
+            wbResetPageDarkCache();
+            wbApplyUiTheme();
+          });
         } else if (darkMq.addListener) {
-          darkMq.addListener(function () { wbApplyUiTheme(); });
+          darkMq.addListener(function () {
+            wbResetPageDarkCache();
+            wbApplyUiTheme();
+          });
         }
       }
     } catch (e) { /* ignore */ }

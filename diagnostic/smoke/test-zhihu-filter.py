@@ -887,8 +887,85 @@ with sync_playwright() as p:
             ctx.close()
         except Exception as e:  # noqa: BLE001
             check("E 关注页与热榜类别过滤", False, repr(e))
+
+        # ---------- F: 动态新增内容增量过滤 ----------
+        try:
+            cfg = copy.deepcopy(DEFAULT_CONFIG)
+            cfg["modules"]["zhihuWide"].update(
+                autoCollapseAnswers=False,
+                blockedUsers=["Alice"],
+                blockedKeywords=["屏蔽词"],
+                directExternalLinks=True,
+            )
+            ctx, pg = open_page(browser, "/question/123", QUESTION_HTML, cfg)
+            pg.evaluate(
+                """() => {
+                  const list = document.querySelector('.List');
+                  const add = (id, name, token, title) => {
+                    const el = document.createElement('div');
+                    el.className = 'List-item';
+                    el.id = id;
+                    el.innerHTML =
+                      '<div class="ContentItem AnswerItem">' +
+                        '<div class="ContentItem-meta"><div class="AuthorInfo"><div class="AuthorInfo-name">' +
+                          '<a class="UserLink-link" href="/people/' + token + '">' + name + '</a>' +
+                        '</div></div></div>' +
+                        '<h2 class="ContentItem-title"><a href="/question/123/answer/9">' + title + '</a></h2>' +
+                      '</div>';
+                    list.appendChild(el);
+                  };
+                  add('dyn-alice', 'Alice', 'alice', '动态普通标题');
+                  add('dyn-keyword', 'Bob', 'bob', '动态包含屏蔽词');
+                  add('dyn-keep', 'Bob', 'bob', '动态保留标题');
+                  const container = document.querySelector('#ans-keep .Comments-container');
+                  const comment = document.createElement('div');
+                  comment.className = 'CommentItemV2';
+                  comment.innerHTML =
+                    '<div class="CommentItemV2-meta"><a class="UserLink-link" href="/people/eve">Eve</a></div>' +
+                    '<div class="CommentContent" id="dyn-comment">动态评论包含屏蔽词</div>';
+                  container.appendChild(comment);
+                  const link = document.createElement('a');
+                  link.id = 'dyn-external';
+                  link.href = 'https://link.zhihu.com/?target=https%3A%2F%2Fexample.com%2Fdyn';
+                  link.textContent = '动态外链';
+                  document.body.appendChild(link);
+                }"""
+            )
+            pg.wait_for_timeout(250)
+            st = pg.evaluate(
+                """() => {
+                  const disp = (id) => getComputedStyle(document.getElementById(id)).display;
+                  const comment = document.getElementById('dyn-comment');
+                  return {
+                    oldUser: disp('ans-user'),
+                    oldKeyword: disp('ans-keyword'),
+                    newUser: disp('dyn-alice'),
+                    newKeyword: disp('dyn-keyword'),
+                    newKeep: disp('dyn-keep'),
+                    commentFolded: comment.hasAttribute('data-wb-zh-comment-fold'),
+                    hasToggle: !!(comment.previousElementSibling &&
+                      comment.previousElementSibling.hasAttribute('data-wb-zh-comment-toggle')),
+                    external: document.getElementById('dyn-external').getAttribute('href')
+                  };
+                }"""
+            )
+            check(
+                "F1 动态新增内容按增量应用过滤，旧屏蔽项保持隐藏",
+                st["oldUser"] == "none"
+                and st["oldKeyword"] == "none"
+                and st["newUser"] == "none"
+                and st["newKeyword"] == "none"
+                and st["newKeep"] != "none"
+                and st["commentFolded"]
+                and st["hasToggle"]
+                and st["external"] == "https://example.com/dyn",
+                st,
+            )
+            ctx.close()
+        except Exception as e:  # noqa: BLE001
+            check("F 动态新增内容增量过滤", False, repr(e))
     finally:
         browser.close()
 
-check("F1 无未捕获页面异常", not errors, errors)
+check("F2 无未捕获页面异常", not errors, errors)
 sys.exit(summary(results))

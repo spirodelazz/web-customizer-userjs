@@ -110,8 +110,14 @@
 
   // 自动连播兜底：给当前 video 挂 ended 监听。flag 用 dataset 打标（video 元素
   // 被站点替换后新元素会重新挂），capture 由列表页使用（要先于页面自身逻辑）
+  var lastBiliVideoEl = null;
+
   function hookVideoEnded(flag, handler, capture) {
-    var v = document.querySelector("video");
+    var v = lastBiliVideoEl;
+    if (!v || v.isConnected === false) {
+      v = document.querySelector("video");
+      lastBiliVideoEl = v;
+    }
     if (!v || v.dataset[flag]) return;
     v.dataset[flag] = "1";
     v.addEventListener("ended", handler, !!capture);
@@ -137,6 +143,13 @@
 
   function onRouteRefresh() { biliDispatch("route"); }
 
+  function biliPageMatched() {
+    for (var i = 0; i < BILI_PAGES.length; i++) {
+      if (BILI_PAGES[i].match()) return true;
+    }
+    return false;
+  }
+
   // 移除本模块注入的所有随机播放按钮（停用时立即撤回，不等页面重渲染）
   function removeBiliButtons() {
     var ids = ["wb-shuffle-btn", "wb-list-shuffle-btn", "wb-playlist-controls"];
@@ -156,6 +169,7 @@
   var BILI_TICK_GAP_MS = 1000;
   var biliTickThrottled = wbThrottle(function () {
     if (!document.getElementById(HOST_ID)) return;
+    if (!biliPageMatched()) return;
     biliDispatch("tick");
   }, BILI_TICK_GAP_MS);
 
@@ -165,6 +179,8 @@
 
   // 只看会改变布局的元素增删：脚本 / 样式标签与纯文本改动不触发补挂
   function biliMutationRelevant(records) {
+    // 首页 / 搜索页等无 B 站模块场景直接过滤，避免空转补挂
+    if (!biliPageMatched()) return false;
     return mutationRelevant(records, { ignoreNodeSel: "script,style,link,meta" });
   }
 
@@ -183,6 +199,7 @@
         wbSafeRun("biliRandom", cleanups[i]);
       }
       biliTickThrottled.cancel();
+      lastBiliVideoEl = null;
       if (typeof cancelBiliListFetch === "function") {
         wbSafeRun("biliRandom", cancelBiliListFetch);
       }

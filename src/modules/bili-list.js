@@ -16,6 +16,8 @@
   var BILI_LIST_MAX_PAGES = 120;  // 最多 4800 条，防异常接口把循环拖死
   var BILI_LIST_GAP_MS = 40;      // 翻页间隔，避免高频请求触发风控
   var BILI_LIST_FETCH_TIMEOUT_MS = 15000;
+  var listStateLoaded = false;
+  var listStateCached = null;
 
   function isBiliListPage() {
     return location.hostname === "www.bilibili.com" && /^\/list\/\d+/.test(location.pathname);
@@ -38,19 +40,29 @@
   }
 
   function loadListState(mid) {
-    try {
-      var st = JSON.parse(sessionStorage.getItem(BILI_LIST_STATE_KEY) || "null");
-      if (!(st && st.active && Array.isArray(st.order) && st.order.length)) return null;
-      if (mid && st.mid !== mid) return null;
-      return st;
-    } catch (e) { return null; }
+    if (!listStateLoaded) {
+      listStateLoaded = true;
+      try {
+        listStateCached = JSON.parse(sessionStorage.getItem(BILI_LIST_STATE_KEY) || "null");
+      } catch (e) {
+        listStateCached = null;
+      }
+    }
+    var st = listStateCached;
+    if (!(st && st.active && Array.isArray(st.order) && st.order.length)) return null;
+    if (mid && st.mid !== mid) return null;
+    return st;
   }
 
   function saveListState(st) {
+    listStateLoaded = true;
+    listStateCached = st;
     try { sessionStorage.setItem(BILI_LIST_STATE_KEY, JSON.stringify(st)); } catch (e) { /* 配额/隐私模式 */ }
   }
 
   function clearListState() {
+    listStateLoaded = true;
+    listStateCached = null;
     try { sessionStorage.removeItem(BILI_LIST_STATE_KEY); } catch (e) { /* ignore */ }
   }
 
@@ -378,6 +390,8 @@
     var btn = document.getElementById("wb-list-shuffle-btn");
     if (!btn) return;
     var on = listButtonActive();
+    if (btn.__wbListShuffleOn === on) return;
+    btn.__wbListShuffleOn = on;
     btn.style.color = on ? "#00a1d6" : "#61666d";
     btn.style.background = on ? "rgba(0,161,214,.1)" : "transparent";
     btn.title = on

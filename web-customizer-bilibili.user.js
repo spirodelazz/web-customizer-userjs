@@ -889,8 +889,9 @@
   }
 
   // 站点模块的 document-start 早期预注入通用流程：作用域 / 路径排除校验、按模块
-  // 声明读取并校验配置，以及 documentElement / head 未就绪时的 10ms 轮询补做
-  // （最多 3 秒）与 DOMContentLoaded 兜底。spec = { defaults, settings, hostOk(), apply(m) }
+  // 声明读取并校验配置；head 未就绪时观察 documentElement 子节点变化（head 插入）
+  // 并等待 DOMContentLoaded / readystatechange，另外保留 3 秒兜底超时。
+  // spec = { defaults, settings, hostOk(), apply(m) }
   function bootEarlyModule(moduleId, spec) {
     if (typeof spec.hostOk === "function" && !spec.hostOk()) return;
     if (earlyModuleExcluded(moduleId)) return;
@@ -905,18 +906,75 @@
       try { return spec.apply(m) !== false; } catch (e) { return false; }
     };
     if (apply()) return;
-    var tries = 0;
-    var timer = setInterval(function () {
-      tries++;
-      if (apply() || tries > 300) clearInterval(timer);
-    }, 10);
-    var onReady = function () {
-      clearInterval(timer);
-      apply();
+    var done = false;
+    var observer = null;
+    var observedRoot = null;
+    var timer = 0;
+    var cleanup, finish, retry;
+    finish = function () {
+      if (done) return;
+      done = true;
+      cleanup();
     };
-    if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", onReady, { once: true });
+    cleanup = function () {
+      if (observer) {
+        try {
+          observer.disconnect();
+        } catch (e) {
+          /* 忽略观察器异常 */
+        }
+        observer = null;
+      }
+      observedRoot = null;
+      if (timer) {
+        clearTimeout(timer);
+        timer = 0;
+      }
+      document.removeEventListener("DOMContentLoaded", retry);
+      document.removeEventListener("readystatechange", retry);
+    };
+    retry = function () {
+      if (done) return;
+      if (apply()) finish();
+    };
+    var attachObserver = function () {
+      if (typeof MutationObserver !== "function") return;
+      var root = document.documentElement || document;
+      if (!root || root === observedRoot) return;
+      try {
+        if (observer) observer.disconnect();
+        observer = new MutationObserver(function () {
+          if (document.documentElement && observedRoot !== document.documentElement) {
+            observedRoot = null;
+            attachObserver();
+          }
+          retry();
+        });
+        observer.observe(root, { childList: true });
+        observedRoot = root;
+      } catch (e) {
+        observer = null;
+        observedRoot = null;
+      }
+    };
+    attachObserver();
+    if (!document.documentElement) {
+      // documentElement 尚未创建时监听 document 的 childList，从根节点变化恢复观察
+      var attachOnRoot = function () {
+        if (document.documentElement) {
+          document.removeEventListener("readystatechange", attachOnRoot);
+          attachObserver();
+        }
+      };
+      document.addEventListener("readystatechange", attachOnRoot);
     }
+    document.addEventListener("DOMContentLoaded", retry, { once: true });
+    document.addEventListener("readystatechange", retry);
+    timer = setTimeout(function () {
+      timer = 0;
+      retry();
+      finish();
+    }, 3000);
   }
 
   // 站点模块的 document-start 早期样式预注入：首帧前写入最终样式，避免从其它页面
@@ -1371,17 +1429,61 @@
 
   // 页面实际背景是否偏暗：沿 body → html 找第一层不透明背景色算相对亮度；
   // 都是透明/渐变时无法判断，回退系统深色偏好
+  var wbPageDarkCacheKey = "";
+  var wbPageDarkCacheVal = false;
+  var wbPageDarkCacheValid = false;
+
+  function wbResetPageDarkCache() {
+    wbPageDarkCacheKey = "";
+    wbPageDarkCacheVal = false;
+    wbPageDarkCacheValid = false;
+  }
+
+  // 主题相关属性快照：属性未变时复用上次背景亮度判定，避免重复 getComputedStyle。
+  function wbPageDarkSnapshot() {
+    var attrs = [
+      "class",
+      "style",
+      "data-theme",
+      "data-color-scheme",
+      "data-color-mode",
+      "data-mode"
+    ];
+    var body = document.body;
+    var root = document.documentElement;
+    var key = "";
+    for (var i = 0; i < attrs.length; i++) {
+      key += (body && body.getAttribute(attrs[i])) || "";
+      key += "\u0001";
+      key += (root && root.getAttribute(attrs[i])) || "";
+      key += "\n";
+    }
+    return key;
+  }
+
   function wbPageIsDark() {
     try {
+      var key = wbPageDarkSnapshot();
+      if (wbPageDarkCacheValid && key === wbPageDarkCacheKey) return wbPageDarkCacheVal;
+      var dark = false;
+      var decided = false;
       var nodes = [document.body, document.documentElement];
       for (var i = 0; i < nodes.length; i++) {
         if (!nodes[i]) continue;
         var c = wbParseRgb(getComputedStyle(nodes[i]).backgroundColor);
         if (!c || c.a < 0.2) continue;
         var lum = (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) / 255;
-        return lum < 0.5;
+        dark = lum < 0.5;
+        decided = true;
+        break;
       }
-      if (window.matchMedia) return window.matchMedia("(prefers-color-scheme: dark)").matches;
+      if (!decided && window.matchMedia) {
+        dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+      }
+      wbPageDarkCacheKey = key;
+      wbPageDarkCacheVal = dark;
+      wbPageDarkCacheValid = true;
+      return dark;
     } catch (e) { /* ignore */ }
     return false;
   }
@@ -1958,8 +2060,14 @@
 
   // 自动连播兜底：给当前 video 挂 ended 监听。flag 用 dataset 打标（video 元素
   // 被站点替换后新元素会重新挂），capture 由列表页使用（要先于页面自身逻辑）
+  var lastBiliVideoEl = null;
+
   function hookVideoEnded(flag, handler, capture) {
-    var v = document.querySelector("video");
+    var v = lastBiliVideoEl;
+    if (!v || v.isConnected === false) {
+      v = document.querySelector("video");
+      lastBiliVideoEl = v;
+    }
     if (!v || v.dataset[flag]) return;
     v.dataset[flag] = "1";
     v.addEventListener("ended", handler, !!capture);
@@ -1985,6 +2093,13 @@
 
   function onRouteRefresh() { biliDispatch("route"); }
 
+  function biliPageMatched() {
+    for (var i = 0; i < BILI_PAGES.length; i++) {
+      if (BILI_PAGES[i].match()) return true;
+    }
+    return false;
+  }
+
   // 移除本模块注入的所有随机播放按钮（停用时立即撤回，不等页面重渲染）
   function removeBiliButtons() {
     var ids = ["wb-shuffle-btn", "wb-list-shuffle-btn", "wb-playlist-controls"];
@@ -2004,6 +2119,7 @@
   var BILI_TICK_GAP_MS = 1000;
   var biliTickThrottled = wbThrottle(function () {
     if (!document.getElementById(HOST_ID)) return;
+    if (!biliPageMatched()) return;
     biliDispatch("tick");
   }, BILI_TICK_GAP_MS);
 
@@ -2013,6 +2129,8 @@
 
   // 只看会改变布局的元素增删：脚本 / 样式标签与纯文本改动不触发补挂
   function biliMutationRelevant(records) {
+    // 首页 / 搜索页等无 B 站模块场景直接过滤，避免空转补挂
+    if (!biliPageMatched()) return false;
     return mutationRelevant(records, { ignoreNodeSel: "script,style,link,meta" });
   }
 
@@ -2031,6 +2149,7 @@
         wbSafeRun("biliRandom", cleanups[i]);
       }
       biliTickThrottled.cancel();
+      lastBiliVideoEl = null;
       if (typeof cancelBiliListFetch === "function") {
         wbSafeRun("biliRandom", cancelBiliListFetch);
       }
@@ -2079,6 +2198,19 @@
     return videoKey(location.pathname, p);
   }
 
+  function biliNormTitle(text) {
+    return String(text || "").replace(/\s+/g, " ").trim();
+  }
+
+  function biliTitleKey(text) {
+    return biliNormTitle(text).replace(/\s+/g, "");
+  }
+
+  function biliPodItemTitle(elm) {
+    var titleEl = elm && elm.querySelector ? elm.querySelector(".title-txt") : null;
+    return biliNormTitle(titleEl ? titleEl.textContent : (elm && elm.textContent) || "");
+  }
+
   function addEpisode(out, id, p, title) {
     var key = videoKey("/video/" + id, p);
     if (out[key]) return;
@@ -2091,29 +2223,150 @@
     };
   }
 
+  var biliStateCache = null;
+
+  // 从页面状态建立合集 / 分 P 标识索引。新版多 P DOM 的 data-key 常是 cid，
+  // 个别条目还会被站点改写成哈希，无法直接与地址栏的 BV + p 对应。这里以
+  // cid / aid / bvid / 标题反查真实 bvid 与 p，DOM 仅用于确定展示顺序与点击目标。
+  function biliStateInfo() {
+    var st = null;
+    try {
+      if (typeof unsafeWindow === "undefined" || !unsafeWindow) {
+        return { episodes: [], index: null };
+      }
+      st = unsafeWindow.__INITIAL_STATE__;
+    } catch (e) {
+      return { episodes: [], index: null };
+    }
+    var vd = st && st.videoData;
+    if (!vd) return { episodes: [], index: null };
+    var pages = Array.isArray(vd.pages) ? vd.pages : [];
+    var season = vd.ugc_season;
+    var seasonSig = "";
+    if (season && Array.isArray(season.sections)) {
+      seasonSig = String(season.id || "") + ":";
+      for (var s = 0; s < season.sections.length; s++) {
+        var secEps = (season.sections[s] && season.sections[s].episodes) || [];
+        seasonSig += secEps.length + ",";
+      }
+    }
+    var sig = String(vd.bvid || "") + "|" + String(vd.cid || "") + "|" +
+      String(vd.aid || "") + "|" + pages.length + "|" + seasonSig;
+    if (biliStateCache && biliStateCache.sig === sig) return biliStateCache;
+
+    var episodes = [];
+    var byKey = Object.create(null);
+    var index = {
+      byCid: Object.create(null),
+      byAid: Object.create(null),
+      byBvid: Object.create(null),
+      byTitle: Object.create(null)
+    };
+
+    function addStateEpisode(id, p, title, altTitle, cid, aid, mapBvid, mapAid) {
+      if (!id) return null;
+      p = normalizeP(p);
+      var key = videoKey("/video/" + id, p);
+      var rec = byKey[key];
+      if (!rec) {
+        rec = {
+          id: id,
+          p: p,
+          key: key,
+          href: "/video/" + id + (p ? "?p=" + p : ""),
+          title: biliNormTitle(title || altTitle || "")
+        };
+        byKey[key] = rec;
+        episodes.push(rec);
+      }
+      if (cid && !index.byCid[String(cid)]) index.byCid[String(cid)] = rec;
+      if (aid && mapAid && !index.byAid[String(aid)]) index.byAid[String(aid)] = rec;
+      if (mapBvid && !index.byBvid[String(id)]) index.byBvid[String(id)] = rec;
+      var titles = [title, altTitle];
+      for (var t = 0; t < titles.length; t++) {
+        var tk = biliTitleKey(titles[t]);
+        if (tk && !index.byTitle[tk]) index.byTitle[tk] = rec;
+      }
+      return rec;
+    }
+
+    // UGC 合集：每集是独立 BV，data-key 通常已是 bvid，但保留 cid / aid / 标题索引兜底
+    if (season && Array.isArray(season.sections)) {
+      for (var sc = 0; sc < season.sections.length; sc++) {
+        var eps = (season.sections[sc] && season.sections[sc].episodes) || [];
+        for (var ei = 0; ei < eps.length; ei++) {
+          var ep = eps[ei];
+          if (!ep || !ep.bvid) continue;
+          addStateEpisode(ep.bvid, null, ep.title || ep.long_title, ep.long_title,
+            ep.cid, ep.aid, true, true);
+        }
+      }
+    }
+
+    // 多 P 视频：每页共享同一个 bvid，必须用 pg.cid 与 p 区分；多 P 下不写 byBvid /
+    // byAid（否则最后一页会覆盖先前页），改由 cid + 标题定位。
+    var multiPage = pages.length > 1;
+    for (var pi = 0; pi < pages.length; pi++) {
+      var pg = pages[pi];
+      if (!pg || !vd.bvid) continue;
+      addStateEpisode(vd.bvid, pg.page > 1 ? String(pg.page) : null,
+        pg.part || ("P" + pg.page), null, pg.cid, vd.aid, !multiPage, !multiPage);
+    }
+    biliStateCache = { sig: sig, episodes: episodes, index: index };
+    return biliStateCache;
+  }
+
+  function resolvePodItemIdentity(elm, stateIndex) {
+    if (!elm) return { id: null, p: null, title: "" };
+    var title = biliPodItemTitle(elm);
+    var id = elm.getAttribute ? (elm.getAttribute("data-key") || elm.getAttribute("data-bvid")) : null;
+    var p = null;
+    var anchor = null;
+    var fromAnchor = false;
+    if (elm.matches && elm.matches('a[href*="/video/"]')) anchor = elm;
+    else if (elm.querySelector) anchor = elm.querySelector('a[href*="/video/"]');
+    if (anchor) {
+      var href = anchor.getAttribute("href") || "";
+      try {
+        var u = new URL(href, location.origin);
+        var hrefId = videoIdFromPath(u.pathname);
+        if (hrefId) {
+          id = hrefId;
+          p = normalizeP(u.searchParams.get("p"));
+          fromAnchor = true;
+        }
+      } catch (e) { /* ignore */ }
+    }
+    if (!id) return { id: null, p: p, title: title };
+    var raw = String(id).split("?")[0];
+    var stateEp = null;
+    if (stateIndex && !fromAnchor) {
+      stateEp = stateIndex.byCid[raw] || stateIndex.byAid[raw] ||
+        stateIndex.byBvid[raw] || stateIndex.byTitle[biliTitleKey(title)];
+    }
+    if (stateEp) {
+      return { id: stateEp.id, p: stateEp.p, title: title || stateEp.title };
+    }
+    return { id: videoIdFromPath("/video/" + raw) || raw, p: p, title: title };
+  }
+
   // 从侧栏「视频选集」DOM 读取
-  // 策略一：B站选集条目元素（.video-pod__item，data-key = bvid）
+  // 策略一：B站选集条目元素（.video-pod__item / .video-section-list-item）
   // 策略二：合集容器内的链接元素（兼容旧版 DOM）
   function scanDomEpisodes(out) {
     var pod = findBiliPod();
     if (!pod) return;
+    var stateIndex = biliStateInfo().index;
     var items = pod.querySelectorAll(".video-pod__item, .video-section-list-item");
     var seen = 0;
     for (var i = 0; i < items.length; i++) {
       var elm = items[i];
-      var id = elm.getAttribute("data-key") || elm.getAttribute("data-bvid");
-      if (!id) continue;
-      id = videoIdFromPath("/video/" + id) || String(id).split("?")[0];
-      var p = null;
-      var a = elm.querySelector ? elm.querySelector('a[href*="/video/"]') : null;
-      if (a) {
-        try { p = normalizeP(new URLSearchParams(a.search).get("p")); } catch (e) { /* ignore */ }
-      }
-      var key = videoKey("/video/" + id, p);
+      var ident = resolvePodItemIdentity(elm, stateIndex);
+      if (!ident.id) continue;
+      var key = videoKey("/video/" + ident.id, ident.p);
       seen++;
       if (out[key]) continue; // 已收集过：跳过昂贵的 textContent 子树读取
-      var title = (elm.textContent || "").replace(/\s+/g, " ").trim().slice(0, 50);
-      addEpisode(out, id, p, title);
+      addEpisode(out, ident.id, ident.p, ident.title);
     }
     if (seen > 0) return; // 策略一已命中：跳过锚点兜底的全量二次扫描（性能热点）
     var anchors = pod.querySelectorAll('a[href*="/video/"]');
@@ -2127,32 +2380,17 @@
       if (!aid) continue;
       var ap = null;
       try { ap = normalizeP(u.searchParams.get("p")); } catch (e) { /* ignore */ }
-      var atitle = (anchors[j].textContent || "").replace(/\s+/g, " ").trim().slice(0, 50);
+      var atitle = biliPodItemTitle(anchors[j]);
       addEpisode(out, aid, ap, atitle);
     }
   }
 
   // 从页面数据读取合集/分P（DOM 失效时的兜底数据源）
   function scanInitialStateEpisodes(out) {
-    var st = null;
-    try { st = unsafeWindow.__INITIAL_STATE__; } catch (e) { return; }
-    var vd = st && st.videoData;
-    if (!vd) return;
-    // UGC 合集（space.bilibili.com/.../lists/xxx?type=season 对应的结构）
-    var season = vd.ugc_season;
-    if (season && season.sections) {
-      season.sections.forEach(function (sec) {
-        (sec.episodes || []).forEach(function (ep) {
-          if (!ep || !ep.bvid) return;
-          addEpisode(out, ep.bvid, null, ep.title || ep.long_title || "");
-        });
-      });
+    var episodes = biliStateInfo().episodes;
+    for (var i = 0; i < episodes.length; i++) {
+      addEpisode(out, episodes[i].id, episodes[i].p, episodes[i].title);
     }
-    // 分P
-    (vd.pages || []).forEach(function (pg) {
-      if (!pg) return;
-      addEpisode(out, vd.bvid, pg.page > 1 ? String(pg.page) : null, pg.part || ("P" + pg.page));
-    });
   }
 
   // 汇总选集：DOM 优先（跟随 SPA 实时变化），不足两条时用页面数据兜底
@@ -2336,27 +2574,25 @@
     }
   }
 
-  // 获取侧栏选集条目元素（新版 B 站为 .video-pod__item，data-key = bvid）
+  // 获取侧栏选集条目元素：新版多 P 的 data-key 可能是 cid / 哈希，统一解析为
+  // 真实的 BV + p，保证与播放顺序、地址栏及点击目标一致
   function getPodItems() {
     var pod = findBiliPod();
     if (!pod) return [];
+    var stateIndex = biliStateInfo().index;
     var els = pod.querySelectorAll(".video-pod__item, .video-section-list-item");
     var out = [];
     for (var i = 0; i < els.length; i++) {
       var elm = els[i];
       if (elm.id === "wb-shuffle-btn") continue;
-      var id = elm.getAttribute("data-key") || elm.getAttribute("data-bvid") || null;
-      var p = null;
-      if (id) {
-        id = videoIdFromPath("/video/" + id) || String(id).split("?")[0];
-      } else {
-        var a = elm.matches && elm.matches('a[href*="/video/"]') ? elm : elm.querySelector('a[href*="/video/"]');
-        if (!a) continue;
-        id = videoIdFromPath((a.getAttribute("href") || "").split("?")[0]);
-        if (!id) continue;
-        try { p = normalizeP(new URLSearchParams(a.search).get("p")); } catch (e) { /* ignore */ }
-      }
-      out.push({ el: elm, id: id, p: p, key: videoKey("/video/" + id, p) });
+      var ident = resolvePodItemIdentity(elm, stateIndex);
+      if (!ident.id) continue;
+      out.push({
+        el: elm,
+        id: ident.id,
+        p: ident.p,
+        key: videoKey("/video/" + ident.id, ident.p)
+      });
     }
     return out;
   }
@@ -2407,7 +2643,10 @@
     if (fullReload) biliAutoSwitchCount = 0;
     saveBiliSession();
 
-    if (!fullReload && !ep.p) {
+    // 只有拿到真实 BV 号且无分 P 参数时才直接调用 player.reload；多 P 页的
+    // data-key 是 cid，直接作为 bvid 传入会静默失败，交给侧栏点击走站点 SPA。
+    var canReload = !fullReload && !ep.p && /^BV[0-9A-Za-z]+$/.test(String(ep.id || ""));
+    if (canReload) {
       var p = null;
       try { p = unsafeWindow.player; } catch (e) { /* ignore */ }
       if (p && typeof p.reload === "function") {
@@ -2424,7 +2663,18 @@
       var items = getPodItems();
       var target = null;
       for (var i = 0; i < items.length; i++) {
-        if (items[i].key === ep.key || items[i].id === ep.id) { target = items[i].el; break; }
+        if (items[i].key === ep.key) { target = items[i].el; break; }
+      }
+      if (!target) {
+        for (var j = 0; j < items.length; j++) {
+          if (items[j].id === ep.id &&
+              (items[j].p || null) === (ep.p || null)) { target = items[j].el; break; }
+        }
+      }
+      if (!target) {
+        for (var k = 0; k < items.length; k++) {
+          if (items[k].id === ep.id) { target = items[k].el; break; }
+        }
       }
       if (!target) return false;
       var a = target.matches && target.matches('a[href]') ? target : target.querySelector('a[href]');
@@ -2434,6 +2684,7 @@
   }
 
   function currentOrderIndex() {
+    if (!biliOrder) return -1;
     var curKey = currentVideoKey();
     for (var i = 0; i < biliOrder.length; i++) {
       if (biliOrder[i].key === curKey) return i;
@@ -2442,6 +2693,30 @@
     if (curId) {
       for (var j = 0; j < biliOrder.length; j++) {
         if (biliOrder[j].id === curId) return j;
+      }
+    }
+    // 页面状态缺失时用当前激活条目兜底：先按 cid / aid / 标题还原身份，
+    // 再退回 DOM 原始 data-key，避免多 P 或哈希键导致永远匹配不到当前集
+    var active = document.querySelector(
+      ".video-pod__item.active, .video-pod .simple-base-item.active");
+    var activeEl = active && active.closest ? active.closest(".video-pod__item") : null;
+    if (activeEl) {
+      var ident = resolvePodItemIdentity(activeEl, biliStateInfo().index);
+      if (ident.id) {
+        var activeKey = videoKey("/video/" + ident.id, ident.p);
+        for (var a = 0; a < biliOrder.length; a++) {
+          if (biliOrder[a].key === activeKey) return a;
+        }
+        for (var b = 0; b < biliOrder.length; b++) {
+          if (biliOrder[b].id === ident.id &&
+              (biliOrder[b].p || null) === (ident.p || null)) return b;
+        }
+      }
+      var raw = activeEl.getAttribute("data-key") || activeEl.getAttribute("data-bvid");
+      if (raw) {
+        for (var c = 0; c < biliOrder.length; c++) {
+          if (biliOrder[c].id === raw) return c;
+        }
       }
     }
     return -1;
@@ -2522,6 +2797,8 @@
   var BILI_LIST_MAX_PAGES = 120;  // 最多 4800 条，防异常接口把循环拖死
   var BILI_LIST_GAP_MS = 40;      // 翻页间隔，避免高频请求触发风控
   var BILI_LIST_FETCH_TIMEOUT_MS = 15000;
+  var listStateLoaded = false;
+  var listStateCached = null;
 
   function isBiliListPage() {
     return location.hostname === "www.bilibili.com" && /^\/list\/\d+/.test(location.pathname);
@@ -2544,19 +2821,29 @@
   }
 
   function loadListState(mid) {
-    try {
-      var st = JSON.parse(sessionStorage.getItem(BILI_LIST_STATE_KEY) || "null");
-      if (!(st && st.active && Array.isArray(st.order) && st.order.length)) return null;
-      if (mid && st.mid !== mid) return null;
-      return st;
-    } catch (e) { return null; }
+    if (!listStateLoaded) {
+      listStateLoaded = true;
+      try {
+        listStateCached = JSON.parse(sessionStorage.getItem(BILI_LIST_STATE_KEY) || "null");
+      } catch (e) {
+        listStateCached = null;
+      }
+    }
+    var st = listStateCached;
+    if (!(st && st.active && Array.isArray(st.order) && st.order.length)) return null;
+    if (mid && st.mid !== mid) return null;
+    return st;
   }
 
   function saveListState(st) {
+    listStateLoaded = true;
+    listStateCached = st;
     try { sessionStorage.setItem(BILI_LIST_STATE_KEY, JSON.stringify(st)); } catch (e) { /* 配额/隐私模式 */ }
   }
 
   function clearListState() {
+    listStateLoaded = true;
+    listStateCached = null;
     try { sessionStorage.removeItem(BILI_LIST_STATE_KEY); } catch (e) { /* ignore */ }
   }
 
@@ -2884,6 +3171,8 @@
     var btn = document.getElementById("wb-list-shuffle-btn");
     if (!btn) return;
     var on = listButtonActive();
+    if (btn.__wbListShuffleOn === on) return;
+    btn.__wbListShuffleOn = on;
     btn.style.color = on ? "#00a1d6" : "#61666d";
     btn.style.background = on ? "rgba(0,161,214,.1)" : "transparent";
     btn.title = on
@@ -3059,6 +3348,15 @@
     ".video-pod,.video-sections,.video-episode-info";
   var BILI_WIDE_PANEL_SEL =
     ":is(.rcmd-tab,.video-pod,.video-sections,.video-episode-info)";
+  var BILI_WIDE_LAYOUT_VARS = [
+    "--wb-bili-w",
+    "--wb-bili-panel-top",
+    "--wb-bili-panel-max-h",
+    "--wb-bili-panel-w",
+    "--wb-bili-panel-right",
+    "--wb-bili-toggle-top",
+    "--wb-bili-close-left"
+  ];
   var BILI_WIDE_DEFAULTS = { layoutMode: "clean", videoOnly: true, videoWidth: 0 };
   var BILI_WIDE_SETTINGS = [
     {
@@ -3086,6 +3384,14 @@
       hint: "0 = 按视口宽高自适应（仅视频模式铺满首屏可用空间）"
     }
   ];
+  var biliWideDrawerOpen = false;
+  var biliWidePanelDirty = true;
+  var biliWidePanelScrollbarW = 0;
+  var biliWidePanelEl = null;
+  var biliWidePlayerWrapEl = null;
+  var biliWideAppliedVars = Object.create(null);
+  var biliWideCssCacheKey = null;
+  var biliWideCssCache = "";
 
   function isBiliWideHost() {
     return location.hostname === "www.bilibili.com";
@@ -3432,6 +3738,17 @@
     return rules.join("\n");
   }
 
+  function biliWideCssFor(m) {
+    var mode = biliWideMode(m);
+    var videoOnly = biliWideVideoOnly(m);
+    var w = parseFloat(m && m.videoWidth);
+    var key = mode + "|" + videoOnly + "|" + (w > 0 ? w : 0);
+    if (key === biliWideCssCacheKey) return biliWideCssCache;
+    biliWideCssCacheKey = key;
+    biliWideCssCache = biliWideCss(m);
+    return biliWideCssCache;
+  }
+
   function removeBiliWideCss() {
     clearBiliWideLayoutVars();
     removePageStyle(BILI_WIDE_STYLE_ID);
@@ -3440,16 +3757,33 @@
   function clearBiliWideLayoutVars() {
     try {
       var style = document.documentElement.style;
-      style.removeProperty("--wb-bili-w");
-      style.removeProperty("--wb-bili-panel-top");
-      style.removeProperty("--wb-bili-panel-max-h");
-      style.removeProperty("--wb-bili-panel-w");
-      style.removeProperty("--wb-bili-panel-right");
-      style.removeProperty("--wb-bili-toggle-top");
-      style.removeProperty("--wb-bili-close-left");
+      for (var i = 0; i < BILI_WIDE_LAYOUT_VARS.length; i++) {
+        style.removeProperty(BILI_WIDE_LAYOUT_VARS[i]);
+      }
+      biliWideAppliedVars = Object.create(null);
+      biliWidePanelDirty = true;
       document.documentElement.removeAttribute(BILI_WIDE_HAS_ATTR);
       document.documentElement.removeAttribute(BILI_WIDE_OPEN_ATTR);
       document.documentElement.removeAttribute(BILI_WIDE_HEADER_ATTR);
+    } catch (e) { /* ignore */ }
+  }
+
+  function setBiliWideLayoutVar(name, value) {
+    if (biliWideAppliedVars[name] === value) return false;
+    try {
+      document.documentElement.style.setProperty(name, value);
+    } catch (e) {
+      return false;
+    }
+    biliWideAppliedVars[name] = value;
+    return true;
+  }
+
+  function clearBiliWidePanelInline() {
+    if (!biliWidePanelEl) return;
+    try {
+      biliWidePanelEl.style.removeProperty("top");
+      biliWidePanelEl.style.removeProperty("max-height");
     } catch (e) { /* ignore */ }
   }
 
@@ -3542,6 +3876,13 @@
       Math.round(clamp(vw * 0.21, BILI_WIDE_DRAWER_MIN_W, BILI_WIDE_DRAWER_MAX_W)));
   }
 
+  function biliWidePlayerWrap() {
+    if (!biliWidePlayerWrapEl || biliWidePlayerWrapEl.isConnected === false) {
+      biliWidePlayerWrapEl = document.querySelector(".video-container-v1 #playerWrap");
+    }
+    return biliWidePlayerWrapEl;
+  }
+
   // 视频始终独立居中（常规模式 78vw / 88vw、可用高度、最大宽度三者取最小；
   // 仅视频模式铺满视口可用高度）；合集抽屉是贴视口右缘的浮层，
   // 展开 / 收起都不改变视频尺寸与位置。
@@ -3550,7 +3891,7 @@
       clearBiliWideLayoutVars();
       return;
     }
-    var wrap = document.querySelector(".video-container-v1 #playerWrap");
+    var wrap = biliWidePlayerWrap();
     if (!wrap) return;
     var m = biliWideCurrentConfig();
     var mode = biliWideMode(m);
@@ -3587,36 +3928,69 @@
     var leftW = Math.round(w);
     var panelW = biliWideDrawerWidth(vw);
     var panelRight = vw <= 760 ? 8 : BILI_WIDE_DRAWER_RIGHT;
-    try {
-      root.style.setProperty("--wb-bili-w", leftW + "px");
-      root.style.setProperty("--wb-bili-panel-w", panelW + "px");
-      root.style.setProperty("--wb-bili-panel-right", panelRight + "px");
-    } catch (e) { /* ignore */ }
-    // 布局变量生效后重新量播放器：抽屉顶边与播放器顶边对齐，贴视口右缘
-    rect = wrap.getBoundingClientRect();
+    var widthChanged = setBiliWideLayoutVar("--wb-bili-w", leftW + "px");
+    setBiliWideLayoutVar("--wb-bili-panel-w", panelW + "px");
+    setBiliWideLayoutVar("--wb-bili-panel-right", panelRight + "px");
+    // 只有视频宽度真的变化时才需要重排后再量一次；纯滚动路径复用首测几何
+    if (widthChanged) rect = wrap.getBoundingClientRect();
     var panelMin = root.getAttribute(BILI_WIDE_HEADER_ATTR) === "empty" ? 8 : 72;
     var panelTop = clamp(Math.round(rect.top), panelMin,
       Math.max(panelMin, vh - 80));
+    // 滚动时只有这两个固定元素的位置在变：直接写元素级 inline 样式，
+    // 避免每帧改 root 自定义属性触发整页样式失效
+    var toggle = document.getElementById(BILI_WIDE_TOGGLE_ID);
+    var toggleTop = panelTop + "px";
+    if (toggle && toggle.style.top !== toggleTop) {
+      try { toggle.style.setProperty("top", toggleTop, "important"); } catch (e) { /* ignore */ }
+    }
+    if (!biliWideDrawerOpen) return;
     var panelMaxH = Math.max(160, vh - panelTop - 12);
     var panelLeft = vw - panelRight - panelW;
-    try {
-      root.style.setProperty("--wb-bili-panel-top", panelTop + "px");
-      root.style.setProperty("--wb-bili-panel-max-h", panelMaxH + "px");
-      root.style.setProperty("--wb-bili-toggle-top", panelTop + "px");
-      // 关闭按钮贴在面板右上角：避开面板滚动条（不同平台宽度不同）与内容区
-      var panelEl = document.querySelector(
+    // 关闭按钮贴在面板右上角：只在面板内容 / 宽度变化时重新测量滚动条，
+    // 避免滚动时每帧都强制读取 offsetWidth / clientWidth
+    if (biliWidePanelDirty || widthChanged || !biliWidePanelEl ||
+        biliWidePanelEl.isConnected === false) {
+      var nextPanel = document.querySelector(
         ".video-container-v1 .right-container .right-container-inner > " + BILI_WIDE_PANEL_SEL);
-      var scrollbarW = panelEl ? Math.max(0, panelEl.offsetWidth - panelEl.clientWidth - 2) : 0;
-      root.style.setProperty("--wb-bili-close-left",
-        Math.round(panelLeft + panelW - 33 - scrollbarW) + "px");
-    } catch (e) { /* ignore */ }
+      if (biliWidePanelEl !== nextPanel) clearBiliWidePanelInline();
+      biliWidePanelEl = nextPanel;
+      biliWidePanelScrollbarW = nextPanel ?
+        Math.max(0, nextPanel.offsetWidth - nextPanel.clientWidth - 2) : 0;
+      biliWidePanelDirty = false;
+    }
+    if (biliWidePanelEl) {
+      var panelTopValue = panelTop + "px";
+      var panelMaxValue = panelMaxH + "px";
+      try {
+        if (biliWidePanelEl.style.top !== panelTopValue) {
+          biliWidePanelEl.style.setProperty("top", panelTopValue, "important");
+        }
+        if (biliWidePanelEl.style.maxHeight !== panelMaxValue) {
+          biliWidePanelEl.style.setProperty("max-height", panelMaxValue, "important");
+        }
+      } catch (e) { /* ignore */ }
+    }
+    var closeBtn = document.getElementById(BILI_WIDE_CLOSE_ID);
+    if (closeBtn) {
+      var closeTop = (panelTop + 11) + "px";
+      var closeLeft = Math.round(panelLeft + panelW - 33 - biliWidePanelScrollbarW) + "px";
+      try {
+        if (closeBtn.style.top !== closeTop) closeBtn.style.setProperty("top", closeTop, "important");
+        if (closeBtn.style.left !== closeLeft) closeBtn.style.setProperty("left", closeLeft, "important");
+      } catch (e) { /* ignore */ }
+    }
   }
 
   /* ---------------- 合集面板 UI ---------------- */
-  var biliWideDrawerOpen = false;
   var biliWideCollectionObserver = null;
   var biliWideCollectionObserved = null;
   var biliWideLayoutRaf = 0;
+  var biliWideUiRefresh = wbRafThrottle(function () {
+    if (isBiliWideHost() && isBiliWidePath()) updateBiliWideUi();
+  });
+  var biliWidePodRefresh = wbDebounce(function () {
+    biliWideUiRefresh();
+  }, 90);
 
   function stopBiliWideCollectionObserver() {
     if (biliWideCollectionObserver) {
@@ -3636,7 +4010,7 @@
     stopBiliWideCollectionObserver();
     if (typeof MutationObserver !== "function") return;
     var obs = new MutationObserver(function () {
-      updateBiliWideUi();
+      biliWideUiRefresh();
     });
     try {
       obs.observe(inner, { childList: true });
@@ -3646,7 +4020,9 @@
   }
 
   function scheduleBiliWideLayout() {
-    if (biliWideLayoutRaf || typeof requestAnimationFrame !== "function") {
+    if (!isBiliWideHost() || !isBiliWidePath()) return;
+    if (biliWideLayoutRaf) return;
+    if (typeof requestAnimationFrame !== "function") {
       applyBiliWideLayout();
       return;
     }
@@ -3720,11 +4096,12 @@
   }
 
   // 只切换面板内容可见性，不触碰视频布局变量
-  function setBiliWideDrawer(open) {
+  function setBiliWideDrawer(open, skipLayout) {
     var root = document.documentElement;
     var toggle = document.getElementById(BILI_WIDE_TOGGLE_ID);
     var hasCollection = root.getAttribute(BILI_WIDE_HAS_ATTR) === "1";
     var canOpen = !!open && hasCollection;
+    if (canOpen && !biliWideDrawerOpen) biliWidePanelDirty = true;
     biliWideDrawerOpen = canOpen;
     try {
       if (canOpen) root.setAttribute(BILI_WIDE_OPEN_ATTR, "1");
@@ -3734,8 +4111,10 @@
       toggle.hidden = !hasCollection || canOpen;
       toggle.setAttribute("aria-expanded", canOpen ? "true" : "false");
     }
-    // 展开后量面板滚动条宽度，刷新关闭按钮与最大高度
-    applyBiliWideLayout();
+    // 展开后量面板滚动条宽度，刷新关闭按钮与最大高度；批量更新时由调用方
+    // 在最后统一执行一次布局，避免同一次同步里重复测量
+    if (!canOpen) clearBiliWidePanelInline();
+    if (!skipLayout) applyBiliWideLayout();
     if (canOpen) {
       if (typeof requestAnimationFrame === "function") {
         requestAnimationFrame(biliWideFocusActive);
@@ -3748,14 +4127,12 @@
   /* ---------------- 合集底栏：进度 + 接下来播放 ---------------- */
   function biliWidePodState(pod) {
     var items = pod.querySelectorAll(".video-pod__item");
-    var activeIdx = -1;
-    for (var i = 0; i < items.length; i++) {
-      if (items[i].querySelector(".simple-base-item.active") ||
-          (items[i].classList && items[i].classList.contains("active"))) {
-        activeIdx = i;
-        break;
-      }
-    }
+    var active = pod.querySelector(
+      ".video-pod__item .simple-base-item.active," +
+      ".video-pod__item.active," +
+      ".video-pod__item.simple-base-item.active");
+    var activeItem = active && active.closest ? active.closest(".video-pod__item") : null;
+    var activeIdx = activeItem ? Array.prototype.indexOf.call(items, activeItem) : -1;
     return { items: items, total: items.length, activeIdx: activeIdx };
   }
 
@@ -3781,19 +4158,27 @@
     var textEl = footer.querySelector(".wb-bili-pod-progress-text");
     var barEl = footer.querySelector(".wb-bili-pod-bar i");
     if (textEl) {
-      textEl.textContent = !state.total ? "" :
+      var text = !state.total ? "" :
         (current ? "第 " + current + " / " + state.total + " 集" : "共 " + state.total + " 集");
+      if (textEl.textContent !== text) textEl.textContent = text;
     }
-    if (barEl) barEl.style.width = (state.total && current ?
-      Math.round(current / state.total * 100) : 0) + "%";
+    if (barEl) {
+      var width = (state.total && current ?
+        Math.round(current / state.total * 100) : 0) + "%";
+      if (barEl.style.width !== width) barEl.style.width = width;
+    }
     var nextItem = biliWideNextItemOf(state);
     footer.classList.toggle("is-end", !nextItem);
     if (!nextItem) return;
     var label = footer.querySelector(".wb-bili-pod-next-label");
     var title = footer.querySelector(".wb-bili-pod-next-title");
     var titleEl = nextItem.querySelector(".title-txt") || nextItem.querySelector(".title") || nextItem;
-    if (label) label.textContent = state.activeIdx >= 0 ? "接下来播放" : "开始播放";
-    if (title) title.textContent = String(titleEl.textContent || "").replace(/\s+/g, " ").trim();
+    var labelText = state.activeIdx >= 0 ? "接下来播放" : "开始播放";
+    if (label && label.textContent !== labelText) label.textContent = labelText;
+    if (title) {
+      var titleText = String(titleEl.textContent || "").replace(/\s+/g, " ").trim();
+      if (title.textContent !== titleText) title.textContent = titleText;
+    }
   }
 
   function biliWideEnsurePodFooter(pod) {
@@ -3845,10 +4230,9 @@
   function biliWideBindPodRefresh(pod) {
     if (!pod || pod.__wbBiliPodRefresh) return;
     var handler = function () {
-      // 列表点击（换集 / 随机打乱）后下一拍刷新进度与「接下来播放」
-      setTimeout(function () {
-        if (isBiliWideHost() && isBiliWidePath()) updateBiliWideUi();
-      }, 90);
+      // 列表点击（换集 / 随机打乱）后下一拍刷新进度与「接下来播放」；
+      // 多次连点合并成一次，避免重复全量扫描
+      biliWidePodRefresh();
     };
     pod.addEventListener("click", handler, true);
     pod.__wbBiliPodRefresh = handler;
@@ -3874,6 +4258,8 @@
 
   function removeBiliWideUi() {
     stopBiliWideCollectionObserver();
+    biliWideUiRefresh.cancel();
+    biliWidePodRefresh.cancel();
     biliWideClearDuplicates();
     var footers = document.querySelectorAll(".wb-bili-pod-foot");
     for (var f = 0; f < footers.length; f++) {
@@ -3888,6 +4274,10 @@
       }
     }
     biliWideDrawerOpen = false;
+    biliWidePanelDirty = true;
+    clearBiliWidePanelInline();
+    biliWidePanelEl = null;
+    biliWidePlayerWrapEl = null;
     if (biliWideLayoutRaf && typeof cancelAnimationFrame === "function") {
       cancelAnimationFrame(biliWideLayoutRaf);
       biliWideLayoutRaf = 0;
@@ -3905,6 +4295,7 @@
       removeBiliWideUi();
       return;
     }
+    biliWidePanelDirty = true;
     syncBiliWideHeader();
     ensureBiliWideUi();
     var keep = syncBiliWideCollections();
@@ -3915,7 +4306,7 @@
     ensureBiliWideCollectionObserver();
     syncBiliWidePodUi(keep);
     // 默认收起：只保留右侧「选集」入口，用户手动点击后才展开浮层抽屉
-    setBiliWideDrawer(keep && biliWideDrawerOpen);
+    setBiliWideDrawer(keep && biliWideDrawerOpen, true);
     applyBiliWideLayout();
   }
 
@@ -3927,7 +4318,7 @@
       return;
     }
     syncBiliWideHeader();
-    setPageStyle(BILI_WIDE_STYLE_ID, biliWideCss(biliWideCurrentConfig()));
+    setPageStyle(BILI_WIDE_STYLE_ID, biliWideCssFor(biliWideCurrentConfig()));
     applyBiliWideLayout();
   }
 
@@ -3940,7 +4331,7 @@
   function biliWideScrollToPlayer() {
     if (!isBiliWidePath()) return true;
     if (!biliWideAutoScrollOn()) return true;
-    var wrap = document.querySelector(".video-container-v1 #playerWrap");
+    var wrap = biliWidePlayerWrap();
     if (!wrap) return false;
     var y = window.pageYOffset || 0;
     var top = wrap.getBoundingClientRect().top + y;
@@ -4002,8 +4393,12 @@
 
   function biliWideUiRetryStep() {
     biliWideUiTimer = null;
-    updateBiliWideUi();
-    if (document.querySelector(".video-container-v1 #playerWrap")) {
+    if (!isBiliWideHost() || !isBiliWidePath()) {
+      biliWideUiTries = 0;
+      return;
+    }
+    if (biliWidePlayerWrap()) {
+      updateBiliWideUi();
       biliWideUiTries = 0;
       return;
     }
@@ -4016,7 +4411,7 @@
   function kickBiliWideUiSync() {
     updateBiliWideUi();
     if (!isBiliWidePath()) return;
-    if (document.querySelector(".video-container-v1 #playerWrap")) return;
+    if (biliWidePlayerWrap()) return;
     if (biliWideUiTimer !== null) return;
     biliWideUiTries = BILI_WIDE_UI_RETRIES;
     if (biliWideUiTries > 0) biliWideUiTimer = setTimeout(biliWideUiRetryStep, 200);
@@ -4108,9 +4503,11 @@
       scheduleBiliWideSettle();
     },
     onScroll: function () {
+      if (!isBiliWidePath()) return;
       scheduleBiliWideLayout();
     },
     onResize: function () {
+      if (!isBiliWidePath()) return;
       scheduleBiliWideLayout();
       scheduleBiliWideSettle();
     }
@@ -5190,7 +5587,10 @@
     var scheduleTheme = wbRafThrottle(function () {
       if (config && config.theme === "auto") wbApplyUiTheme();
     });
-    var observer = new MutationObserver(function () { scheduleTheme(); });
+    var observer = new MutationObserver(function () {
+      if (!config || config.theme !== "auto") return;
+      scheduleTheme();
+    });
     var opts = {
       attributes: true,
       attributeFilter: ["class", "style", "data-theme", "data-color-scheme", "data-color-mode", "data-mode"]
@@ -5229,9 +5629,15 @@
       if (window.matchMedia) {
         var darkMq = window.matchMedia("(prefers-color-scheme: dark)");
         if (darkMq.addEventListener) {
-          darkMq.addEventListener("change", function () { wbApplyUiTheme(); });
+          darkMq.addEventListener("change", function () {
+            wbResetPageDarkCache();
+            wbApplyUiTheme();
+          });
         } else if (darkMq.addListener) {
-          darkMq.addListener(function () { wbApplyUiTheme(); });
+          darkMq.addListener(function () {
+            wbResetPageDarkCache();
+            wbApplyUiTheme();
+          });
         }
       }
     } catch (e) { /* ignore */ }

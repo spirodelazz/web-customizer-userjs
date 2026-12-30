@@ -20,6 +20,9 @@
     ".ContentItem",
     ".HotList-list",
     ".HotItem",
+    "header.LeanAppHeaderBar",
+    "header.AppHeader",
+    ".SearchBar",
     ZH_DENY_SEL
   ].join(",");
   // 整块增删时直接忽略的节点：单条卡片、答案内容区以及脚本样式标签
@@ -63,6 +66,7 @@
     zhFilterRemoveAll();
     zhEnhanceRemoveAll();
     zhGeo.clearAll();
+    zhGeoUsed = false;
     zhClearShellMarks();
     zhClearRailMarks();
     zhClearCreateMarks();
@@ -107,6 +111,9 @@
     zhMeasuredRow = null;
     zhMeasuredHead = null;
     zhMeasuredMain = null;
+    zhUiModeEl = null;
+    zhUiModeIsNew = false;
+    zhUiModeDetected = false;
     zhDiagEvents = [];
     zhDiagLastKey = "";
   }
@@ -126,6 +133,8 @@
       zhMeasureDirty = true;
       zhCheckAt = 0;
       zhScanAt = 0;
+      zhFilterSchedule();
+      zhAutoCollapseSoon();
     }
     zhSyncUiMode();
     zhEnsureBaseCss();
@@ -137,13 +146,11 @@
     wbSafeRun("zhihuWide", function () {
       zhEnhanceApply(zhFilterConfig());
     });
-    zhFilterSchedule();
     if (zhCurrentPageType() === "question" || zhAnticipateTimer) {
       zhSyncQuestionHeadOffset(false);
     } else {
       zhClearQuestionMeasureVars();
     }
-    zhAutoCollapseSoon();
     zhRecordDiagEvent("apply");
     if (routeFirst) {
       zhRouteGraceUntil = Date.now() + 1200;
@@ -154,7 +161,10 @@
     if (Date.now() - lastScrollAt < 500 && !zhDisplayDirty) return;
     if (zhNewUi) {
       // 新版 UI 由 CSS 变量 + 外壳收口接管，不再跑几何兜底（避免误标外壳内的列）
-      zhGeo.clearAll();
+      if (zhGeoUsed) {
+        zhGeo.clearAll();
+        zhGeoUsed = false;
+      }
       if (zhHideSideNavWanted()) zhMarkNewShell();
       else zhClearShellMarks();
       zhScanHit = false;
@@ -173,6 +183,7 @@
     if (now - zhScanAt < (zhScanHit ? 2000 : 4000)) return;
     zhScanAt = now;
     zhScanHit = zhGeo.scan();
+    if (zhScanHit) zhGeoUsed = true;
   }
 
   function zhCancelSchedule() {
@@ -192,7 +203,11 @@
       zhApply();
       return;
     }
-    if (zhNewUi && zhHideSideNavWanted() && !document.querySelector("[data-wb-zh-shell]")) {
+    if (
+      zhNewUi &&
+      zhHideSideNavWanted() &&
+      (!zhShellEl || !zhShellEl.isConnected || !zhShellEl.hasAttribute("data-wb-zh-shell"))
+    ) {
       zhApply();
     }
   }
@@ -229,9 +244,12 @@
     zhResetQuestionMetaCache();
     zhClearAutoSeenMarks();
     zhEnhanceRemoveAll();
+    zhEnhanceInvalidate();
     zhFilterClearUnfoldedMarks();
     zhCheckAt = 0;
     zhScanAt = 0;
+    zhFilterSchedule();
+    zhAutoCollapseSoon();
     zhRecordDiagEvent("route");
     wbSafeRun("zhihuWide", zhApply);
   }

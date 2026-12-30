@@ -177,7 +177,7 @@ web-customizer-userjs/
 │   ├── run-browser-test.js          挑选装有 playwright 的 Python 并依次运行 smoke/ 回归
 │   ├── snapshots/                   真实页面脱敏 DOM 快照（test-dom-snapshots.py 消费）
 │   ├── smoke/                       8 个浏览器冒烟脚本（npm run test:browser / CI）
-│   ├── live/                        真实站点 / 登录态 / webpool / 人工操作的手动诊断脚本
+│   ├── live/                        真实站点 / 登录态 / 人工操作的手动诊断脚本
 │   └── archive/                     历史一次性排查脚本留档
 ├── eslint.config.js                 ESLint 扁平配置（源码分片 ES5、构建 / 脚本 / 测试 ES2022）
 ├── .prettierrc.json / .prettierignore Prettier 配置（格式化 build.js / scripts / test 等独立文件）

@@ -55,6 +55,15 @@
     ".video-pod,.video-sections,.video-episode-info";
   var BILI_WIDE_PANEL_SEL =
     ":is(.rcmd-tab,.video-pod,.video-sections,.video-episode-info)";
+  var BILI_WIDE_LAYOUT_VARS = [
+    "--wb-bili-w",
+    "--wb-bili-panel-top",
+    "--wb-bili-panel-max-h",
+    "--wb-bili-panel-w",
+    "--wb-bili-panel-right",
+    "--wb-bili-toggle-top",
+    "--wb-bili-close-left"
+  ];
   var BILI_WIDE_DEFAULTS = { layoutMode: "clean", videoOnly: true, videoWidth: 0 };
   var BILI_WIDE_SETTINGS = [
     {
@@ -82,6 +91,14 @@
       hint: "0 = 按视口宽高自适应（仅视频模式铺满首屏可用空间）"
     }
   ];
+  var biliWideDrawerOpen = false;
+  var biliWidePanelDirty = true;
+  var biliWidePanelScrollbarW = 0;
+  var biliWidePanelEl = null;
+  var biliWidePlayerWrapEl = null;
+  var biliWideAppliedVars = Object.create(null);
+  var biliWideCssCacheKey = null;
+  var biliWideCssCache = "";
 
   function isBiliWideHost() {
     return location.hostname === "www.bilibili.com";
@@ -428,6 +445,17 @@
     return rules.join("\n");
   }
 
+  function biliWideCssFor(m) {
+    var mode = biliWideMode(m);
+    var videoOnly = biliWideVideoOnly(m);
+    var w = parseFloat(m && m.videoWidth);
+    var key = mode + "|" + videoOnly + "|" + (w > 0 ? w : 0);
+    if (key === biliWideCssCacheKey) return biliWideCssCache;
+    biliWideCssCacheKey = key;
+    biliWideCssCache = biliWideCss(m);
+    return biliWideCssCache;
+  }
+
   function removeBiliWideCss() {
     clearBiliWideLayoutVars();
     removePageStyle(BILI_WIDE_STYLE_ID);
@@ -436,16 +464,33 @@
   function clearBiliWideLayoutVars() {
     try {
       var style = document.documentElement.style;
-      style.removeProperty("--wb-bili-w");
-      style.removeProperty("--wb-bili-panel-top");
-      style.removeProperty("--wb-bili-panel-max-h");
-      style.removeProperty("--wb-bili-panel-w");
-      style.removeProperty("--wb-bili-panel-right");
-      style.removeProperty("--wb-bili-toggle-top");
-      style.removeProperty("--wb-bili-close-left");
+      for (var i = 0; i < BILI_WIDE_LAYOUT_VARS.length; i++) {
+        style.removeProperty(BILI_WIDE_LAYOUT_VARS[i]);
+      }
+      biliWideAppliedVars = Object.create(null);
+      biliWidePanelDirty = true;
       document.documentElement.removeAttribute(BILI_WIDE_HAS_ATTR);
       document.documentElement.removeAttribute(BILI_WIDE_OPEN_ATTR);
       document.documentElement.removeAttribute(BILI_WIDE_HEADER_ATTR);
+    } catch (e) { /* ignore */ }
+  }
+
+  function setBiliWideLayoutVar(name, value) {
+    if (biliWideAppliedVars[name] === value) return false;
+    try {
+      document.documentElement.style.setProperty(name, value);
+    } catch (e) {
+      return false;
+    }
+    biliWideAppliedVars[name] = value;
+    return true;
+  }
+
+  function clearBiliWidePanelInline() {
+    if (!biliWidePanelEl) return;
+    try {
+      biliWidePanelEl.style.removeProperty("top");
+      biliWidePanelEl.style.removeProperty("max-height");
     } catch (e) { /* ignore */ }
   }
 
@@ -538,6 +583,13 @@
       Math.round(clamp(vw * 0.21, BILI_WIDE_DRAWER_MIN_W, BILI_WIDE_DRAWER_MAX_W)));
   }
 
+  function biliWidePlayerWrap() {
+    if (!biliWidePlayerWrapEl || biliWidePlayerWrapEl.isConnected === false) {
+      biliWidePlayerWrapEl = document.querySelector(".video-container-v1 #playerWrap");
+    }
+    return biliWidePlayerWrapEl;
+  }
+
   // 视频始终独立居中（常规模式 78vw / 88vw、可用高度、最大宽度三者取最小；
   // 仅视频模式铺满视口可用高度）；合集抽屉是贴视口右缘的浮层，
   // 展开 / 收起都不改变视频尺寸与位置。
@@ -546,7 +598,7 @@
       clearBiliWideLayoutVars();
       return;
     }
-    var wrap = document.querySelector(".video-container-v1 #playerWrap");
+    var wrap = biliWidePlayerWrap();
     if (!wrap) return;
     var m = biliWideCurrentConfig();
     var mode = biliWideMode(m);
@@ -583,36 +635,69 @@
     var leftW = Math.round(w);
     var panelW = biliWideDrawerWidth(vw);
     var panelRight = vw <= 760 ? 8 : BILI_WIDE_DRAWER_RIGHT;
-    try {
-      root.style.setProperty("--wb-bili-w", leftW + "px");
-      root.style.setProperty("--wb-bili-panel-w", panelW + "px");
-      root.style.setProperty("--wb-bili-panel-right", panelRight + "px");
-    } catch (e) { /* ignore */ }
-    // 布局变量生效后重新量播放器：抽屉顶边与播放器顶边对齐，贴视口右缘
-    rect = wrap.getBoundingClientRect();
+    var widthChanged = setBiliWideLayoutVar("--wb-bili-w", leftW + "px");
+    setBiliWideLayoutVar("--wb-bili-panel-w", panelW + "px");
+    setBiliWideLayoutVar("--wb-bili-panel-right", panelRight + "px");
+    // 只有视频宽度真的变化时才需要重排后再量一次；纯滚动路径复用首测几何
+    if (widthChanged) rect = wrap.getBoundingClientRect();
     var panelMin = root.getAttribute(BILI_WIDE_HEADER_ATTR) === "empty" ? 8 : 72;
     var panelTop = clamp(Math.round(rect.top), panelMin,
       Math.max(panelMin, vh - 80));
+    // 滚动时只有这两个固定元素的位置在变：直接写元素级 inline 样式，
+    // 避免每帧改 root 自定义属性触发整页样式失效
+    var toggle = document.getElementById(BILI_WIDE_TOGGLE_ID);
+    var toggleTop = panelTop + "px";
+    if (toggle && toggle.style.top !== toggleTop) {
+      try { toggle.style.setProperty("top", toggleTop, "important"); } catch (e) { /* ignore */ }
+    }
+    if (!biliWideDrawerOpen) return;
     var panelMaxH = Math.max(160, vh - panelTop - 12);
     var panelLeft = vw - panelRight - panelW;
-    try {
-      root.style.setProperty("--wb-bili-panel-top", panelTop + "px");
-      root.style.setProperty("--wb-bili-panel-max-h", panelMaxH + "px");
-      root.style.setProperty("--wb-bili-toggle-top", panelTop + "px");
-      // 关闭按钮贴在面板右上角：避开面板滚动条（不同平台宽度不同）与内容区
-      var panelEl = document.querySelector(
+    // 关闭按钮贴在面板右上角：只在面板内容 / 宽度变化时重新测量滚动条，
+    // 避免滚动时每帧都强制读取 offsetWidth / clientWidth
+    if (biliWidePanelDirty || widthChanged || !biliWidePanelEl ||
+        biliWidePanelEl.isConnected === false) {
+      var nextPanel = document.querySelector(
         ".video-container-v1 .right-container .right-container-inner > " + BILI_WIDE_PANEL_SEL);
-      var scrollbarW = panelEl ? Math.max(0, panelEl.offsetWidth - panelEl.clientWidth - 2) : 0;
-      root.style.setProperty("--wb-bili-close-left",
-        Math.round(panelLeft + panelW - 33 - scrollbarW) + "px");
-    } catch (e) { /* ignore */ }
+      if (biliWidePanelEl !== nextPanel) clearBiliWidePanelInline();
+      biliWidePanelEl = nextPanel;
+      biliWidePanelScrollbarW = nextPanel ?
+        Math.max(0, nextPanel.offsetWidth - nextPanel.clientWidth - 2) : 0;
+      biliWidePanelDirty = false;
+    }
+    if (biliWidePanelEl) {
+      var panelTopValue = panelTop + "px";
+      var panelMaxValue = panelMaxH + "px";
+      try {
+        if (biliWidePanelEl.style.top !== panelTopValue) {
+          biliWidePanelEl.style.setProperty("top", panelTopValue, "important");
+        }
+        if (biliWidePanelEl.style.maxHeight !== panelMaxValue) {
+          biliWidePanelEl.style.setProperty("max-height", panelMaxValue, "important");
+        }
+      } catch (e) { /* ignore */ }
+    }
+    var closeBtn = document.getElementById(BILI_WIDE_CLOSE_ID);
+    if (closeBtn) {
+      var closeTop = (panelTop + 11) + "px";
+      var closeLeft = Math.round(panelLeft + panelW - 33 - biliWidePanelScrollbarW) + "px";
+      try {
+        if (closeBtn.style.top !== closeTop) closeBtn.style.setProperty("top", closeTop, "important");
+        if (closeBtn.style.left !== closeLeft) closeBtn.style.setProperty("left", closeLeft, "important");
+      } catch (e) { /* ignore */ }
+    }
   }
 
   /* ---------------- 合集面板 UI ---------------- */
-  var biliWideDrawerOpen = false;
   var biliWideCollectionObserver = null;
   var biliWideCollectionObserved = null;
   var biliWideLayoutRaf = 0;
+  var biliWideUiRefresh = wbRafThrottle(function () {
+    if (isBiliWideHost() && isBiliWidePath()) updateBiliWideUi();
+  });
+  var biliWidePodRefresh = wbDebounce(function () {
+    biliWideUiRefresh();
+  }, 90);
 
   function stopBiliWideCollectionObserver() {
     if (biliWideCollectionObserver) {
@@ -632,7 +717,7 @@
     stopBiliWideCollectionObserver();
     if (typeof MutationObserver !== "function") return;
     var obs = new MutationObserver(function () {
-      updateBiliWideUi();
+      biliWideUiRefresh();
     });
     try {
       obs.observe(inner, { childList: true });
@@ -642,7 +727,9 @@
   }
 
   function scheduleBiliWideLayout() {
-    if (biliWideLayoutRaf || typeof requestAnimationFrame !== "function") {
+    if (!isBiliWideHost() || !isBiliWidePath()) return;
+    if (biliWideLayoutRaf) return;
+    if (typeof requestAnimationFrame !== "function") {
       applyBiliWideLayout();
       return;
     }
@@ -716,11 +803,12 @@
   }
 
   // 只切换面板内容可见性，不触碰视频布局变量
-  function setBiliWideDrawer(open) {
+  function setBiliWideDrawer(open, skipLayout) {
     var root = document.documentElement;
     var toggle = document.getElementById(BILI_WIDE_TOGGLE_ID);
     var hasCollection = root.getAttribute(BILI_WIDE_HAS_ATTR) === "1";
     var canOpen = !!open && hasCollection;
+    if (canOpen && !biliWideDrawerOpen) biliWidePanelDirty = true;
     biliWideDrawerOpen = canOpen;
     try {
       if (canOpen) root.setAttribute(BILI_WIDE_OPEN_ATTR, "1");
@@ -730,8 +818,10 @@
       toggle.hidden = !hasCollection || canOpen;
       toggle.setAttribute("aria-expanded", canOpen ? "true" : "false");
     }
-    // 展开后量面板滚动条宽度，刷新关闭按钮与最大高度
-    applyBiliWideLayout();
+    // 展开后量面板滚动条宽度，刷新关闭按钮与最大高度；批量更新时由调用方
+    // 在最后统一执行一次布局，避免同一次同步里重复测量
+    if (!canOpen) clearBiliWidePanelInline();
+    if (!skipLayout) applyBiliWideLayout();
     if (canOpen) {
       if (typeof requestAnimationFrame === "function") {
         requestAnimationFrame(biliWideFocusActive);
@@ -744,14 +834,12 @@
   /* ---------------- 合集底栏：进度 + 接下来播放 ---------------- */
   function biliWidePodState(pod) {
     var items = pod.querySelectorAll(".video-pod__item");
-    var activeIdx = -1;
-    for (var i = 0; i < items.length; i++) {
-      if (items[i].querySelector(".simple-base-item.active") ||
-          (items[i].classList && items[i].classList.contains("active"))) {
-        activeIdx = i;
-        break;
-      }
-    }
+    var active = pod.querySelector(
+      ".video-pod__item .simple-base-item.active," +
+      ".video-pod__item.active," +
+      ".video-pod__item.simple-base-item.active");
+    var activeItem = active && active.closest ? active.closest(".video-pod__item") : null;
+    var activeIdx = activeItem ? Array.prototype.indexOf.call(items, activeItem) : -1;
     return { items: items, total: items.length, activeIdx: activeIdx };
   }
 
@@ -777,19 +865,27 @@
     var textEl = footer.querySelector(".wb-bili-pod-progress-text");
     var barEl = footer.querySelector(".wb-bili-pod-bar i");
     if (textEl) {
-      textEl.textContent = !state.total ? "" :
+      var text = !state.total ? "" :
         (current ? "第 " + current + " / " + state.total + " 集" : "共 " + state.total + " 集");
+      if (textEl.textContent !== text) textEl.textContent = text;
     }
-    if (barEl) barEl.style.width = (state.total && current ?
-      Math.round(current / state.total * 100) : 0) + "%";
+    if (barEl) {
+      var width = (state.total && current ?
+        Math.round(current / state.total * 100) : 0) + "%";
+      if (barEl.style.width !== width) barEl.style.width = width;
+    }
     var nextItem = biliWideNextItemOf(state);
     footer.classList.toggle("is-end", !nextItem);
     if (!nextItem) return;
     var label = footer.querySelector(".wb-bili-pod-next-label");
     var title = footer.querySelector(".wb-bili-pod-next-title");
     var titleEl = nextItem.querySelector(".title-txt") || nextItem.querySelector(".title") || nextItem;
-    if (label) label.textContent = state.activeIdx >= 0 ? "接下来播放" : "开始播放";
-    if (title) title.textContent = String(titleEl.textContent || "").replace(/\s+/g, " ").trim();
+    var labelText = state.activeIdx >= 0 ? "接下来播放" : "开始播放";
+    if (label && label.textContent !== labelText) label.textContent = labelText;
+    if (title) {
+      var titleText = String(titleEl.textContent || "").replace(/\s+/g, " ").trim();
+      if (title.textContent !== titleText) title.textContent = titleText;
+    }
   }
 
   function biliWideEnsurePodFooter(pod) {
@@ -841,10 +937,9 @@
   function biliWideBindPodRefresh(pod) {
     if (!pod || pod.__wbBiliPodRefresh) return;
     var handler = function () {
-      // 列表点击（换集 / 随机打乱）后下一拍刷新进度与「接下来播放」
-      setTimeout(function () {
-        if (isBiliWideHost() && isBiliWidePath()) updateBiliWideUi();
-      }, 90);
+      // 列表点击（换集 / 随机打乱）后下一拍刷新进度与「接下来播放」；
+      // 多次连点合并成一次，避免重复全量扫描
+      biliWidePodRefresh();
     };
     pod.addEventListener("click", handler, true);
     pod.__wbBiliPodRefresh = handler;
@@ -870,6 +965,8 @@
 
   function removeBiliWideUi() {
     stopBiliWideCollectionObserver();
+    biliWideUiRefresh.cancel();
+    biliWidePodRefresh.cancel();
     biliWideClearDuplicates();
     var footers = document.querySelectorAll(".wb-bili-pod-foot");
     for (var f = 0; f < footers.length; f++) {
@@ -884,6 +981,10 @@
       }
     }
     biliWideDrawerOpen = false;
+    biliWidePanelDirty = true;
+    clearBiliWidePanelInline();
+    biliWidePanelEl = null;
+    biliWidePlayerWrapEl = null;
     if (biliWideLayoutRaf && typeof cancelAnimationFrame === "function") {
       cancelAnimationFrame(biliWideLayoutRaf);
       biliWideLayoutRaf = 0;
@@ -901,6 +1002,7 @@
       removeBiliWideUi();
       return;
     }
+    biliWidePanelDirty = true;
     syncBiliWideHeader();
     ensureBiliWideUi();
     var keep = syncBiliWideCollections();
@@ -911,7 +1013,7 @@
     ensureBiliWideCollectionObserver();
     syncBiliWidePodUi(keep);
     // 默认收起：只保留右侧「选集」入口，用户手动点击后才展开浮层抽屉
-    setBiliWideDrawer(keep && biliWideDrawerOpen);
+    setBiliWideDrawer(keep && biliWideDrawerOpen, true);
     applyBiliWideLayout();
   }
 
@@ -923,7 +1025,7 @@
       return;
     }
     syncBiliWideHeader();
-    setPageStyle(BILI_WIDE_STYLE_ID, biliWideCss(biliWideCurrentConfig()));
+    setPageStyle(BILI_WIDE_STYLE_ID, biliWideCssFor(biliWideCurrentConfig()));
     applyBiliWideLayout();
   }
 
@@ -936,7 +1038,7 @@
   function biliWideScrollToPlayer() {
     if (!isBiliWidePath()) return true;
     if (!biliWideAutoScrollOn()) return true;
-    var wrap = document.querySelector(".video-container-v1 #playerWrap");
+    var wrap = biliWidePlayerWrap();
     if (!wrap) return false;
     var y = window.pageYOffset || 0;
     var top = wrap.getBoundingClientRect().top + y;
@@ -998,8 +1100,12 @@
 
   function biliWideUiRetryStep() {
     biliWideUiTimer = null;
-    updateBiliWideUi();
-    if (document.querySelector(".video-container-v1 #playerWrap")) {
+    if (!isBiliWideHost() || !isBiliWidePath()) {
+      biliWideUiTries = 0;
+      return;
+    }
+    if (biliWidePlayerWrap()) {
+      updateBiliWideUi();
       biliWideUiTries = 0;
       return;
     }
@@ -1012,7 +1118,7 @@
   function kickBiliWideUiSync() {
     updateBiliWideUi();
     if (!isBiliWidePath()) return;
-    if (document.querySelector(".video-container-v1 #playerWrap")) return;
+    if (biliWidePlayerWrap()) return;
     if (biliWideUiTimer !== null) return;
     biliWideUiTries = BILI_WIDE_UI_RETRIES;
     if (biliWideUiTries > 0) biliWideUiTimer = setTimeout(biliWideUiRetryStep, 200);
@@ -1104,9 +1210,11 @@
       scheduleBiliWideSettle();
     },
     onScroll: function () {
+      if (!isBiliWidePath()) return;
       scheduleBiliWideLayout();
     },
     onResize: function () {
+      if (!isBiliWidePath()) return;
       scheduleBiliWideLayout();
       scheduleBiliWideSettle();
     }

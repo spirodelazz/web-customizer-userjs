@@ -1,14 +1,13 @@
 """验证「防页面自动跳顶」模块：模拟站点重渲染导致的高度塌陷，看位置是否被还原
 
 用法：
-    docker cp web-customizer-xueqiu.user.js webpool:/tmp/wb.user.js
-    docker cp diagnostic/live/test-scroll-guard.py webpool:/tmp/test_guard.py
-    docker exec webpool python /tmp/test_guard.py
+    python diagnostic/live/test-scroll-guard.py
 
 做法：滚到底部后把页面主体 display:none 约 250ms 再恢复，复刻"内容塌陷 →
 scrollTop 被夹到 0 → 内容回来但位置没回来"的时序，然后看 2s 后的 scrollY。
 """
 import json
+from pathlib import Path
 
 from patchright.sync_api import sync_playwright
 
@@ -66,8 +65,8 @@ with sync_playwright() as p:
     ua = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
           "(KHTML, like Gecko) Chrome/%s.0.0.0 Safari/537.36" % major)
     ctx = browser.new_context(no_viewport=True, locale="zh-CN", user_agent=ua)
-    with open("/tmp/wb.user.js", encoding="utf-8") as f:
-        ctx.add_init_script(US_STUBS + "\n" + f.read())
+    us_path = Path(__file__).resolve().parent.parent.parent / "web-customizer-xueqiu.user.js"
+    ctx.add_init_script(US_STUBS + "\n" + us_path.read_text(encoding="utf-8"))
 
     page = ctx.new_page()
     page.goto(URL, wait_until="domcontentloaded", timeout=90000)

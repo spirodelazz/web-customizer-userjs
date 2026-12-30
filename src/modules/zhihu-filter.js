@@ -34,37 +34,51 @@
     ".UserLink-link",
     "img.Avatar[alt]"
   ];
-  var ZH_FILTER_LEAF_SEL = [
+  var ZH_FILTER_CONTENT_LEAF_SEL = [
     ".ContentItem-title",
     ".ContentItem-meta",
     ".HotItem-title",
     ".AuthorInfo",
     ".CommentContent",
     ".CommentItemV2",
-    ".CommentItem",
-    ".QuestionRichText",
-    ".QuestionRichText-more",
-    ".Question-mainColumnLogin",
-    ".SearchBar-input",
+    ".CommentItem"
+  ].join(",");
+  var ZH_FILTER_QUESTION_SEL = ".QuestionRichText,.QuestionRichText-more";
+  var ZH_FILTER_EXTERNAL_SEL = 'a[href*="link.zhihu.com/?target="]';
+  var ZH_FILTER_LOGIN_NODE_SEL = [
     ".signFlowModal",
     '[class*="signFlowModal"]',
+    ".Question-mainColumnLogin",
     ".AppHeader-login"
   ].join(",");
-  var ZH_FILTER_MUTATION_SEL = [
-    ZH_FILTER_ITEM_SEL,
-    ZH_FILTER_COMMENT_SEL,
-    ".CommentContent",
-    ".QuestionRichText",
-    ".QuestionRichText-more",
-    ".Question-mainColumnLogin",
-    ".SearchBar-input",
+  var ZH_FILTER_LOGIN_LEAF_SEL = [
     ".signFlowModal",
     '[class*="signFlowModal"]',
-    "header.LeanAppHeaderBar",
-    "header.AppHeader",
-    ".ColumnPageHeader",
-    'a[href*="link.zhihu.com"]',
-    'a[href*="zhida.zhihu.com"]'
+    ".Question-mainColumnLogin"
+  ].join(",");
+  var ZH_FILTER_SEARCH_NODE_SEL = ".SearchBar-input,input[type='search']";
+  var ZH_FILTER_SEARCH_LEAF_SEL = ".SearchBar-input";
+  var ZH_FILTER_CATEGORY_NODE_SEL = [
+    ".KfeCollection-AnswerTopCard-Container",
+    ".KfeCollection-PurchaseBtn",
+    ".KfeCollection-AnswerTopCard",
+    ".KfeCollection-PcCollegeCard-link",
+    ".VideoAnswerPlayer",
+    ".ZVideoItem-video",
+    ".ZVideoItem-cover",
+    ".ZVideoItem",
+    ".ZvideoItem",
+    ".VideoAnswerItem",
+    ".ArticleItem",
+    ".PinItem",
+    ".RelevantQuery"
+  ].join(",");
+  var ZH_FILTER_TARGET_SEL = [
+    ZH_FILTER_CONTENT_LEAF_SEL,
+    ZH_FILTER_QUESTION_SEL,
+    ZH_FILTER_LOGIN_LEAF_SEL,
+    ZH_FILTER_SEARCH_LEAF_SEL,
+    ".RelevantQuery"
   ].join(",");
 
   function zhFilterConfig() {
@@ -77,35 +91,208 @@
     return !!(node.querySelector && node.querySelector(sel));
   }
 
+  function zhFilterState(m) {
+    var users = Array.isArray(m.blockedUsers) ? m.blockedUsers : [];
+    var keywords = Array.isArray(m.blockedKeywords) ? m.blockedKeywords : [];
+    var itemCategories =
+      m.blockVideo === true ||
+      m.blockArticles === true ||
+      m.blockPins === true ||
+      m.blockYanXuan === true ||
+      m.blockFollowReasons === true ||
+      m.blockHotNonQuestion === true ||
+      m.blockSearchPromos === true;
+    return {
+      users: users,
+      keywords: keywords,
+      itemCategories: itemCategories,
+      anyFilter: users.length > 0 || keywords.length > 0 || itemCategories,
+      commentKeywords:
+        keywords.length > 0 && m.blockKeywordsInComments !== false,
+      promo: m.blockSearchPromos === true && location.pathname === "/search",
+      external: m.directExternalLinks === true,
+      expand: m.expandQuestionDescription === true,
+      login: m.removeLoginModal !== false,
+      search: m.cleanSearch !== false
+    };
+  }
+
+  var zhFilterWatchCache = null;
+
+  function zhFilterWatchInfo() {
+    if (zhFilterWatchCache) return zhFilterWatchCache;
+    var state = zhFilterState(zhFilterConfig());
+    var parts = [];
+    if (state.anyFilter) {
+      parts.push(
+        ZH_FILTER_ITEM_SEL,
+        ZH_FILTER_COMMENT_SEL,
+        ".CommentContent",
+        ZH_FILTER_CATEGORY_NODE_SEL
+      );
+    }
+    if (state.expand) parts.push(ZH_FILTER_QUESTION_SEL);
+    if (state.external) parts.push(ZH_FILTER_EXTERNAL_SEL);
+    if (state.login) parts.push(ZH_FILTER_LOGIN_NODE_SEL);
+    if (state.search) parts.push(ZH_FILTER_SEARCH_NODE_SEL);
+    zhFilterWatchCache = {
+      state: state,
+      nodeSel: parts.join(","),
+      hasWatch:
+        state.anyFilter ||
+        state.expand ||
+        state.external ||
+        state.login ||
+        state.search
+    };
+    return zhFilterWatchCache;
+  }
+
+  function zhFilterCollect(roots, sel, includeClosest) {
+    var out = [];
+    if (!roots || !roots.length || !sel) return out;
+    var seen = typeof WeakSet === "function" ? new WeakSet() : null;
+    var add = function (el) {
+      if (!el || el.nodeType !== 1) return;
+      if (seen) {
+        if (seen.has(el)) return;
+        seen.add(el);
+      } else if (out.indexOf(el) >= 0) {
+        return;
+      }
+      out.push(el);
+    };
+    for (var i = 0; i < roots.length; i++) {
+      var root = roots[i];
+      if (!root) continue;
+      if (includeClosest && root.closest) {
+        var up = null;
+        try {
+          up = root.closest(sel);
+        } catch (e) {
+          up = null;
+        }
+        if (up) add(up);
+      }
+      if (root.matches) {
+        var self = false;
+        try {
+          self = root.matches(sel);
+        } catch (e) {
+          self = false;
+        }
+        if (self) add(root);
+      }
+      if (root.querySelectorAll) {
+        var list = [];
+        try {
+          list = root.querySelectorAll(sel);
+        } catch (e) {
+          list = [];
+        }
+        for (var j = 0; j < list.length; j++) add(list[j]);
+      }
+    }
+    return out;
+  }
+
   function zhFilterMutationsRelevant(records) {
     if (!hostIs("zhihu.com") || !isModuleEnabledHere("zhihuWide")) return false;
+    if (!records || !records.length) return false;
+    var info = zhFilterWatchInfo();
+    var state = info.state;
+    if (!info.hasWatch) return false;
+    var nodeSel = info.nodeSel;
     for (var i = 0; i < records.length; i++) {
       var rec = records[i];
       if (!rec || (rec.type && rec.type !== "childList")) continue;
-      var nodes = (rec.addedNodes || []).concat(rec.removedNodes || []);
-      for (var j = 0; j < nodes.length; j++) {
-        if (zhFilterNodeHas(nodes[j], ZH_FILTER_MUTATION_SEL)) return true;
+      var added = rec.addedNodes || [];
+      for (var j = 0; j < added.length; j++) {
+        var node = added[j];
+        if (!node || node.nodeType !== 1) continue;
+        if (
+          !state.anyFilter &&
+          !state.expand &&
+          !state.external &&
+          node.matches &&
+          node.matches(
+            ZH_FILTER_ITEM_SEL + "," + ZH_FILTER_COMMENT_SEL + ",.CommentContent"
+          )
+        ) {
+          continue;
+        }
+        if (zhFilterNodeHas(node, nodeSel)) return true;
       }
       var target = rec.target;
       var tel = target && target.nodeType === 1 ? target : (target && target.parentElement);
-      if (tel && tel.closest && tel.closest(ZH_FILTER_LEAF_SEL)) return true;
+      if (!tel || !tel.closest) continue;
+      if (state.anyFilter && tel.closest(ZH_FILTER_CONTENT_LEAF_SEL)) return true;
+      if (state.expand && tel.closest(ZH_FILTER_QUESTION_SEL)) return true;
+      if (state.external && tel.closest(ZH_FILTER_EXTERNAL_SEL)) return true;
+      if (state.login && tel.closest(ZH_FILTER_LOGIN_LEAF_SEL)) return true;
+      if (state.search && tel.closest(ZH_FILTER_SEARCH_LEAF_SEL)) return true;
     }
     return false;
   }
 
-  var zhFilterSig = "";
   var zhFilterRoute = "";
-  var zhFilterFrame = wbRafThrottle(function () {
-    wbSafeRun("zhihuWide", zhFilterApply);
-  });
+  var zhFilterReady = false;
+  var zhFilterPendingAdds = [];
+  var zhFilterPendingTargets = [];
+  var zhFilterPendingFull = false;
+  var zhFilterHasContentMarks = false;
+  var zhFilterHasFilteredMarks = false;
+  var zhFilterHasCommentMarks = false;
+  var zhFilterHasDirectLinks = false;
+  var zhFilterHasPlaceholders = false;
+  var zhFilterHasLoginMarks = false;
+  var zhFilterHasDescSeen = false;
 
-  function zhFilterSchedule() {
+  function zhFilterFlush() {
+    var full = zhFilterPendingFull;
+    var adds = zhFilterPendingAdds;
+    var targets = zhFilterPendingTargets;
+    zhFilterPendingFull = false;
+    zhFilterPendingAdds = [];
+    zhFilterPendingTargets = [];
+    wbSafeRun("zhihuWide", function () {
+      zhFilterApply(full, adds, targets);
+    });
+  }
+
+  var zhFilterFrame = wbRafThrottle(zhFilterFlush);
+
+  function zhFilterSchedule(records) {
     if (!hostIs("zhihu.com")) return;
+    if (records && records.length) {
+      for (var i = 0; i < records.length; i++) {
+        var rec = records[i];
+        if (!rec) continue;
+        var added = rec.addedNodes || [];
+        for (var j = 0; j < added.length; j++) {
+          var node = added[j];
+          if (node && node.nodeType === 1) zhFilterPendingAdds.push(node);
+        }
+        var target = rec.target;
+        var tel =
+          target && target.nodeType === 1
+            ? target
+            : (target && target.parentElement);
+        if (tel && tel.closest && tel.closest(ZH_FILTER_TARGET_SEL)) {
+          zhFilterPendingTargets.push(tel);
+        }
+      }
+    } else {
+      zhFilterPendingFull = true;
+    }
     zhFilterFrame();
   }
 
   function zhCancelFilter() {
     zhFilterFrame.cancel();
+    zhFilterPendingAdds = [];
+    zhFilterPendingTargets = [];
+    zhFilterPendingFull = false;
   }
 
   function zhSyncFilterRootAttrs(m) {
@@ -124,6 +311,7 @@
   }
 
   function zhFilterRestoreCommentMarks() {
+    if (!zhFilterHasCommentMarks) return;
     var toggles = document.querySelectorAll("[data-wb-zh-comment-toggle]");
     for (var i = 0; i < toggles.length; i++) {
       if (toggles[i].parentNode) toggles[i].parentNode.removeChild(toggles[i]);
@@ -135,14 +323,17 @@
       marked[j].removeAttribute("data-wb-zh-comment-fold");
       marked[j].removeAttribute("data-wb-zh-comment-unfolded");
     }
+    zhFilterHasCommentMarks = false;
   }
 
   function zhFilterClearUnfoldedMarks() {
+    if (!zhFilterHasCommentMarks) return;
     var list = document.querySelectorAll("[data-wb-zh-comment-unfolded]");
     for (var i = 0; i < list.length; i++) list[i].removeAttribute("data-wb-zh-comment-unfolded");
   }
 
   function zhFilterRestoreDirectLinks() {
+    if (!zhFilterHasDirectLinks) return;
     var links = document.querySelectorAll("a[data-wb-zh-direct-link]");
     for (var i = 0; i < links.length; i++) {
       var el = links[i];
@@ -155,9 +346,11 @@
       el.removeAttribute("data-wb-zh-orig-href");
       el.removeAttribute("data-wb-zh-orig-rel");
     }
+    zhFilterHasDirectLinks = false;
   }
 
   function zhFilterRestoreSearchPlaceholders() {
+    if (!zhFilterHasPlaceholders) return;
     var list = document.querySelectorAll("[data-wb-zh-ph-saved]");
     for (var i = 0; i < list.length; i++) {
       var el = list[i];
@@ -170,29 +363,47 @@
       el.removeAttribute("data-wb-zh-had-ph");
       el.removeAttribute("data-wb-zh-orig-ph");
     }
+    zhFilterHasPlaceholders = false;
   }
 
   function zhFilterRemoveAll() {
-    zhFilterSig = "";
     zhFilterRoute = "";
-    var marks = document.querySelectorAll("[data-wb-zh-filter]");
-    for (var i = 0; i < marks.length; i++) marks[i].removeAttribute("data-wb-zh-filter");
-    var filtered = document.querySelectorAll("[data-wb-zh-filtered]");
-    for (var j = 0; j < filtered.length; j++) {
-      filtered[j].removeAttribute("data-wb-zh-filtered");
+    zhFilterReady = false;
+    zhFilterWatchCache = null;
+    zhFilterPendingAdds = [];
+    zhFilterPendingTargets = [];
+    zhFilterPendingFull = false;
+    zhFilterFrame.cancel();
+    if (zhFilterHasContentMarks) {
+      var marks = document.querySelectorAll("[data-wb-zh-filter]");
+      for (var i = 0; i < marks.length; i++) marks[i].removeAttribute("data-wb-zh-filter");
+      zhFilterHasContentMarks = false;
+    }
+    if (zhFilterHasFilteredMarks) {
+      var filtered = document.querySelectorAll("[data-wb-zh-filtered]");
+      for (var j = 0; j < filtered.length; j++) {
+        filtered[j].removeAttribute("data-wb-zh-filtered");
+      }
+      zhFilterHasFilteredMarks = false;
     }
     zhFilterRestoreCommentMarks();
     zhFilterRestoreDirectLinks();
     zhFilterRestoreSearchPlaceholders();
-    var loginMarks = document.querySelectorAll(
-      "[data-wb-zh-login-modal],[data-wb-zh-login-dismissed]"
-    );
-    for (var j2 = 0; j2 < loginMarks.length; j2++) {
-      loginMarks[j2].removeAttribute("data-wb-zh-login-modal");
-      loginMarks[j2].removeAttribute("data-wb-zh-login-dismissed");
+    if (zhFilterHasLoginMarks) {
+      var loginMarks = document.querySelectorAll(
+        "[data-wb-zh-login-modal],[data-wb-zh-login-dismissed]"
+      );
+      for (var j2 = 0; j2 < loginMarks.length; j2++) {
+        loginMarks[j2].removeAttribute("data-wb-zh-login-modal");
+        loginMarks[j2].removeAttribute("data-wb-zh-login-dismissed");
+      }
+      zhFilterHasLoginMarks = false;
     }
-    var descMarks = document.querySelectorAll("[data-wb-zh-desc-seen]");
-    for (var k = 0; k < descMarks.length; k++) descMarks[k].removeAttribute("data-wb-zh-desc-seen");
+    if (zhFilterHasDescSeen) {
+      var descMarks = document.querySelectorAll("[data-wb-zh-desc-seen]");
+      for (var k = 0; k < descMarks.length; k++) descMarks[k].removeAttribute("data-wb-zh-desc-seen");
+      zhFilterHasDescSeen = false;
+    }
     var root = document.documentElement;
     if (root) {
       root.removeAttribute("data-wb-zh-clean-search");
@@ -203,9 +414,12 @@
     }
   }
 
-  function zhFilterPassExpand(m) {
+  function zhFilterPassExpand(m, roots) {
     if (m.expandQuestionDescription !== true) return;
-    var list = document.querySelectorAll("button.QuestionRichText-more, .QuestionRichText button");
+    var sel = "button.QuestionRichText-more, .QuestionRichText button";
+    var list = roots
+      ? zhFilterCollect(roots, sel, true)
+      : document.querySelectorAll(sel);
     for (var i = 0; i < list.length; i++) {
       var btn = list[i];
       if (!btn || btn.disabled || btn.getAttribute("data-wb-zh-desc-seen") === "1") continue;
@@ -215,6 +429,7 @@
         if (txt.indexOf("展开") < 0) continue;
       }
       btn.setAttribute("data-wb-zh-desc-seen", "1");
+      zhFilterHasDescSeen = true;
       try {
         btn.click();
       } catch (e) {
@@ -223,12 +438,14 @@
     }
   }
 
-  function zhFilterPassExternalLinks(m) {
+  function zhFilterPassExternalLinks(m, roots) {
     if (m.directExternalLinks !== true) {
-      zhFilterRestoreDirectLinks();
+      if (!roots) zhFilterRestoreDirectLinks();
       return;
     }
-    var links = document.querySelectorAll('a[href*="link.zhihu.com/?target="]');
+    var links = roots
+      ? zhFilterCollect(roots, ZH_FILTER_EXTERNAL_SEL, true)
+      : document.querySelectorAll(ZH_FILTER_EXTERNAL_SEL);
     for (var i = 0; i < links.length; i++) {
       var el = links[i];
       if (el.getAttribute("data-wb-zh-direct-link") === "1") continue;
@@ -245,6 +462,7 @@
       el.setAttribute("href", decoded);
       el.setAttribute("rel", tokens.join(" ").trim());
       el.setAttribute("data-wb-zh-direct-link", "1");
+      zhFilterHasDirectLinks = true;
     }
   }
 
@@ -264,6 +482,7 @@
         el.setAttribute("data-wb-zh-ph-saved", "1");
         el.setAttribute("data-wb-zh-had-ph", had ? "1" : "0");
         el.setAttribute("data-wb-zh-orig-ph", had ? el.getAttribute("placeholder") || "" : "");
+        zhFilterHasPlaceholders = true;
       }
       if (el.getAttribute("placeholder") !== "") el.setAttribute("placeholder", "");
     }
@@ -331,9 +550,7 @@
     if (!root) return;
     var active = m.removeLoginModal !== false && zhIsLoggedOut();
     zhSetFlag(root, "data-wb-zh-login", active);
-    var hasLoginMarks = !!document.querySelector(
-      "[data-wb-zh-login-modal],[data-wb-zh-login-dismissed]"
-    );
+    var hasLoginMarks = zhFilterHasLoginMarks;
     if (!active && !hasLoginMarks) return;
     if (!active) {
       var oldMarks = document.querySelectorAll(
@@ -343,6 +560,7 @@
         oldMarks[j].removeAttribute("data-wb-zh-login-modal");
         oldMarks[j].removeAttribute("data-wb-zh-login-dismissed");
       }
+      zhFilterHasLoginMarks = false;
       return;
     }
     var modals = document.querySelectorAll('.signFlowModal,[class*="signFlowModal"]');
@@ -351,9 +569,11 @@
       var wrap = zhFilterFindOverlay(modal) || modal;
       if (wrap && wrap !== document.body && wrap !== document.documentElement) {
         wrap.setAttribute("data-wb-zh-login-modal", "1");
+        zhFilterHasLoginMarks = true;
       }
       if (modal.getAttribute("data-wb-zh-login-dismissed") !== "1") {
         modal.setAttribute("data-wb-zh-login-dismissed", "1");
+        zhFilterHasLoginMarks = true;
         var close = (wrap || modal).querySelector(
           ".Modal-closeButton, .Button.Modal-closeButton, button[aria-label*='关闭'], button[aria-label*='Close']"
         );
@@ -375,6 +595,7 @@
       var box = zhFilterFindOverlay(prompts[k]) || prompts[k].closest("[class*='Login'],[class*='login']");
       if (box && box !== document.body && box !== document.documentElement) {
         box.setAttribute("data-wb-zh-login-modal", "1");
+        zhFilterHasLoginMarks = true;
       }
     }
   }
@@ -566,11 +787,23 @@
     );
   }
 
-  function zhFilterItemReason(item, m, users, keywords) {
-    if (users.length && zhMatchesBlockedUser(zhFilterItemAuthor(item), users)) return "user";
+  function zhFilterItemReason(item, m, state) {
+    if (
+      state.users.length &&
+      zhMatchesBlockedUser(zhFilterItemAuthor(item), state.users)
+    ) {
+      return "user";
+    }
+    if (!state.keywords.length && !state.itemCategories) return "";
     var titleEl = item.querySelector(ZH_FILTER_TITLE_SEL);
     var titleText = titleEl ? zhNormalizeMatchText(titleEl.textContent) : "";
-    if (keywords.length && titleText && zhMatchesKeyword(titleText, keywords)) return "keyword";
+    if (
+      state.keywords.length &&
+      titleText &&
+      zhMatchesKeyword(titleText, state.keywords)
+    ) {
+      return "keyword";
+    }
     var href = zhFilterItemHref(item, titleEl);
     if (m.blockYanXuan === true && zhFilterItemIsYanXuan(item)) return "yanxuan";
     if (m.blockVideo === true && zhFilterItemIsVideo(item, href)) return "video";
@@ -582,6 +815,23 @@
     return "";
   }
 
+  function zhFilterProcessItem(item, m, state) {
+    if (!item || (item.closest && item.closest(ZH_DENY_SEL))) return;
+    var reason = zhFilterItemReason(item, m, state);
+    if (reason) {
+      if (item.getAttribute("data-wb-zh-filter") !== reason) {
+        item.setAttribute("data-wb-zh-filter", reason);
+        zhFilterHasContentMarks = true;
+      }
+    } else if (item.hasAttribute("data-wb-zh-filter")) {
+      item.removeAttribute("data-wb-zh-filter");
+    }
+    if (item.getAttribute("data-wb-zh-filtered") !== "1") {
+      item.setAttribute("data-wb-zh-filtered", "1");
+      zhFilterHasFilteredMarks = true;
+    }
+  }
+
   function zhFilterCommentAuthor(comment) {
     return zhFilterFirstText(comment, ZH_FILTER_COMMENT_AUTHOR_SELS);
   }
@@ -589,6 +839,7 @@
   function zhFilterCommentUnfold(content) {
     content.removeAttribute("data-wb-zh-comment-fold");
     content.setAttribute("data-wb-zh-comment-unfolded", "1");
+    zhFilterHasCommentMarks = true;
     var prev = content.previousElementSibling;
     if (prev && prev.matches && prev.matches("[data-wb-zh-comment-toggle]")) {
       if (prev.parentNode) prev.parentNode.removeChild(prev);
@@ -603,6 +854,7 @@
     btn.className = "wb-zh-comment-toggle";
     btn.setAttribute("data-wb-zh-comment-toggle", "1");
     btn.textContent = "该评论已屏蔽，点击显示";
+    zhFilterHasCommentMarks = true;
     btn.addEventListener("click", function (e) {
       e.preventDefault();
       zhFilterCommentUnfold(content);
@@ -610,19 +862,31 @@
     if (content.parentNode) content.parentNode.insertBefore(btn, content);
   }
 
-  function zhFilterPassCommentUsers(users) {
-    var comments = document.querySelectorAll(ZH_FILTER_COMMENT_SEL);
+  function zhFilterPassCommentUsers(users, roots) {
+    var comments = roots
+      ? zhFilterCollect(roots, ZH_FILTER_COMMENT_SEL, true)
+      : document.querySelectorAll(ZH_FILTER_COMMENT_SEL);
     for (var i = 0; i < comments.length; i++) {
       var comment = comments[i];
       if (comment.closest && comment.closest(ZH_DENY_SEL)) continue;
       if (zhMatchesBlockedUser(zhFilterCommentAuthor(comment), users)) {
-        comment.setAttribute("data-wb-zh-filter", "user");
+        if (comment.getAttribute("data-wb-zh-filter") !== "user") {
+          comment.setAttribute("data-wb-zh-filter", "user");
+          zhFilterHasContentMarks = true;
+        }
+      } else if (
+        roots &&
+        comment.getAttribute("data-wb-zh-filter") === "user"
+      ) {
+        comment.removeAttribute("data-wb-zh-filter");
       }
     }
   }
 
-  function zhFilterPassCommentKeywords(keywords) {
-    var contents = document.querySelectorAll(".CommentContent");
+  function zhFilterPassCommentKeywords(keywords, roots) {
+    var contents = roots
+      ? zhFilterCollect(roots, ".CommentContent", true)
+      : document.querySelectorAll(".CommentContent");
     for (var i = 0; i < contents.length; i++) {
       var content = contents[i];
       if (content.closest && content.closest(ZH_DENY_SEL)) continue;
@@ -637,6 +901,7 @@
       if (zhMatchesKeyword(text, keywords)) {
         if (!content.hasAttribute("data-wb-zh-comment-fold")) {
           content.setAttribute("data-wb-zh-comment-fold", "1");
+          zhFilterHasCommentMarks = true;
           zhFilterEnsureCommentToggle(content);
         }
       } else if (content.hasAttribute("data-wb-zh-comment-fold")) {
@@ -646,94 +911,143 @@
     }
   }
 
-  function zhFilterPassPromoBoxes() {
-    var list = document.querySelectorAll(".RelevantQuery");
+  function zhFilterPassPromoBoxes(roots) {
+    var list = roots
+      ? zhFilterCollect(roots, ".RelevantQuery", true)
+      : document.querySelectorAll(".RelevantQuery");
     for (var i = 0; i < list.length; i++) {
       var box =
         list[i].closest(".Card,.SearchResult-Card,section,.List-item") ||
         (list[i].parentElement && list[i].parentElement.parentElement) ||
         list[i].parentElement;
       if (box && box !== document.body && box !== document.documentElement) {
-        box.setAttribute("data-wb-zh-filter", "search");
+        if (box.getAttribute("data-wb-zh-filter") !== "search") {
+          box.setAttribute("data-wb-zh-filter", "search");
+          zhFilterHasContentMarks = true;
+        }
       }
     }
   }
 
   function zhFilterPassContent(m) {
-    var marks = document.querySelectorAll("[data-wb-zh-filter]");
-    for (var c = 0; c < marks.length; c++) marks[c].removeAttribute("data-wb-zh-filter");
-    var filtered = document.querySelectorAll("[data-wb-zh-filtered]");
-    for (var d = 0; d < filtered.length; d++) {
-      filtered[d].removeAttribute("data-wb-zh-filtered");
+    if (zhFilterHasContentMarks) {
+      var marks = document.querySelectorAll("[data-wb-zh-filter]");
+      for (var c = 0; c < marks.length; c++) marks[c].removeAttribute("data-wb-zh-filter");
+      zhFilterHasContentMarks = false;
     }
-    var users = Array.isArray(m.blockedUsers) ? m.blockedUsers : [];
-    var keywords = Array.isArray(m.blockedKeywords) ? m.blockedKeywords : [];
-    var anyCat =
-      m.blockVideo === true ||
-      m.blockArticles === true ||
-      m.blockPins === true ||
-      m.blockYanXuan === true ||
-      m.blockFollowReasons === true ||
-      m.blockHotNonQuestion === true ||
-      m.blockSearchPromos === true;
-    var anyFilter = users.length > 0 || keywords.length > 0 || anyCat;
-    if (!anyFilter) {
+    if (zhFilterHasFilteredMarks) {
+      var filtered = document.querySelectorAll("[data-wb-zh-filtered]");
+      for (var d = 0; d < filtered.length; d++) {
+        filtered[d].removeAttribute("data-wb-zh-filtered");
+      }
+      zhFilterHasFilteredMarks = false;
+    }
+    var state = zhFilterState(m);
+    if (!state.anyFilter) {
       zhFilterRestoreCommentMarks();
       return;
     }
 
     var items = document.querySelectorAll(ZH_FILTER_ITEM_SEL);
     for (var i = 0; i < items.length; i++) {
-      var item = items[i];
-      if (item.closest && item.closest(ZH_DENY_SEL)) continue;
-      if (item.hasAttribute("data-wb-zh-filtered")) continue;
-      item.setAttribute("data-wb-zh-filtered", "1");
-      var reason = zhFilterItemReason(item, m, users, keywords);
-      if (reason) item.setAttribute("data-wb-zh-filter", reason);
+      zhFilterProcessItem(items[i], m, state);
     }
-    if (users.length) zhFilterPassCommentUsers(users);
-    if (keywords.length && m.blockKeywordsInComments !== false) {
-      zhFilterPassCommentKeywords(keywords);
+    if (state.users.length) zhFilterPassCommentUsers(state.users);
+    if (state.commentKeywords) {
+      zhFilterPassCommentKeywords(state.keywords);
     } else {
       zhFilterRestoreCommentMarks();
     }
-    if (m.blockSearchPromos === true && location.pathname === "/search") {
+    if (state.promo) {
       zhFilterPassPromoBoxes();
     }
   }
 
-  function zhFilterApply() {
+  function zhFilterRootsTouch(roots, leafSel, nodeSel) {
+    for (var i = 0; i < roots.length; i++) {
+      var root = roots[i];
+      if (!root || root.nodeType !== 1) continue;
+      if (zhFilterNodeHas(root, nodeSel)) return true;
+      if (root.closest) {
+        var hit = null;
+        try {
+          hit = root.closest(leafSel);
+        } catch (e) {
+          hit = null;
+        }
+        if (hit) return true;
+      }
+    }
+    return false;
+  }
+
+  function zhFilterPassIncremental(m, adds, targets) {
+    var roots = [];
+    var i;
+    for (i = 0; i < adds.length; i++) {
+      if (adds[i] && adds[i].nodeType === 1) roots.push(adds[i]);
+    }
+    for (i = 0; i < targets.length; i++) {
+      if (targets[i] && targets[i].nodeType === 1) roots.push(targets[i]);
+    }
+    if (!roots.length) return;
+    var state = zhFilterState(m);
+    if (state.expand) zhFilterPassExpand(m, roots);
+    if (state.external) zhFilterPassExternalLinks(m, roots);
+    if (
+      state.login &&
+      zhFilterRootsTouch(roots, ZH_FILTER_LOGIN_LEAF_SEL, ZH_FILTER_LOGIN_NODE_SEL)
+    ) {
+      zhFilterPassLogin(m);
+    }
+    if (
+      state.search &&
+      zhFilterRootsTouch(roots, ZH_FILTER_SEARCH_LEAF_SEL, ZH_FILTER_SEARCH_NODE_SEL)
+    ) {
+      zhFilterPassSearch(m);
+    }
+    if (!state.anyFilter) return;
+    var itemRoots = [];
+    for (i = 0; i < roots.length; i++) {
+      var root = roots[i];
+      if (
+        root &&
+        root.closest &&
+        root.closest(ZH_FILTER_COMMENT_SEL)
+      ) {
+        continue;
+      }
+      itemRoots.push(root);
+    }
+    var items = zhFilterCollect(itemRoots, ZH_FILTER_ITEM_SEL, true);
+    for (i = 0; i < items.length; i++) zhFilterProcessItem(items[i], m, state);
+    if (state.users.length) zhFilterPassCommentUsers(state.users, roots);
+    if (state.commentKeywords) {
+      zhFilterPassCommentKeywords(state.keywords, roots);
+    }
+    if (state.promo) zhFilterPassPromoBoxes(roots);
+  }
+
+  function zhFilterApply(forceFull, adds, targets) {
     if (!hostIs("zhihu.com") || !document.body || document.hidden) return;
     if (!isModuleEnabledHere("zhihuWide")) {
       zhFilterRemoveAll();
       return;
     }
     var m = zhFilterConfig();
-    var sig = JSON.stringify({
-      users: m.blockedUsers || [],
-      keywords: m.blockedKeywords || [],
-      blockVideo: m.blockVideo === true,
-      blockArticles: m.blockArticles === true,
-      blockPins: m.blockPins === true,
-      blockYanXuan: m.blockYanXuan === true,
-      blockFollowReasons: m.blockFollowReasons === true,
-      blockHotNonQuestion: m.blockHotNonQuestion === true,
-      blockSearchPromos: m.blockSearchPromos === true
-    });
     var route = location.pathname + location.search;
-    var routeChanged = route !== zhFilterRoute;
-    var configChanged = sig !== zhFilterSig;
+    var full = forceFull === true || !zhFilterReady || route !== zhFilterRoute;
     zhFilterRoute = route;
-    if (configChanged) {
-      zhFilterSig = sig;
-    } else if (!routeChanged) {
+    if (full) {
+      zhFilterReady = true;
+      zhFilterWatchCache = null;
+      zhSyncFilterRootAttrs(m);
+      zhFilterPassExpand(m);
+      zhFilterPassExternalLinks(m);
+      zhFilterPassLogin(m);
+      zhFilterPassSearch(m);
       zhFilterPassContent(m);
       return;
     }
-    zhSyncFilterRootAttrs(m);
-    zhFilterPassExpand(m);
-    zhFilterPassExternalLinks(m);
-    zhFilterPassLogin(m);
-    zhFilterPassSearch(m);
-    zhFilterPassContent(m);
+    zhFilterPassIncremental(m, adds || [], targets || []);
   }

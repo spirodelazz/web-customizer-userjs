@@ -16,6 +16,15 @@
     pinTime: true,
     button: true
   };
+  var zhEnhanceHasArtifacts = false;
+
+  function zhEnhanceInvalidate() {
+    zhEnhanceDirty.tips = true;
+    zhEnhanceDirty.question = true;
+    zhEnhanceDirty.fullTime = true;
+    zhEnhanceDirty.pinTime = true;
+    zhEnhanceDirty.button = true;
+  }
 
   function zhResetQuestionMetaCache() {
     zhQuestionMetaCacheId = "";
@@ -565,6 +574,7 @@
       if (anyDirty) zhEnhanceRemoveAll();
       return;
     }
+    zhEnhanceHasArtifacts = true;
     zhEnhancePassTypeTips(m);
     zhEnhancePassQuestionMeta(m);
     zhEnhancePassFullTime(m);
@@ -582,6 +592,7 @@
     zhEnhanceDirty.fullTime = false;
     zhEnhanceDirty.pinTime = false;
     zhEnhanceDirty.button = false;
+    if (!zhEnhanceHasArtifacts) return;
     zhRemoveQuestionMeta("[data-wb-zh-question-author]");
     zhRemoveQuestionMeta("[data-wb-zh-question-time]");
     zhResetQuestionMetaCache();
@@ -591,4 +602,5 @@
     zhEnhanceRemoveButton();
     var root = document.documentElement;
     if (root) root.removeAttribute("data-wb-zh-type-tips");
+    zhEnhanceHasArtifacts = false;
   }

@@ -11,8 +11,12 @@ const STATE_KEY = "wb_bili_list_shuffle_v1";
 
 function makeStorage() {
   const map = new Map();
+  let gets = 0;
   return {
     map,
+    gets() {
+      return gets;
+    },
     api: {
       get length() {
         return map.size;
@@ -21,6 +25,7 @@ function makeStorage() {
         return Array.from(map.keys())[i] || null;
       },
       getItem(k) {
+        gets++;
         return map.has(k) ? map.get(k) : null;
       },
       setItem(k, v) {
@@ -193,4 +198,17 @@ test("B 站列表随机播放：拉取期间离开列表路由不会写入错误
   release();
   await waitFor(() => !rt.sandbox.__wbBiliList.fetching());
   assert.equal(rt.sandbox.__wbBiliList.state(), null);
+});
+
+test("B 站列表随机播放：重复读取随机状态命中内存缓存", async () => {
+  const rt = loadRuntime();
+  rt.sandbox.__fetch = () => Promise.resolve(chunk(["BV1aa", "BV1bb"], false));
+  rt.sandbox.__wbBiliList.listShuffleAct();
+  await waitFor(() => !!rt.sandbox.__wbBiliList.state());
+  const before = rt.session.gets();
+  const state = rt.sandbox.__wbBiliList.state();
+  rt.sandbox.__wbBiliList.state();
+  rt.sandbox.__wbBiliList.state();
+  assert.equal(rt.session.gets(), before, "状态已缓存时不应重复读取 sessionStorage");
+  assert.deepEqual(state.order, ["BV1aa", "BV1bb"]);
 });

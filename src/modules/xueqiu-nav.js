@@ -60,6 +60,8 @@
   }, 400);
   var xqnavFindMiss = 0;    // 连续没找到导航列的次数（用于退避）
   var xqnavNextFindAt = 0;  // 下一次允许整页查找的时间点
+  var xqnavLastScanAt = 0;  // 上次实际扫描导航列的时刻
+  var xqnavWatchdogRoute = ""; // 上次看门狗观察到的路径
 
   // 文本归一与「这段文字是不是这个入口」的判定在 core/util.js（可在 Node 里单测）
   // 只保留最内层：外层包装的文字和子孙相同，隐藏它等于隐藏整个导航列
@@ -85,6 +87,12 @@
     var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
     var node, seen = 0;
     while ((node = walker.nextNode())) {
+      var raw = String(node.nodeValue || "");
+      // 脚本 / 样式里的 JSON、CSS 往往很大，既不可能承载导航入口，也会让
+      // 逐节点清洗白白付出大量正则成本，直接跳过。
+      if (!raw || raw.length > XQNAV_TEXT_MAX * 4) continue;
+      var parent = node.parentElement;
+      if (parent && parent.closest && parent.closest(XQ_MUTATION_IGNORE_NODE_SEL)) continue;
       if (++seen > XQNAV_MAX_TEXT_NODES) break;
       var t = xqnavText(node);
       if (!t || t.length > XQNAV_TEXT_MAX) continue;
@@ -275,12 +283,12 @@
     if (!xqnavBox || !xqnavBox.isConnected) {
       var now = Date.now();
       if (now < xqnavNextFindAt) return; // 退避窗口内不整页扫
+      var hadBox = !!xqnavBox;
       xqnavBox = xqnavFindBox();
       if (!xqnavBox) {
         xqnavFindMiss = Math.min(xqnavFindMiss + 1, 4);
-        xqnavNextFindAt = now + (urgent
-          ? 1000                                                // 有信号：最多 1s 后再试
-          : Math.min(15000, 3000 * Math.pow(2, xqnavFindMiss - 1)));
+        var base = (urgent && (hadBox || xqnavFindMiss < 3)) ? 1500 : 4000;
+        xqnavNextFindAt = now + Math.min(30000, base * Math.pow(2, xqnavFindMiss - 1));
         wbDebug("xueqiuWide", "未找到导航列", { miss: xqnavFindMiss, retryInMs: xqnavNextFindAt - now });
         return;
       }
@@ -288,6 +296,7 @@
       xqnavFindMiss = 0;
       xqnavNextFindAt = 0;
     }
+    xqnavLastScanAt = Date.now();
     // 一次 TreeWalker 同时收集当前启用的隐藏标签，避免每个标签各遍历整棵导航子树
     var hits = xqnavScanText(xqnavBox, activeLabels);
     var keep = [];
@@ -304,7 +313,7 @@
       }
     }
     // 清理不再需要的旧标记（关闭某个入口，或入口文案变化后旧行匹配不到）
-    var marked = document.querySelectorAll("[data-wb-xqnav]");
+    var marked = xqnavBox.querySelectorAll("[data-wb-xqnav]");
     for (var m = 0; m < marked.length; m++) {
       if (keep.indexOf(marked[m]) < 0) marked[m].removeAttribute("data-wb-xqnav");
     }
@@ -319,6 +328,7 @@
     xqnavBox = null;
     xqnavFindMiss = 0;
     xqnavNextFindAt = 0; // 重新启用时立刻可以查
+    xqnavLastScanAt = 0;
   }
 
   function xqnavCancelSchedule() {
@@ -328,6 +338,31 @@
 
   function xqnavSchedule() {
     xqnavDebounced();
+  }
+
+  // 周期看门狗：导航列稳定时不做 TreeWalker，只有列失效、样式表丢失或
+  // 低频文案兜底窗口到期时才重新扫描。
+  function xqnavWatchdog() {
+    if (!document.getElementById(HOST_ID)) return;
+    var route = location.pathname + location.search;
+    if (route !== xqnavWatchdogRoute) {
+      xqnavWatchdogRoute = route;
+      xqnavBox = null;
+      xqnavFindMiss = 0;
+      xqnavNextFindAt = 0;
+      xqnavLastScanAt = 0;
+      wbSafeRun("xueqiuWide", function () { xqnavApply(true); });
+      return;
+    }
+    if (!xqnavWanted()) return;
+    if (!document.getElementById(XQNAV_STYLE_ID) ||
+        !xqnavBox || !xqnavBox.isConnected) {
+      wbSafeRun("xueqiuWide", function () { xqnavApply(); });
+      return;
+    }
+    if (Date.now() - xqnavLastScanAt >= 15000) {
+      wbSafeRun("xueqiuWide", function () { xqnavApply(); });
+    }
   }
 
   // 变更相关性：导航列已定位且仍在文档中时，只有列内部的元素增删可能改变
@@ -352,11 +387,13 @@
     xqnavFindMiss = 0;
     xqnavNextFindAt = 0;
     xqnavBox = null;
+    xqnavLastScanAt = 0;
+    xqnavWatchdogRoute = location.pathname + location.search;
     // 换页后导航常在路由切换的几百毫秒后才渲染出来，周期任务兜住这种「没有
     // 明显 DOM 变动信号」的补渲染
     var offTask = everyTask(function () {
       if (!document.getElementById(HOST_ID)) return;
-      wbSafeRun("xueqiuWide", function () { xqnavApply(); });
+      wbSafeRun("xueqiuWide", xqnavWatchdog);
     }, 6000);
     var offResize = observeLayoutResize(function () { xqnavSchedule(); });
     var offMutation = onBodyMutation(function () { xqnavSchedule(); }, xqnavMutationsRelevant);
@@ -374,5 +411,7 @@
   function refreshXqNav() {
     xqnavFindMiss = 0;
     xqnavNextFindAt = 0;
+    xqnavLastScanAt = 0;
+    xqnavWatchdogRoute = location.pathname + location.search;
     xqnavApply(true);
   }

@@ -53,6 +53,10 @@
   var douyinMixBarCtx = null;
   var douyinMixBarRaf = 0;
   var douyinMixHideTimer = null;
+  var douyinTopBarCacheEl = null;
+  var douyinTopBarCacheAt = 0;
+  var douyinQuickNavSyncedPath = "";
+  var douyinQuickNavSyncedStable = false;
   var douyinRuntimeReady = false;
   var douyinReadyTimer = null;
   var douyinReadyOnLoad = null;
@@ -70,6 +74,8 @@
     "[data-fullscreen-layout-side-card-content]";
   var DY_PANEL_SEL = DY_AI_PANEL_SEL + ',[data-e2e="related-video"]';
   var DY_MIX_WATCH_SEL = DY_AI_PANEL_SEL + ",.semi-tabs,[data-e2e=\"aweme-mix\"]";
+  var DY_RIGHT_MIX_NODE_SEL =
+    DY_MIX_WATCH_SEL + ",[data-e2e=\"related-video\"],.semi-tabs-bar,.semi-tabs-tab";
   var DY_AI_KNOWN_TABS = [
     "TA的作品",
     "我的作品",
@@ -197,12 +203,18 @@
           "background:rgba(255,255,255,.16);color:#fff;}"
       );
     }
-    var rowSelectors = [];
-    DY_NAV_TABS.forEach(function (item) {
-      if (m[item.key] !== false) rowSelectors.push("div:has(> div > ." + item.name + ")");
-    });
-    if (rowSelectors.length) {
-      rules.push(rowSelectors.join(",") + "{display:none!important;}");
+    if (m.hideSideNav === false) {
+      var rowSelectors = [];
+      DY_NAV_TABS.forEach(function (item) {
+        if (m[item.key] !== false) {
+          rowSelectors.push(
+            '[data-e2e="douyin-navigation"] div:has(> div > .' + item.name + ")"
+          );
+        }
+      });
+      if (rowSelectors.length) {
+        rules.push(rowSelectors.join(",") + "{display:none!important;}");
+      }
     }
     if (m.videoClean !== false) {
       var keepMixCol =
@@ -250,7 +262,7 @@
           "pointer-events:auto!important;user-select:none;border-radius:8px;" +
           "background:var(--semi-color-bg-2,#1f2129);" +
           "box-shadow:0 4px 12px rgba(0,0,0,.22),0 0 0 1px var(--semi-color-border,rgba(255,255,255,.06));" +
-          "backdrop-filter:blur(10px);}"
+          "}"
       );
       rules.push(
         "#" +
@@ -589,65 +601,44 @@
     for (var j = 0; j < related.length; j++) related[j].removeAttribute(DY_RELATED_ATTR);
   }
 
-  function douyinAiNodeRelevant(node) {
+  function douyinRightMixNodeRelevant(node) {
     if (!node || node.nodeType !== 1) return false;
+    if (node.getAttribute && node.getAttribute(DY_MIX_UI_ATTR)) return false;
+    var tag = node.tagName;
     if (
-      node.matches &&
-      node.matches(DY_PANEL_SEL + ",.semi-tabs,.semi-tabs-bar,.semi-tabs-tab")
+      tag === "SCRIPT" ||
+      tag === "STYLE" ||
+      tag === "LINK" ||
+      tag === "VIDEO" ||
+      tag === "CANVAS" ||
+      tag === "IMG" ||
+      tag === "SVG"
     ) {
-      return true;
+      return false;
     }
+    if (node.matches && node.matches(DY_RIGHT_MIX_NODE_SEL)) return true;
     return !!(
+      node.firstElementChild &&
       node.querySelector &&
-      node.querySelector(DY_PANEL_SEL + ",.semi-tabs-bar,.semi-tabs-tab")
+      node.querySelector(DY_RIGHT_MIX_NODE_SEL)
     );
   }
 
-  function douyinAiMutationsRelevant(records) {
+  // 右侧面板标签与合集工具条共用的变更判定：单次遍历同时覆盖两类目标，
+  // 新增节点只做一次合并选择器查询。
+  function douyinRightMixMutationsRelevant(records) {
     if (!records || !records.length) return false;
     for (var i = 0; i < records.length; i++) {
       var rec = records[i];
       if (!rec || (rec.type && rec.type !== "childList")) continue;
       var t = rec.target;
       var tel = t && t.nodeType === 1 ? t : t && t.parentElement;
-      if (
-        tel &&
-        tel.matches &&
-        tel.matches(".semi-tabs,.semi-tabs-bar,.semi-tabs-tab")
-      ) {
-        return true;
-      }
+      if (tel && tel.closest && tel.closest(DY_RIGHT_MIX_NODE_SEL)) return true;
       var lists = [rec.addedNodes, rec.removedNodes];
       for (var l = 0; l < lists.length; l++) {
         var nodes = lists[l];
         for (var k = 0; nodes && k < nodes.length; k++) {
-          if (douyinAiNodeRelevant(nodes[k])) return true;
-        }
-      }
-    }
-    return false;
-  }
-
-  function douyinMixNodeRelevant(node) {
-    if (!node || node.nodeType !== 1) return false;
-    if (node.getAttribute && node.getAttribute(DY_MIX_UI_ATTR)) return false;
-    if (node.matches && node.matches(DY_MIX_WATCH_SEL)) return true;
-    return !!(node.querySelector && node.querySelector(DY_MIX_WATCH_SEL));
-  }
-
-  function douyinMixMutationsRelevant(records) {
-    if (!records || !records.length) return false;
-    for (var i = 0; i < records.length; i++) {
-      var rec = records[i];
-      if (!rec || (rec.type && rec.type !== "childList")) continue;
-      var t = rec.target;
-      var tel = t && t.nodeType === 1 ? t : t && t.parentElement;
-      if (tel && tel.closest && tel.closest(DY_MIX_WATCH_SEL)) return true;
-      var lists = [rec.addedNodes, rec.removedNodes];
-      for (var l = 0; l < lists.length; l++) {
-        var nodes = lists[l];
-        for (var k = 0; nodes && k < nodes.length; k++) {
-          if (douyinMixNodeRelevant(nodes[k])) return true;
+          if (douyinRightMixNodeRelevant(nodes[k])) return true;
         }
       }
     }
@@ -655,8 +646,19 @@
   }
 
   function douyinFindTopBar() {
+    var now = Date.now();
+    if (
+      douyinTopBarCacheEl &&
+      douyinTopBarCacheEl.isConnected &&
+      now - douyinTopBarCacheAt < 10000
+    ) {
+      return douyinTopBarCacheEl;
+    }
     var search = document.querySelector('[data-e2e="searchbar-input"]');
-    if (!search) return null;
+    if (!search) {
+      douyinTopBarCacheEl = null;
+      return null;
+    }
     var n = search;
     for (var i = 0; i < 8 && n; i++, n = n.parentElement) {
       if (
@@ -667,8 +669,13 @@
         continue;
       }
       var r = n.getBoundingClientRect();
-      if (r.height > 0 && r.height <= 100 && r.width >= 400) return n;
+      if (r.height > 0 && r.height <= 100 && r.width >= 400) {
+        douyinTopBarCacheEl = n;
+        douyinTopBarCacheAt = now;
+        return n;
+      }
     }
+    douyinTopBarCacheEl = null;
     return null;
   }
 
@@ -677,52 +684,121 @@
     if (!topbar) {
       var btns = document.querySelectorAll('[data-e2e="something-button"]');
       for (var i = 0; i < btns.length; i++) {
+        if (btns[i].getAttribute(DY_PROMO_ATTR) === "1") continue;
         if (douyinTextMatches(btns[i], DY_TOP_PROMO_TEXTS, 4)) {
           btns[i].setAttribute(DY_PROMO_ATTR, "1");
         }
       }
       return;
     }
-    var nodes = topbar.querySelectorAll("div,a,button");
-    for (var j = 0; j < nodes.length; j++) {
-      var el = nodes[j];
-      if (el.getAttribute(DY_PROMO_ATTR) === "1") continue;
-      if (!douyinTextMatches(el, DY_TOP_PROMO_TEXTS, 4)) continue;
-      var target = el;
-      var p = el;
-      for (var d = 0; d < 5 && p && p !== topbar; d++) {
-        var parent = p.parentElement;
-        if (!parent || parent === topbar) break;
-        var pr = parent.getBoundingClientRect();
-        if (pr.width > 120 || pr.height > 64) break;
-        if (!douyinTextMatches(parent, DY_TOP_PROMO_TEXTS, 4)) break;
-        target = parent;
-        p = parent;
+    // 按文本节点定位推广文案，避免每次刷新都对顶栏所有 div/a/button 读整棵子树 textContent。
+    var walker;
+    try {
+      walker = (topbar.ownerDocument || document).createTreeWalker(topbar, 4, null, false);
+    } catch (e) {
+      return;
+    }
+    var seenEls = [];
+    var visits = 0;
+    var node = walker.nextNode();
+    while (node && visits < 4000) {
+      visits++;
+      var raw = String(node.nodeValue || "").replace(/\s+/g, "");
+      if (!raw || raw.length > 12) {
+        node = walker.nextNode();
+        continue;
       }
-      target.setAttribute(DY_PROMO_ATTR, "1");
+      var hitLabel = false;
+      for (var t = 0; t < DY_TOP_PROMO_TEXTS.length; t++) {
+        if (raw.indexOf(DY_TOP_PROMO_TEXTS[t]) >= 0) {
+          hitLabel = true;
+          break;
+        }
+      }
+      if (!hitLabel) {
+        node = walker.nextNode();
+        continue;
+      }
+      var el = node.parentElement;
+      if (
+        el &&
+        el !== topbar &&
+        seenEls.indexOf(el) < 0 &&
+        !(el.closest && el.closest("[" + DY_PROMO_ATTR + '="1"]')) &&
+        douyinTextMatches(el, DY_TOP_PROMO_TEXTS, 4)
+      ) {
+        seenEls.push(el);
+        var target = el;
+        var p = el;
+        for (var d = 0; d < 5 && p && p !== topbar; d++) {
+          var parent = p.parentElement;
+          if (!parent || parent === topbar) break;
+          var pr = parent.getBoundingClientRect();
+          if (pr.width > 120 || pr.height > 64) break;
+          if (!douyinTextMatches(parent, DY_TOP_PROMO_TEXTS, 4)) break;
+          target = parent;
+          p = parent;
+        }
+        target.setAttribute(DY_PROMO_ATTR, "1");
+      }
+      node = walker.nextNode();
     }
   }
 
   function douyinMarkPromo() {
     if (!document.body) return;
-    var i;
     douyinMarkTopPromo();
     var nav = document.querySelector('[data-e2e="douyin-navigation"]');
     if (!nav) return;
-    var nodes = nav.querySelectorAll("div,a,button");
-    for (i = 0; i < nodes.length; i++) {
-      var el = nodes[i];
-      if (el.getAttribute(DY_PROMO_ATTR) === "1") continue;
-      if (!douyinTextMatches(el, DY_NAV_PROMO_TEXTS, 8)) continue;
-      var target = el;
-      var p = el;
-      for (var d = 0; d < 6 && p; d++, p = p.parentElement) {
-        if (getComputedStyle(p).position === "fixed") {
-          target = p;
+    // 按文本节点定位导航推广入口：整栏隐藏时也维持原有标记行为，但不再对所有
+    // div/a/button 读整棵子树 textContent。
+    var walker;
+    try {
+      walker = (nav.ownerDocument || document).createTreeWalker(nav, 4, null, false);
+    } catch (e) {
+      return;
+    }
+    var seenEls = [];
+    var visits = 0;
+    var node = walker.nextNode();
+    while (node && visits < 4000) {
+      visits++;
+      var raw = String(node.nodeValue || "").replace(/\s+/g, "");
+      if (!raw || raw.length > 16) {
+        node = walker.nextNode();
+        continue;
+      }
+      var hitLabel = false;
+      for (var t = 0; t < DY_NAV_PROMO_TEXTS.length; t++) {
+        if (raw.indexOf(DY_NAV_PROMO_TEXTS[t]) >= 0) {
+          hitLabel = true;
           break;
         }
       }
-      target.setAttribute(DY_PROMO_ATTR, "1");
+      if (!hitLabel) {
+        node = walker.nextNode();
+        continue;
+      }
+      var el = node.parentElement;
+      if (
+        el &&
+        el !== nav &&
+        seenEls.indexOf(el) < 0 &&
+        !(el.closest && el.closest("[" + DY_PROMO_ATTR + '="1"]')) &&
+        douyinTextMatches(el, DY_NAV_PROMO_TEXTS, 8)
+      ) {
+        seenEls.push(el);
+        var target = el;
+        var p = el;
+        for (var d = 0; d < 6 && p; d++, p = p.parentElement) {
+          if (getComputedStyle(p).position === "fixed") {
+            target = p;
+            break;
+          }
+        }
+        target.setAttribute(DY_PROMO_ATTR, "1");
+      }
+      node = walker.nextNode();
     }
   }
 
@@ -793,6 +869,8 @@
   function douyinRemoveQuickNav() {
     var el = document.getElementById(DY_QUICK_NAV_ID);
     if (el && el.parentNode) el.parentNode.removeChild(el);
+    douyinQuickNavSyncedPath = "";
+    douyinQuickNavSyncedStable = false;
   }
 
   function douyinSyncQuickNav() {
@@ -804,11 +882,18 @@
     var header = document.getElementById("douyin-header");
     if (!header) return;
     var wrap = document.getElementById(DY_QUICK_NAV_ID);
+    var path = String(location.pathname || "/");
+    var built = false;
     if (!wrap) {
       wrap = douyinBuildQuickNav();
       header.appendChild(wrap);
+      built = true;
+      douyinQuickNavSyncedPath = "";
     } else if (wrap.parentNode !== header) {
       header.appendChild(wrap);
+      douyinQuickNavSyncedPath = "";
+    } else if (douyinQuickNavSyncedPath === path && douyinQuickNavSyncedStable) {
+      return;
     }
     var key = null;
     for (var i = 0; i < DY_QUICK_LINKS.length; i++) {
@@ -818,14 +903,20 @@
       }
     }
     if (key) douyinSetQuickNavActive(key);
-    var links = wrap.getElementsByTagName("a");
-    for (var j = 0; j < links.length; j++) {
-      for (var k = 0; k < DY_QUICK_LINKS.length; k++) {
-        if (DY_QUICK_LINKS[k].key !== links[j].getAttribute(DY_QUICK_KEY_ATTR)) continue;
-        var href = douyinQuickNavHref(DY_QUICK_LINKS[k]);
-        if (links[j].getAttribute("href") !== href) links[j].setAttribute("href", href);
+    if (!built) {
+      // 链接地址来自站点左侧导航；只有导航确实存在时才记为可跳过同步，
+      // 否则下次刷新继续尝试取原生链接（保留站点 query 参数）。
+      var links = wrap.getElementsByTagName("a");
+      for (var j = 0; j < links.length; j++) {
+        for (var k = 0; k < DY_QUICK_LINKS.length; k++) {
+          if (DY_QUICK_LINKS[k].key !== links[j].getAttribute(DY_QUICK_KEY_ATTR)) continue;
+          var href = douyinQuickNavHref(DY_QUICK_LINKS[k]);
+          if (links[j].getAttribute("href") !== href) links[j].setAttribute("href", href);
+        }
       }
     }
+    douyinQuickNavSyncedPath = path;
+    douyinQuickNavSyncedStable = !!document.querySelector('[data-e2e="douyin-navigation"]');
   }
 
   function applyDouyinWide() {
@@ -861,17 +952,37 @@
   function douyinMutationsRelevant(records) {
     return (
       douyinPromoMutationsRelevant(records) ||
-      douyinAiMutationsRelevant(records) ||
-      douyinMixMutationsRelevant(records)
+      douyinRightMixMutationsRelevant(records)
+    );
+  }
+
+  function douyinIsVideoContext() {
+    try {
+      var path = String(location.pathname || "");
+      if (path.indexOf("/video/") >= 0) return true;
+      var search = String(location.search || "");
+      if (/[?&](?:modal_id|aweme_id)=/.test(search)) return true;
+    } catch (e) {
+      /* 忽略地址读取异常 */
+    }
+    if (!document.body) return false;
+    return !!document.querySelector(
+      '[data-e2e="video-detail"],[data-e2e="aweme-mix"],#videoSideCard,[data-e2e="related-video"]'
     );
   }
 
   var douyinRefreshScheduled = wbThrottle(function () {
     if (!douyinRuntimeReady) return;
     wbSafeRun("douyinWide", function () {
+      var videoCtx = douyinIsVideoContext();
       if (douyinPromoWanted()) douyinMarkPromo();
-      if (douyinRightTabsWanted()) douyinMarkRightTabs();
-      if (douyinMixWanted()) douyinSyncMixTools();
+      if (videoCtx) {
+        if (douyinRightTabsWanted()) douyinMarkRightTabs();
+        if (douyinMixWanted()) douyinSyncMixTools();
+      } else if (douyinMixWanted() && document.getElementById(DY_MIX_TOOLBAR_ID)) {
+        // 离开视频页后清掉残留工具条（走 sync 的延迟移除逻辑）
+        douyinSyncMixTools();
+      }
       douyinSyncQuickNav();
     });
   }, 400);
@@ -1246,6 +1357,8 @@
       wbSafeRun("douyinWide", douyinRestoreRightTabs);
       wbSafeRun("douyinWide", douyinRemoveMixTools);
       douyinRemoveQuickNav();
+      douyinTopBarCacheEl = null;
+      douyinTopBarCacheAt = 0;
       removePageStyle(DY_WIDE_STYLE_ID);
     };
   }

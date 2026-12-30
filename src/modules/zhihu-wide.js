@@ -18,7 +18,9 @@
     var zhOffTabs = zhWatchTabClicks();
     var zhOffDoubleClick = zhWatchDoubleClickCollapse();
     var zhOffSideClick = zhWatchSideClickCollapse();
-    var zhOffFilterMut = onBodyMutation(function () { zhFilterSchedule(); }, zhFilterMutationsRelevant);
+    var zhOffFilterMut = onBodyMutation(function (records) {
+      zhFilterSchedule(records);
+    }, zhFilterMutationsRelevant);
     var zhOffLoginClick = zhWatchLoginEntryClick();
     var zhOffFloatClose = zhWatchFloatingCommentsClose();
     zhPublishDiag(true);
@@ -31,11 +33,12 @@
       wbSafeRun("zhihuWide", zhWatchdog);
     }, 4000);
     var offMutation = onBodyMutation(function () { zhSchedule(); }, zhMutationsRelevant);
-    var offAutoCollapse = onBodyMutation(function () {
-      zhAutoCollapseSoon();
+    var offAutoCollapse = onBodyMutation(function (records) {
+      zhAutoCollapseSoon(records);
     }, zhCollapseMutationsRelevant);
     wbSafeRun("zhihuWide", zhApply);
     wbSafeRun("zhihuWide", zhFilterApply);
+    zhAutoCollapseSoon();
     wbSafeRun("zhihuWide", function () {
       zhEnhanceApply(zhFilterConfig());
     });
@@ -87,11 +90,10 @@
       zhMeasureDirty = true;
       zhCheckAt = 0;
       zhScanAt = 0;
+      zhEnhanceInvalidate();
       zhApply();
-      zhFilterApply();
-      wbSafeRun("zhihuWide", function () {
-        zhEnhanceApply(zhFilterConfig());
-      });
+      zhFilterApply(true);
+      zhAutoCollapseSoon();
     },
     onResize: function () {
       zhDisplayDirty = true;

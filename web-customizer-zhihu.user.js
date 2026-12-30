@@ -888,8 +888,9 @@
   }
 
   // 站点模块的 document-start 早期预注入通用流程：作用域 / 路径排除校验、按模块
-  // 声明读取并校验配置，以及 documentElement / head 未就绪时的 10ms 轮询补做
-  // （最多 3 秒）与 DOMContentLoaded 兜底。spec = { defaults, settings, hostOk(), apply(m) }
+  // 声明读取并校验配置；head 未就绪时观察 documentElement 子节点变化（head 插入）
+  // 并等待 DOMContentLoaded / readystatechange，另外保留 3 秒兜底超时。
+  // spec = { defaults, settings, hostOk(), apply(m) }
   function bootEarlyModule(moduleId, spec) {
     if (typeof spec.hostOk === "function" && !spec.hostOk()) return;
     if (earlyModuleExcluded(moduleId)) return;
@@ -904,18 +905,75 @@
       try { return spec.apply(m) !== false; } catch (e) { return false; }
     };
     if (apply()) return;
-    var tries = 0;
-    var timer = setInterval(function () {
-      tries++;
-      if (apply() || tries > 300) clearInterval(timer);
-    }, 10);
-    var onReady = function () {
-      clearInterval(timer);
-      apply();
+    var done = false;
+    var observer = null;
+    var observedRoot = null;
+    var timer = 0;
+    var cleanup, finish, retry;
+    finish = function () {
+      if (done) return;
+      done = true;
+      cleanup();
     };
-    if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", onReady, { once: true });
+    cleanup = function () {
+      if (observer) {
+        try {
+          observer.disconnect();
+        } catch (e) {
+          /* 忽略观察器异常 */
+        }
+        observer = null;
+      }
+      observedRoot = null;
+      if (timer) {
+        clearTimeout(timer);
+        timer = 0;
+      }
+      document.removeEventListener("DOMContentLoaded", retry);
+      document.removeEventListener("readystatechange", retry);
+    };
+    retry = function () {
+      if (done) return;
+      if (apply()) finish();
+    };
+    var attachObserver = function () {
+      if (typeof MutationObserver !== "function") return;
+      var root = document.documentElement || document;
+      if (!root || root === observedRoot) return;
+      try {
+        if (observer) observer.disconnect();
+        observer = new MutationObserver(function () {
+          if (document.documentElement && observedRoot !== document.documentElement) {
+            observedRoot = null;
+            attachObserver();
+          }
+          retry();
+        });
+        observer.observe(root, { childList: true });
+        observedRoot = root;
+      } catch (e) {
+        observer = null;
+        observedRoot = null;
+      }
+    };
+    attachObserver();
+    if (!document.documentElement) {
+      // documentElement 尚未创建时监听 document 的 childList，从根节点变化恢复观察
+      var attachOnRoot = function () {
+        if (document.documentElement) {
+          document.removeEventListener("readystatechange", attachOnRoot);
+          attachObserver();
+        }
+      };
+      document.addEventListener("readystatechange", attachOnRoot);
     }
+    document.addEventListener("DOMContentLoaded", retry, { once: true });
+    document.addEventListener("readystatechange", retry);
+    timer = setTimeout(function () {
+      timer = 0;
+      retry();
+      finish();
+    }, 3000);
   }
 
   // 站点模块的 document-start 早期样式预注入：首帧前写入最终样式，避免从其它页面
@@ -1593,17 +1651,61 @@
 
   // 页面实际背景是否偏暗：沿 body → html 找第一层不透明背景色算相对亮度；
   // 都是透明/渐变时无法判断，回退系统深色偏好
+  var wbPageDarkCacheKey = "";
+  var wbPageDarkCacheVal = false;
+  var wbPageDarkCacheValid = false;
+
+  function wbResetPageDarkCache() {
+    wbPageDarkCacheKey = "";
+    wbPageDarkCacheVal = false;
+    wbPageDarkCacheValid = false;
+  }
+
+  // 主题相关属性快照：属性未变时复用上次背景亮度判定，避免重复 getComputedStyle。
+  function wbPageDarkSnapshot() {
+    var attrs = [
+      "class",
+      "style",
+      "data-theme",
+      "data-color-scheme",
+      "data-color-mode",
+      "data-mode"
+    ];
+    var body = document.body;
+    var root = document.documentElement;
+    var key = "";
+    for (var i = 0; i < attrs.length; i++) {
+      key += (body && body.getAttribute(attrs[i])) || "";
+      key += "\u0001";
+      key += (root && root.getAttribute(attrs[i])) || "";
+      key += "\n";
+    }
+    return key;
+  }
+
   function wbPageIsDark() {
     try {
+      var key = wbPageDarkSnapshot();
+      if (wbPageDarkCacheValid && key === wbPageDarkCacheKey) return wbPageDarkCacheVal;
+      var dark = false;
+      var decided = false;
       var nodes = [document.body, document.documentElement];
       for (var i = 0; i < nodes.length; i++) {
         if (!nodes[i]) continue;
         var c = wbParseRgb(getComputedStyle(nodes[i]).backgroundColor);
         if (!c || c.a < 0.2) continue;
         var lum = (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) / 255;
-        return lum < 0.5;
+        dark = lum < 0.5;
+        decided = true;
+        break;
       }
-      if (window.matchMedia) return window.matchMedia("(prefers-color-scheme: dark)").matches;
+      if (!decided && window.matchMedia) {
+        dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+      }
+      wbPageDarkCacheKey = key;
+      wbPageDarkCacheVal = dark;
+      wbPageDarkCacheValid = true;
+      return dark;
     } catch (e) { /* ignore */ }
     return false;
   }
@@ -2490,9 +2592,19 @@
   var zhCheckAt = 0;        // 上次标记复检时间
   var zhScanAt = 0;         // 上次几何扫描时间
   var zhScanHit = false;    // 上次扫描是否命中（未命中降频）
+  var zhGeoUsed = false;    // 旧版几何兜底是否可能留下过标记
   var zhDisplayDirty = true; // 窗口缩放 / 路由切换后需重新判定主栏 display
   var zhCreateEl = null;    // 隐藏左导航里的原生「创作」按钮（固定到右下角）
   var zhRailEl = null;      // 已识别的左侧导航（稳定态 CSS 只作用于该元素标记）
+  var zhRailMarked = null;  // 当前唯一打了 data-wb-zh-rail 的导航节点
+  var zhUiModeEl = null;    // 上次判定的顶栏 / 根节点缓存（断开后自动重判）
+  var zhUiModeIsNew = false;
+  var zhUiModeDetected = false;
+  var zhShellEl = null;     // 新版外壳及分支缓存，稳定态跳过几何读取
+  var zhMainShellEl = null;
+  var zhRailSlotEl = null;
+  var zhShellExtras = [];
+  var zhShellChildCount = -1;
   var zhNewUi = false;      // 当前页面是否为新版 LeanAppHeaderBar + CSS 变量布局
   var zhLastRoute = null;   // 最近一次应用样式时的路由（pathname + search）
   var zhAnticipateTimer = null; // 点击问题链接预置路由标记后的校验定时器
@@ -2599,11 +2711,6 @@
     zhLastWidthCss = css;
   }
   /* ---------------- 新版 UI 外壳识别 / 左导航与创作按钮 / 卡片模式 ---------------- */
-  function zhHasAttrMap() {
-    return document.querySelectorAll(
-      "[data-wb-zh-shell],[data-wb-zh-main-shell],[data-wb-zh-rail-slot],[data-wb-zh-shell-extra]");
-  }
-
   function zhSetFlag(el, attr, on) {
     if (!el) return;
     if (on) {
@@ -2614,27 +2721,41 @@
   }
 
   function zhClearShellMarks() {
-    var list = zhHasAttrMap();
-    for (var i = 0; i < list.length; i++) {
-      list[i].removeAttribute("data-wb-zh-shell");
-      list[i].removeAttribute("data-wb-zh-main-shell");
-      list[i].removeAttribute("data-wb-zh-rail-slot");
-      list[i].removeAttribute("data-wb-zh-shell-extra");
+    var clear = function (el) {
+      if (!el) return;
+      el.removeAttribute("data-wb-zh-shell");
+      el.removeAttribute("data-wb-zh-main-shell");
+      el.removeAttribute("data-wb-zh-rail-slot");
+      el.removeAttribute("data-wb-zh-shell-extra");
+    };
+    clear(zhShellEl);
+    clear(zhMainShellEl);
+    clear(zhRailSlotEl);
+    for (var i = 0; i < zhShellExtras.length; i++) {
+      clear(zhShellExtras[i]);
     }
+    zhShellEl = null;
+    zhMainShellEl = null;
+    zhRailSlotEl = null;
+    zhShellExtras = [];
+    zhShellChildCount = -1;
   }
 
   function zhClearRailMarks() {
-    var list = document.querySelectorAll("[data-wb-zh-rail]");
-    for (var i = 0; i < list.length; i++) list[i].removeAttribute("data-wb-zh-rail");
+    if (zhRailMarked) zhRailMarked.removeAttribute("data-wb-zh-rail");
+    zhRailMarked = null;
     zhRailEl = null;
   }
 
   function zhMarkRail(rail) {
-    var list = document.querySelectorAll("[data-wb-zh-rail]");
-    for (var i = 0; i < list.length; i++) {
-      if (list[i] !== rail) list[i].removeAttribute("data-wb-zh-rail");
+    if (zhRailMarked && zhRailMarked !== rail) {
+      zhRailMarked.removeAttribute("data-wb-zh-rail");
+      zhRailMarked = null;
     }
-    if (rail) zhSetFlag(rail, "data-wb-zh-rail", true);
+    if (rail) {
+      zhSetFlag(rail, "data-wb-zh-rail", true);
+      zhRailMarked = rail;
+    }
     zhRailEl = rail || null;
   }
 
@@ -2642,10 +2763,41 @@
   // 用「aside 左导航 + React #root / main.App-main」兜底（脚本自己也注入
   // --container-width 等变量，不能再拿变量是否存在做判据）
   function zhDetectNewUi() {
-    if (document.querySelector("header.LeanAppHeaderBar")) return true;
-    if (document.querySelector("header.AppHeader")) return false;
-    if (!document.querySelector("aside nav")) return false;
-    return !!document.querySelector("#root, main.App-main");
+    if (zhUiModeDetected && zhUiModeEl && zhUiModeEl.isConnected) {
+      if (zhUiModeEl.tagName === "HEADER") {
+        if (zhUiModeEl.classList && zhUiModeEl.classList.contains("LeanAppHeaderBar")) {
+          return true;
+        }
+        if (zhUiModeEl.classList && zhUiModeEl.classList.contains("AppHeader")) {
+          return false;
+        }
+      }
+      return zhUiModeIsNew;
+    }
+    var header = document.querySelector("header.LeanAppHeaderBar");
+    if (header) {
+      zhUiModeEl = header;
+      zhUiModeIsNew = true;
+      zhUiModeDetected = true;
+      return true;
+    }
+    header = document.querySelector("header.AppHeader");
+    if (header) {
+      zhUiModeEl = header;
+      zhUiModeIsNew = false;
+      zhUiModeDetected = true;
+      return false;
+    }
+    if (!document.querySelector("aside nav")) {
+      zhUiModeDetected = false;
+      zhUiModeEl = null;
+      return false;
+    }
+    var rootEl = document.querySelector("#root, main.App-main");
+    zhUiModeEl = rootEl;
+    zhUiModeIsNew = !!rootEl;
+    zhUiModeDetected = !!rootEl;
+    return zhUiModeIsNew;
   }
 
   function zhSyncUiMode() {
@@ -2682,9 +2834,7 @@
 
   function zhFindLeftRail() {
     if (zhRailEl && zhRailEl.isConnected &&
-        zhRailEl.querySelector("nav") &&
-        !(zhRailEl.closest && zhRailEl.closest(ZH_DENY_SEL)) &&
-        !zhRailEl.getAttribute("data-za-detail-view-path-module")) {
+        zhRailEl.getAttribute("data-wb-zh-rail") === "1") {
       return zhRailEl;
     }
     var list = document.querySelectorAll("aside");
@@ -2735,6 +2885,26 @@
   // 给外壳及其直接子项打标：左栏槽位零宽（保留其中原生创作按钮 fixed 可见）、
   // 主内容区占据整行、其余占位项 / 右栏隐藏
   function zhMarkNewShell() {
+    if (
+      zhShellEl &&
+      zhShellEl.isConnected &&
+      zhMainShellEl &&
+      zhMainShellEl.isConnected &&
+      zhRailSlotEl &&
+      zhRailSlotEl.isConnected &&
+      zhShellEl.children.length === zhShellChildCount &&
+      (!zhRailEl || zhRailSlotEl.contains(zhRailEl))
+    ) {
+      var cachedExtras = true;
+      for (var cached = 0; cached < zhShellExtras.length; cached++) {
+        if (!zhShellExtras[cached].isConnected) {
+          cachedExtras = false;
+          break;
+        }
+      }
+      if (cachedExtras) return;
+    }
+    zhClearShellMarks();
     var rail = zhFindLeftRail();
     if (rail && zhHideSideNavWanted()) zhMarkRail(rail);
     var mainRef = zhFindMainRef();
@@ -2749,19 +2919,18 @@
         if (kid !== mainBranch && kid !== railBranch) extras.push(kid);
       }
     }
-    var marked = zhHasAttrMap();
-    for (var j = 0; j < marked.length; j++) {
-      var el = marked[j];
-      zhSetFlag(el, "data-wb-zh-shell", el === shell);
-      zhSetFlag(el, "data-wb-zh-main-shell", el === mainBranch);
-      zhSetFlag(el, "data-wb-zh-rail-slot", el === railBranch);
-      zhSetFlag(el, "data-wb-zh-shell-extra", extras.indexOf(el) >= 0);
-    }
     if (shell) {
+      zhShellEl = shell;
+      zhMainShellEl = mainBranch;
+      zhRailSlotEl = railBranch;
+      zhShellExtras = extras;
+      zhShellChildCount = shell.children.length;
       zhSetFlag(shell, "data-wb-zh-shell", true);
       zhSetFlag(mainBranch, "data-wb-zh-main-shell", true);
       zhSetFlag(railBranch, "data-wb-zh-rail-slot", true);
-      for (var k = 0; k < extras.length; k++) zhSetFlag(extras[k], "data-wb-zh-shell-extra", true);
+      for (var k = 0; k < extras.length; k++) {
+        zhSetFlag(extras[k], "data-wb-zh-shell-extra", true);
+      }
     }
   }
 
@@ -2813,15 +2982,19 @@
       if (score > bestScore) { best = el; bestScore = score; }
     }
     if (best) {
-      best.setAttribute("data-wb-zh-create", "1");
+      if (zhCreateEl && zhCreateEl !== best) {
+        zhCreateEl.removeAttribute("data-wb-zh-create");
+      }
+      if (best.getAttribute("data-wb-zh-create") !== "1") {
+        best.setAttribute("data-wb-zh-create", "1");
+      }
       zhCreateEl = best;
     }
     return best;
   }
 
   function zhClearCreateMarks() {
-    var list = document.querySelectorAll("[data-wb-zh-create]");
-    for (var i = 0; i < list.length; i++) list[i].removeAttribute("data-wb-zh-create");
+    if (zhCreateEl) zhCreateEl.removeAttribute("data-wb-zh-create");
     zhCreateEl = null;
   }
 
@@ -2874,14 +3047,20 @@
     var font = parseFiniteNumber(m.readerFontSize);
     var line = parseFiniteNumber(m.readerLineHeight);
     if (font !== null && font > 0) {
-      root.style.setProperty("--wb-zh-reader-font-size", font + "px");
+      var fontVal = font + "px";
+      if (root.style.getPropertyValue("--wb-zh-reader-font-size") !== fontVal) {
+        root.style.setProperty("--wb-zh-reader-font-size", fontVal);
+      }
       zhSetFlag(root, "data-wb-zh-reader-font", true);
     } else {
       root.style.removeProperty("--wb-zh-reader-font-size");
       zhSetFlag(root, "data-wb-zh-reader-font", false);
     }
     if (line !== null && line > 0) {
-      root.style.setProperty("--wb-zh-reader-line-height", String(line));
+      var lineVal = String(line);
+      if (root.style.getPropertyValue("--wb-zh-reader-line-height") !== lineVal) {
+        root.style.setProperty("--wb-zh-reader-line-height", lineVal);
+      }
       zhSetFlag(root, "data-wb-zh-reader-line", true);
     } else {
       root.style.removeProperty("--wb-zh-reader-line-height");
@@ -3001,6 +3180,10 @@
   function zhMeasureLayout(force) {
     var root = document.documentElement;
     if (!root || !root.style) return;
+    if (!force && !zhMeasureDirty &&
+        zhMeasuredRow && zhMeasuredRow.isConnected &&
+        zhMeasuredHead && zhMeasuredHead.isConnected &&
+        zhMeasuredMain && zhMeasuredMain.isConnected) return;
     var row = null, head = null, main = null;
     try { row = document.querySelector("header.LeanAppHeaderBar > div"); } catch (e) { row = null; }
     try { head = document.querySelector("header.LeanAppHeaderBar .PageHeader"); } catch (e) { head = null; }
@@ -3188,18 +3371,18 @@
       if (!el) return;
       if (el.target === "_blank" || el.hasAttribute("download")) return;
       if (el.closest(ZH_DENY_SEL)) return;
-      var url = null;
-      if (el.tagName === "A") {
-        try { url = new URL(el.href, location.href); } catch (err) { return; }
-        if (url.origin !== location.origin) return;
-      }
       var inHeader = !!el.closest("header.LeanAppHeaderBar, header.AppHeader");
       var isRoleTab = el.getAttribute("role") === "tab";
       var tabRoute = false;
-      if (url) {
+      if (el.tagName === "A") {
+        if (el.origin && el.origin !== location.origin) return;
         var from = wbRouteKey();
-        var to = url.pathname + url.search;
-        tabRoute = to === from ? zhIsTabPath(url.pathname) : zhIsTabSwitchRoute(from, to);
+        var targetPath = el.pathname || "";
+        var to = targetPath + (el.search || "");
+        tabRoute =
+          to === from
+            ? zhIsTabPath(targetPath)
+            : zhIsTabSwitchRoute(from, to);
       }
       if (!inHeader && !isRoleTab && !tabRoute) return;
       zhScrollToTop();
@@ -3340,9 +3523,40 @@
     return list;
   }
 
-  function zhAutoCollapsePass() {
+  function zhAutoCollapseRootsFromNodes(nodes) {
+    var out = [];
+    var seen = typeof WeakSet === "function" ? new WeakSet() : null;
+    var add = function (el) {
+      if (!el || el.nodeType !== 1) return;
+      if (seen) {
+        if (seen.has(el)) return;
+        seen.add(el);
+      } else if (out.indexOf(el) >= 0) {
+        return;
+      }
+      out.push(el);
+    };
+    for (var i = 0; i < nodes.length; i++) {
+      var node = nodes[i];
+      if (!node || node.nodeType !== 1) continue;
+      if (node.closest) {
+        var up = node.closest(".RichContent");
+        if (up) add(up);
+      }
+      if (node.matches && node.matches(".RichContent")) add(node);
+      if (node.querySelectorAll) {
+        var list = node.querySelectorAll(".RichContent");
+        for (var j = 0; j < list.length; j++) add(list[j]);
+      }
+    }
+    return out;
+  }
+
+  function zhAutoCollapsePass(nodes) {
     if (!zhAutoCollapseActive()) return;
-    var roots = zhAnswerRootsForPage();
+    var roots = nodes && nodes.length
+      ? zhAutoCollapseRootsFromNodes(nodes)
+      : zhAnswerRootsForPage();
     var targets = [];
     for (var i = 0; i < roots.length; i++) {
       var root = roots[i];
@@ -3361,16 +3575,41 @@
     }
   }
 
+  var zhAutoCollapsePending = [];
+  var zhAutoCollapseFull = false;
   var zhAutoCollapseFrame = wbRafThrottle(function () {
-    wbSafeRun("zhihuWide", zhAutoCollapsePass);
+    var full = zhAutoCollapseFull;
+    var pending = zhAutoCollapsePending;
+    zhAutoCollapseFull = false;
+    zhAutoCollapsePending = [];
+    wbSafeRun("zhihuWide", function () {
+      zhAutoCollapsePass(full ? null : pending);
+    });
   });
 
-  function zhAutoCollapseSoon() {
-    if (zhAutoCollapseActive()) zhAutoCollapseFrame();
+  function zhAutoCollapseSoon(records) {
+    if (!zhAutoCollapseActive()) return;
+    if (records && records.length) {
+      for (var i = 0; i < records.length; i++) {
+        var rec = records[i];
+        if (!rec) continue;
+        var added = rec.addedNodes || [];
+        for (var j = 0; j < added.length; j++) {
+          if (added[j] && added[j].nodeType === 1) {
+            zhAutoCollapsePending.push(added[j]);
+          }
+        }
+      }
+    } else {
+      zhAutoCollapseFull = true;
+    }
+    zhAutoCollapseFrame();
   }
 
   function zhCancelAutoCollapse() {
     zhAutoCollapseFrame.cancel();
+    zhAutoCollapsePending = [];
+    zhAutoCollapseFull = false;
   }
 
   function zhClearAutoSeenMarks() {
@@ -3565,6 +3804,9 @@
     ".ContentItem",
     ".HotList-list",
     ".HotItem",
+    "header.LeanAppHeaderBar",
+    "header.AppHeader",
+    ".SearchBar",
     ZH_DENY_SEL
   ].join(",");
   // 整块增删时直接忽略的节点：单条卡片、答案内容区以及脚本样式标签
@@ -3608,6 +3850,7 @@
     zhFilterRemoveAll();
     zhEnhanceRemoveAll();
     zhGeo.clearAll();
+    zhGeoUsed = false;
     zhClearShellMarks();
     zhClearRailMarks();
     zhClearCreateMarks();
@@ -3652,6 +3895,9 @@
     zhMeasuredRow = null;
     zhMeasuredHead = null;
     zhMeasuredMain = null;
+    zhUiModeEl = null;
+    zhUiModeIsNew = false;
+    zhUiModeDetected = false;
     zhDiagEvents = [];
     zhDiagLastKey = "";
   }
@@ -3671,6 +3917,8 @@
       zhMeasureDirty = true;
       zhCheckAt = 0;
       zhScanAt = 0;
+      zhFilterSchedule();
+      zhAutoCollapseSoon();
     }
     zhSyncUiMode();
     zhEnsureBaseCss();
@@ -3682,13 +3930,11 @@
     wbSafeRun("zhihuWide", function () {
       zhEnhanceApply(zhFilterConfig());
     });
-    zhFilterSchedule();
     if (zhCurrentPageType() === "question" || zhAnticipateTimer) {
       zhSyncQuestionHeadOffset(false);
     } else {
       zhClearQuestionMeasureVars();
     }
-    zhAutoCollapseSoon();
     zhRecordDiagEvent("apply");
     if (routeFirst) {
       zhRouteGraceUntil = Date.now() + 1200;
@@ -3699,7 +3945,10 @@
     if (Date.now() - lastScrollAt < 500 && !zhDisplayDirty) return;
     if (zhNewUi) {
       // 新版 UI 由 CSS 变量 + 外壳收口接管，不再跑几何兜底（避免误标外壳内的列）
-      zhGeo.clearAll();
+      if (zhGeoUsed) {
+        zhGeo.clearAll();
+        zhGeoUsed = false;
+      }
       if (zhHideSideNavWanted()) zhMarkNewShell();
       else zhClearShellMarks();
       zhScanHit = false;
@@ -3718,6 +3967,7 @@
     if (now - zhScanAt < (zhScanHit ? 2000 : 4000)) return;
     zhScanAt = now;
     zhScanHit = zhGeo.scan();
+    if (zhScanHit) zhGeoUsed = true;
   }
 
   function zhCancelSchedule() {
@@ -3737,7 +3987,11 @@
       zhApply();
       return;
     }
-    if (zhNewUi && zhHideSideNavWanted() && !document.querySelector("[data-wb-zh-shell]")) {
+    if (
+      zhNewUi &&
+      zhHideSideNavWanted() &&
+      (!zhShellEl || !zhShellEl.isConnected || !zhShellEl.hasAttribute("data-wb-zh-shell"))
+    ) {
       zhApply();
     }
   }
@@ -3774,9 +4028,12 @@
     zhResetQuestionMetaCache();
     zhClearAutoSeenMarks();
     zhEnhanceRemoveAll();
+    zhEnhanceInvalidate();
     zhFilterClearUnfoldedMarks();
     zhCheckAt = 0;
     zhScanAt = 0;
+    zhFilterSchedule();
+    zhAutoCollapseSoon();
     zhRecordDiagEvent("route");
     wbSafeRun("zhihuWide", zhApply);
   }
@@ -3933,37 +4190,51 @@
     ".UserLink-link",
     "img.Avatar[alt]"
   ];
-  var ZH_FILTER_LEAF_SEL = [
+  var ZH_FILTER_CONTENT_LEAF_SEL = [
     ".ContentItem-title",
     ".ContentItem-meta",
     ".HotItem-title",
     ".AuthorInfo",
     ".CommentContent",
     ".CommentItemV2",
-    ".CommentItem",
-    ".QuestionRichText",
-    ".QuestionRichText-more",
-    ".Question-mainColumnLogin",
-    ".SearchBar-input",
+    ".CommentItem"
+  ].join(",");
+  var ZH_FILTER_QUESTION_SEL = ".QuestionRichText,.QuestionRichText-more";
+  var ZH_FILTER_EXTERNAL_SEL = 'a[href*="link.zhihu.com/?target="]';
+  var ZH_FILTER_LOGIN_NODE_SEL = [
     ".signFlowModal",
     '[class*="signFlowModal"]',
+    ".Question-mainColumnLogin",
     ".AppHeader-login"
   ].join(",");
-  var ZH_FILTER_MUTATION_SEL = [
-    ZH_FILTER_ITEM_SEL,
-    ZH_FILTER_COMMENT_SEL,
-    ".CommentContent",
-    ".QuestionRichText",
-    ".QuestionRichText-more",
-    ".Question-mainColumnLogin",
-    ".SearchBar-input",
+  var ZH_FILTER_LOGIN_LEAF_SEL = [
     ".signFlowModal",
     '[class*="signFlowModal"]',
-    "header.LeanAppHeaderBar",
-    "header.AppHeader",
-    ".ColumnPageHeader",
-    'a[href*="link.zhihu.com"]',
-    'a[href*="zhida.zhihu.com"]'
+    ".Question-mainColumnLogin"
+  ].join(",");
+  var ZH_FILTER_SEARCH_NODE_SEL = ".SearchBar-input,input[type='search']";
+  var ZH_FILTER_SEARCH_LEAF_SEL = ".SearchBar-input";
+  var ZH_FILTER_CATEGORY_NODE_SEL = [
+    ".KfeCollection-AnswerTopCard-Container",
+    ".KfeCollection-PurchaseBtn",
+    ".KfeCollection-AnswerTopCard",
+    ".KfeCollection-PcCollegeCard-link",
+    ".VideoAnswerPlayer",
+    ".ZVideoItem-video",
+    ".ZVideoItem-cover",
+    ".ZVideoItem",
+    ".ZvideoItem",
+    ".VideoAnswerItem",
+    ".ArticleItem",
+    ".PinItem",
+    ".RelevantQuery"
+  ].join(",");
+  var ZH_FILTER_TARGET_SEL = [
+    ZH_FILTER_CONTENT_LEAF_SEL,
+    ZH_FILTER_QUESTION_SEL,
+    ZH_FILTER_LOGIN_LEAF_SEL,
+    ZH_FILTER_SEARCH_LEAF_SEL,
+    ".RelevantQuery"
   ].join(",");
 
   function zhFilterConfig() {
@@ -3976,35 +4247,208 @@
     return !!(node.querySelector && node.querySelector(sel));
   }
 
+  function zhFilterState(m) {
+    var users = Array.isArray(m.blockedUsers) ? m.blockedUsers : [];
+    var keywords = Array.isArray(m.blockedKeywords) ? m.blockedKeywords : [];
+    var itemCategories =
+      m.blockVideo === true ||
+      m.blockArticles === true ||
+      m.blockPins === true ||
+      m.blockYanXuan === true ||
+      m.blockFollowReasons === true ||
+      m.blockHotNonQuestion === true ||
+      m.blockSearchPromos === true;
+    return {
+      users: users,
+      keywords: keywords,
+      itemCategories: itemCategories,
+      anyFilter: users.length > 0 || keywords.length > 0 || itemCategories,
+      commentKeywords:
+        keywords.length > 0 && m.blockKeywordsInComments !== false,
+      promo: m.blockSearchPromos === true && location.pathname === "/search",
+      external: m.directExternalLinks === true,
+      expand: m.expandQuestionDescription === true,
+      login: m.removeLoginModal !== false,
+      search: m.cleanSearch !== false
+    };
+  }
+
+  var zhFilterWatchCache = null;
+
+  function zhFilterWatchInfo() {
+    if (zhFilterWatchCache) return zhFilterWatchCache;
+    var state = zhFilterState(zhFilterConfig());
+    var parts = [];
+    if (state.anyFilter) {
+      parts.push(
+        ZH_FILTER_ITEM_SEL,
+        ZH_FILTER_COMMENT_SEL,
+        ".CommentContent",
+        ZH_FILTER_CATEGORY_NODE_SEL
+      );
+    }
+    if (state.expand) parts.push(ZH_FILTER_QUESTION_SEL);
+    if (state.external) parts.push(ZH_FILTER_EXTERNAL_SEL);
+    if (state.login) parts.push(ZH_FILTER_LOGIN_NODE_SEL);
+    if (state.search) parts.push(ZH_FILTER_SEARCH_NODE_SEL);
+    zhFilterWatchCache = {
+      state: state,
+      nodeSel: parts.join(","),
+      hasWatch:
+        state.anyFilter ||
+        state.expand ||
+        state.external ||
+        state.login ||
+        state.search
+    };
+    return zhFilterWatchCache;
+  }
+
+  function zhFilterCollect(roots, sel, includeClosest) {
+    var out = [];
+    if (!roots || !roots.length || !sel) return out;
+    var seen = typeof WeakSet === "function" ? new WeakSet() : null;
+    var add = function (el) {
+      if (!el || el.nodeType !== 1) return;
+      if (seen) {
+        if (seen.has(el)) return;
+        seen.add(el);
+      } else if (out.indexOf(el) >= 0) {
+        return;
+      }
+      out.push(el);
+    };
+    for (var i = 0; i < roots.length; i++) {
+      var root = roots[i];
+      if (!root) continue;
+      if (includeClosest && root.closest) {
+        var up = null;
+        try {
+          up = root.closest(sel);
+        } catch (e) {
+          up = null;
+        }
+        if (up) add(up);
+      }
+      if (root.matches) {
+        var self = false;
+        try {
+          self = root.matches(sel);
+        } catch (e) {
+          self = false;
+        }
+        if (self) add(root);
+      }
+      if (root.querySelectorAll) {
+        var list = [];
+        try {
+          list = root.querySelectorAll(sel);
+        } catch (e) {
+          list = [];
+        }
+        for (var j = 0; j < list.length; j++) add(list[j]);
+      }
+    }
+    return out;
+  }
+
   function zhFilterMutationsRelevant(records) {
     if (!hostIs("zhihu.com") || !isModuleEnabledHere("zhihuWide")) return false;
+    if (!records || !records.length) return false;
+    var info = zhFilterWatchInfo();
+    var state = info.state;
+    if (!info.hasWatch) return false;
+    var nodeSel = info.nodeSel;
     for (var i = 0; i < records.length; i++) {
       var rec = records[i];
       if (!rec || (rec.type && rec.type !== "childList")) continue;
-      var nodes = (rec.addedNodes || []).concat(rec.removedNodes || []);
-      for (var j = 0; j < nodes.length; j++) {
-        if (zhFilterNodeHas(nodes[j], ZH_FILTER_MUTATION_SEL)) return true;
+      var added = rec.addedNodes || [];
+      for (var j = 0; j < added.length; j++) {
+        var node = added[j];
+        if (!node || node.nodeType !== 1) continue;
+        if (
+          !state.anyFilter &&
+          !state.expand &&
+          !state.external &&
+          node.matches &&
+          node.matches(
+            ZH_FILTER_ITEM_SEL + "," + ZH_FILTER_COMMENT_SEL + ",.CommentContent"
+          )
+        ) {
+          continue;
+        }
+        if (zhFilterNodeHas(node, nodeSel)) return true;
       }
       var target = rec.target;
       var tel = target && target.nodeType === 1 ? target : (target && target.parentElement);
-      if (tel && tel.closest && tel.closest(ZH_FILTER_LEAF_SEL)) return true;
+      if (!tel || !tel.closest) continue;
+      if (state.anyFilter && tel.closest(ZH_FILTER_CONTENT_LEAF_SEL)) return true;
+      if (state.expand && tel.closest(ZH_FILTER_QUESTION_SEL)) return true;
+      if (state.external && tel.closest(ZH_FILTER_EXTERNAL_SEL)) return true;
+      if (state.login && tel.closest(ZH_FILTER_LOGIN_LEAF_SEL)) return true;
+      if (state.search && tel.closest(ZH_FILTER_SEARCH_LEAF_SEL)) return true;
     }
     return false;
   }
 
-  var zhFilterSig = "";
   var zhFilterRoute = "";
-  var zhFilterFrame = wbRafThrottle(function () {
-    wbSafeRun("zhihuWide", zhFilterApply);
-  });
+  var zhFilterReady = false;
+  var zhFilterPendingAdds = [];
+  var zhFilterPendingTargets = [];
+  var zhFilterPendingFull = false;
+  var zhFilterHasContentMarks = false;
+  var zhFilterHasFilteredMarks = false;
+  var zhFilterHasCommentMarks = false;
+  var zhFilterHasDirectLinks = false;
+  var zhFilterHasPlaceholders = false;
+  var zhFilterHasLoginMarks = false;
+  var zhFilterHasDescSeen = false;
 
-  function zhFilterSchedule() {
+  function zhFilterFlush() {
+    var full = zhFilterPendingFull;
+    var adds = zhFilterPendingAdds;
+    var targets = zhFilterPendingTargets;
+    zhFilterPendingFull = false;
+    zhFilterPendingAdds = [];
+    zhFilterPendingTargets = [];
+    wbSafeRun("zhihuWide", function () {
+      zhFilterApply(full, adds, targets);
+    });
+  }
+
+  var zhFilterFrame = wbRafThrottle(zhFilterFlush);
+
+  function zhFilterSchedule(records) {
     if (!hostIs("zhihu.com")) return;
+    if (records && records.length) {
+      for (var i = 0; i < records.length; i++) {
+        var rec = records[i];
+        if (!rec) continue;
+        var added = rec.addedNodes || [];
+        for (var j = 0; j < added.length; j++) {
+          var node = added[j];
+          if (node && node.nodeType === 1) zhFilterPendingAdds.push(node);
+        }
+        var target = rec.target;
+        var tel =
+          target && target.nodeType === 1
+            ? target
+            : (target && target.parentElement);
+        if (tel && tel.closest && tel.closest(ZH_FILTER_TARGET_SEL)) {
+          zhFilterPendingTargets.push(tel);
+        }
+      }
+    } else {
+      zhFilterPendingFull = true;
+    }
     zhFilterFrame();
   }
 
   function zhCancelFilter() {
     zhFilterFrame.cancel();
+    zhFilterPendingAdds = [];
+    zhFilterPendingTargets = [];
+    zhFilterPendingFull = false;
   }
 
   function zhSyncFilterRootAttrs(m) {
@@ -4023,6 +4467,7 @@
   }
 
   function zhFilterRestoreCommentMarks() {
+    if (!zhFilterHasCommentMarks) return;
     var toggles = document.querySelectorAll("[data-wb-zh-comment-toggle]");
     for (var i = 0; i < toggles.length; i++) {
       if (toggles[i].parentNode) toggles[i].parentNode.removeChild(toggles[i]);
@@ -4034,14 +4479,17 @@
       marked[j].removeAttribute("data-wb-zh-comment-fold");
       marked[j].removeAttribute("data-wb-zh-comment-unfolded");
     }
+    zhFilterHasCommentMarks = false;
   }
 
   function zhFilterClearUnfoldedMarks() {
+    if (!zhFilterHasCommentMarks) return;
     var list = document.querySelectorAll("[data-wb-zh-comment-unfolded]");
     for (var i = 0; i < list.length; i++) list[i].removeAttribute("data-wb-zh-comment-unfolded");
   }
 
   function zhFilterRestoreDirectLinks() {
+    if (!zhFilterHasDirectLinks) return;
     var links = document.querySelectorAll("a[data-wb-zh-direct-link]");
     for (var i = 0; i < links.length; i++) {
       var el = links[i];
@@ -4054,9 +4502,11 @@
       el.removeAttribute("data-wb-zh-orig-href");
       el.removeAttribute("data-wb-zh-orig-rel");
     }
+    zhFilterHasDirectLinks = false;
   }
 
   function zhFilterRestoreSearchPlaceholders() {
+    if (!zhFilterHasPlaceholders) return;
     var list = document.querySelectorAll("[data-wb-zh-ph-saved]");
     for (var i = 0; i < list.length; i++) {
       var el = list[i];
@@ -4069,29 +4519,47 @@
       el.removeAttribute("data-wb-zh-had-ph");
       el.removeAttribute("data-wb-zh-orig-ph");
     }
+    zhFilterHasPlaceholders = false;
   }
 
   function zhFilterRemoveAll() {
-    zhFilterSig = "";
     zhFilterRoute = "";
-    var marks = document.querySelectorAll("[data-wb-zh-filter]");
-    for (var i = 0; i < marks.length; i++) marks[i].removeAttribute("data-wb-zh-filter");
-    var filtered = document.querySelectorAll("[data-wb-zh-filtered]");
-    for (var j = 0; j < filtered.length; j++) {
-      filtered[j].removeAttribute("data-wb-zh-filtered");
+    zhFilterReady = false;
+    zhFilterWatchCache = null;
+    zhFilterPendingAdds = [];
+    zhFilterPendingTargets = [];
+    zhFilterPendingFull = false;
+    zhFilterFrame.cancel();
+    if (zhFilterHasContentMarks) {
+      var marks = document.querySelectorAll("[data-wb-zh-filter]");
+      for (var i = 0; i < marks.length; i++) marks[i].removeAttribute("data-wb-zh-filter");
+      zhFilterHasContentMarks = false;
+    }
+    if (zhFilterHasFilteredMarks) {
+      var filtered = document.querySelectorAll("[data-wb-zh-filtered]");
+      for (var j = 0; j < filtered.length; j++) {
+        filtered[j].removeAttribute("data-wb-zh-filtered");
+      }
+      zhFilterHasFilteredMarks = false;
     }
     zhFilterRestoreCommentMarks();
     zhFilterRestoreDirectLinks();
     zhFilterRestoreSearchPlaceholders();
-    var loginMarks = document.querySelectorAll(
-      "[data-wb-zh-login-modal],[data-wb-zh-login-dismissed]"
-    );
-    for (var j2 = 0; j2 < loginMarks.length; j2++) {
-      loginMarks[j2].removeAttribute("data-wb-zh-login-modal");
-      loginMarks[j2].removeAttribute("data-wb-zh-login-dismissed");
+    if (zhFilterHasLoginMarks) {
+      var loginMarks = document.querySelectorAll(
+        "[data-wb-zh-login-modal],[data-wb-zh-login-dismissed]"
+      );
+      for (var j2 = 0; j2 < loginMarks.length; j2++) {
+        loginMarks[j2].removeAttribute("data-wb-zh-login-modal");
+        loginMarks[j2].removeAttribute("data-wb-zh-login-dismissed");
+      }
+      zhFilterHasLoginMarks = false;
     }
-    var descMarks = document.querySelectorAll("[data-wb-zh-desc-seen]");
-    for (var k = 0; k < descMarks.length; k++) descMarks[k].removeAttribute("data-wb-zh-desc-seen");
+    if (zhFilterHasDescSeen) {
+      var descMarks = document.querySelectorAll("[data-wb-zh-desc-seen]");
+      for (var k = 0; k < descMarks.length; k++) descMarks[k].removeAttribute("data-wb-zh-desc-seen");
+      zhFilterHasDescSeen = false;
+    }
     var root = document.documentElement;
     if (root) {
       root.removeAttribute("data-wb-zh-clean-search");
@@ -4102,9 +4570,12 @@
     }
   }
 
-  function zhFilterPassExpand(m) {
+  function zhFilterPassExpand(m, roots) {
     if (m.expandQuestionDescription !== true) return;
-    var list = document.querySelectorAll("button.QuestionRichText-more, .QuestionRichText button");
+    var sel = "button.QuestionRichText-more, .QuestionRichText button";
+    var list = roots
+      ? zhFilterCollect(roots, sel, true)
+      : document.querySelectorAll(sel);
     for (var i = 0; i < list.length; i++) {
       var btn = list[i];
       if (!btn || btn.disabled || btn.getAttribute("data-wb-zh-desc-seen") === "1") continue;
@@ -4114,6 +4585,7 @@
         if (txt.indexOf("展开") < 0) continue;
       }
       btn.setAttribute("data-wb-zh-desc-seen", "1");
+      zhFilterHasDescSeen = true;
       try {
         btn.click();
       } catch (e) {
@@ -4122,12 +4594,14 @@
     }
   }
 
-  function zhFilterPassExternalLinks(m) {
+  function zhFilterPassExternalLinks(m, roots) {
     if (m.directExternalLinks !== true) {
-      zhFilterRestoreDirectLinks();
+      if (!roots) zhFilterRestoreDirectLinks();
       return;
     }
-    var links = document.querySelectorAll('a[href*="link.zhihu.com/?target="]');
+    var links = roots
+      ? zhFilterCollect(roots, ZH_FILTER_EXTERNAL_SEL, true)
+      : document.querySelectorAll(ZH_FILTER_EXTERNAL_SEL);
     for (var i = 0; i < links.length; i++) {
       var el = links[i];
       if (el.getAttribute("data-wb-zh-direct-link") === "1") continue;
@@ -4144,6 +4618,7 @@
       el.setAttribute("href", decoded);
       el.setAttribute("rel", tokens.join(" ").trim());
       el.setAttribute("data-wb-zh-direct-link", "1");
+      zhFilterHasDirectLinks = true;
     }
   }
 
@@ -4163,6 +4638,7 @@
         el.setAttribute("data-wb-zh-ph-saved", "1");
         el.setAttribute("data-wb-zh-had-ph", had ? "1" : "0");
         el.setAttribute("data-wb-zh-orig-ph", had ? el.getAttribute("placeholder") || "" : "");
+        zhFilterHasPlaceholders = true;
       }
       if (el.getAttribute("placeholder") !== "") el.setAttribute("placeholder", "");
     }
@@ -4230,9 +4706,7 @@
     if (!root) return;
     var active = m.removeLoginModal !== false && zhIsLoggedOut();
     zhSetFlag(root, "data-wb-zh-login", active);
-    var hasLoginMarks = !!document.querySelector(
-      "[data-wb-zh-login-modal],[data-wb-zh-login-dismissed]"
-    );
+    var hasLoginMarks = zhFilterHasLoginMarks;
     if (!active && !hasLoginMarks) return;
     if (!active) {
       var oldMarks = document.querySelectorAll(
@@ -4242,6 +4716,7 @@
         oldMarks[j].removeAttribute("data-wb-zh-login-modal");
         oldMarks[j].removeAttribute("data-wb-zh-login-dismissed");
       }
+      zhFilterHasLoginMarks = false;
       return;
     }
     var modals = document.querySelectorAll('.signFlowModal,[class*="signFlowModal"]');
@@ -4250,9 +4725,11 @@
       var wrap = zhFilterFindOverlay(modal) || modal;
       if (wrap && wrap !== document.body && wrap !== document.documentElement) {
         wrap.setAttribute("data-wb-zh-login-modal", "1");
+        zhFilterHasLoginMarks = true;
       }
       if (modal.getAttribute("data-wb-zh-login-dismissed") !== "1") {
         modal.setAttribute("data-wb-zh-login-dismissed", "1");
+        zhFilterHasLoginMarks = true;
         var close = (wrap || modal).querySelector(
           ".Modal-closeButton, .Button.Modal-closeButton, button[aria-label*='关闭'], button[aria-label*='Close']"
         );
@@ -4274,6 +4751,7 @@
       var box = zhFilterFindOverlay(prompts[k]) || prompts[k].closest("[class*='Login'],[class*='login']");
       if (box && box !== document.body && box !== document.documentElement) {
         box.setAttribute("data-wb-zh-login-modal", "1");
+        zhFilterHasLoginMarks = true;
       }
     }
   }
@@ -4465,11 +4943,23 @@
     );
   }
 
-  function zhFilterItemReason(item, m, users, keywords) {
-    if (users.length && zhMatchesBlockedUser(zhFilterItemAuthor(item), users)) return "user";
+  function zhFilterItemReason(item, m, state) {
+    if (
+      state.users.length &&
+      zhMatchesBlockedUser(zhFilterItemAuthor(item), state.users)
+    ) {
+      return "user";
+    }
+    if (!state.keywords.length && !state.itemCategories) return "";
     var titleEl = item.querySelector(ZH_FILTER_TITLE_SEL);
     var titleText = titleEl ? zhNormalizeMatchText(titleEl.textContent) : "";
-    if (keywords.length && titleText && zhMatchesKeyword(titleText, keywords)) return "keyword";
+    if (
+      state.keywords.length &&
+      titleText &&
+      zhMatchesKeyword(titleText, state.keywords)
+    ) {
+      return "keyword";
+    }
     var href = zhFilterItemHref(item, titleEl);
     if (m.blockYanXuan === true && zhFilterItemIsYanXuan(item)) return "yanxuan";
     if (m.blockVideo === true && zhFilterItemIsVideo(item, href)) return "video";
@@ -4481,6 +4971,23 @@
     return "";
   }
 
+  function zhFilterProcessItem(item, m, state) {
+    if (!item || (item.closest && item.closest(ZH_DENY_SEL))) return;
+    var reason = zhFilterItemReason(item, m, state);
+    if (reason) {
+      if (item.getAttribute("data-wb-zh-filter") !== reason) {
+        item.setAttribute("data-wb-zh-filter", reason);
+        zhFilterHasContentMarks = true;
+      }
+    } else if (item.hasAttribute("data-wb-zh-filter")) {
+      item.removeAttribute("data-wb-zh-filter");
+    }
+    if (item.getAttribute("data-wb-zh-filtered") !== "1") {
+      item.setAttribute("data-wb-zh-filtered", "1");
+      zhFilterHasFilteredMarks = true;
+    }
+  }
+
   function zhFilterCommentAuthor(comment) {
     return zhFilterFirstText(comment, ZH_FILTER_COMMENT_AUTHOR_SELS);
   }
@@ -4488,6 +4995,7 @@
   function zhFilterCommentUnfold(content) {
     content.removeAttribute("data-wb-zh-comment-fold");
     content.setAttribute("data-wb-zh-comment-unfolded", "1");
+    zhFilterHasCommentMarks = true;
     var prev = content.previousElementSibling;
     if (prev && prev.matches && prev.matches("[data-wb-zh-comment-toggle]")) {
       if (prev.parentNode) prev.parentNode.removeChild(prev);
@@ -4502,6 +5010,7 @@
     btn.className = "wb-zh-comment-toggle";
     btn.setAttribute("data-wb-zh-comment-toggle", "1");
     btn.textContent = "该评论已屏蔽，点击显示";
+    zhFilterHasCommentMarks = true;
     btn.addEventListener("click", function (e) {
       e.preventDefault();
       zhFilterCommentUnfold(content);
@@ -4509,19 +5018,31 @@
     if (content.parentNode) content.parentNode.insertBefore(btn, content);
   }
 
-  function zhFilterPassCommentUsers(users) {
-    var comments = document.querySelectorAll(ZH_FILTER_COMMENT_SEL);
+  function zhFilterPassCommentUsers(users, roots) {
+    var comments = roots
+      ? zhFilterCollect(roots, ZH_FILTER_COMMENT_SEL, true)
+      : document.querySelectorAll(ZH_FILTER_COMMENT_SEL);
     for (var i = 0; i < comments.length; i++) {
       var comment = comments[i];
       if (comment.closest && comment.closest(ZH_DENY_SEL)) continue;
       if (zhMatchesBlockedUser(zhFilterCommentAuthor(comment), users)) {
-        comment.setAttribute("data-wb-zh-filter", "user");
+        if (comment.getAttribute("data-wb-zh-filter") !== "user") {
+          comment.setAttribute("data-wb-zh-filter", "user");
+          zhFilterHasContentMarks = true;
+        }
+      } else if (
+        roots &&
+        comment.getAttribute("data-wb-zh-filter") === "user"
+      ) {
+        comment.removeAttribute("data-wb-zh-filter");
       }
     }
   }
 
-  function zhFilterPassCommentKeywords(keywords) {
-    var contents = document.querySelectorAll(".CommentContent");
+  function zhFilterPassCommentKeywords(keywords, roots) {
+    var contents = roots
+      ? zhFilterCollect(roots, ".CommentContent", true)
+      : document.querySelectorAll(".CommentContent");
     for (var i = 0; i < contents.length; i++) {
       var content = contents[i];
       if (content.closest && content.closest(ZH_DENY_SEL)) continue;
@@ -4536,6 +5057,7 @@
       if (zhMatchesKeyword(text, keywords)) {
         if (!content.hasAttribute("data-wb-zh-comment-fold")) {
           content.setAttribute("data-wb-zh-comment-fold", "1");
+          zhFilterHasCommentMarks = true;
           zhFilterEnsureCommentToggle(content);
         }
       } else if (content.hasAttribute("data-wb-zh-comment-fold")) {
@@ -4545,96 +5067,145 @@
     }
   }
 
-  function zhFilterPassPromoBoxes() {
-    var list = document.querySelectorAll(".RelevantQuery");
+  function zhFilterPassPromoBoxes(roots) {
+    var list = roots
+      ? zhFilterCollect(roots, ".RelevantQuery", true)
+      : document.querySelectorAll(".RelevantQuery");
     for (var i = 0; i < list.length; i++) {
       var box =
         list[i].closest(".Card,.SearchResult-Card,section,.List-item") ||
         (list[i].parentElement && list[i].parentElement.parentElement) ||
         list[i].parentElement;
       if (box && box !== document.body && box !== document.documentElement) {
-        box.setAttribute("data-wb-zh-filter", "search");
+        if (box.getAttribute("data-wb-zh-filter") !== "search") {
+          box.setAttribute("data-wb-zh-filter", "search");
+          zhFilterHasContentMarks = true;
+        }
       }
     }
   }
 
   function zhFilterPassContent(m) {
-    var marks = document.querySelectorAll("[data-wb-zh-filter]");
-    for (var c = 0; c < marks.length; c++) marks[c].removeAttribute("data-wb-zh-filter");
-    var filtered = document.querySelectorAll("[data-wb-zh-filtered]");
-    for (var d = 0; d < filtered.length; d++) {
-      filtered[d].removeAttribute("data-wb-zh-filtered");
+    if (zhFilterHasContentMarks) {
+      var marks = document.querySelectorAll("[data-wb-zh-filter]");
+      for (var c = 0; c < marks.length; c++) marks[c].removeAttribute("data-wb-zh-filter");
+      zhFilterHasContentMarks = false;
     }
-    var users = Array.isArray(m.blockedUsers) ? m.blockedUsers : [];
-    var keywords = Array.isArray(m.blockedKeywords) ? m.blockedKeywords : [];
-    var anyCat =
-      m.blockVideo === true ||
-      m.blockArticles === true ||
-      m.blockPins === true ||
-      m.blockYanXuan === true ||
-      m.blockFollowReasons === true ||
-      m.blockHotNonQuestion === true ||
-      m.blockSearchPromos === true;
-    var anyFilter = users.length > 0 || keywords.length > 0 || anyCat;
-    if (!anyFilter) {
+    if (zhFilterHasFilteredMarks) {
+      var filtered = document.querySelectorAll("[data-wb-zh-filtered]");
+      for (var d = 0; d < filtered.length; d++) {
+        filtered[d].removeAttribute("data-wb-zh-filtered");
+      }
+      zhFilterHasFilteredMarks = false;
+    }
+    var state = zhFilterState(m);
+    if (!state.anyFilter) {
       zhFilterRestoreCommentMarks();
       return;
     }
 
     var items = document.querySelectorAll(ZH_FILTER_ITEM_SEL);
     for (var i = 0; i < items.length; i++) {
-      var item = items[i];
-      if (item.closest && item.closest(ZH_DENY_SEL)) continue;
-      if (item.hasAttribute("data-wb-zh-filtered")) continue;
-      item.setAttribute("data-wb-zh-filtered", "1");
-      var reason = zhFilterItemReason(item, m, users, keywords);
-      if (reason) item.setAttribute("data-wb-zh-filter", reason);
+      zhFilterProcessItem(items[i], m, state);
     }
-    if (users.length) zhFilterPassCommentUsers(users);
-    if (keywords.length && m.blockKeywordsInComments !== false) {
-      zhFilterPassCommentKeywords(keywords);
+    if (state.users.length) zhFilterPassCommentUsers(state.users);
+    if (state.commentKeywords) {
+      zhFilterPassCommentKeywords(state.keywords);
     } else {
       zhFilterRestoreCommentMarks();
     }
-    if (m.blockSearchPromos === true && location.pathname === "/search") {
+    if (state.promo) {
       zhFilterPassPromoBoxes();
     }
   }
 
-  function zhFilterApply() {
+  function zhFilterRootsTouch(roots, leafSel, nodeSel) {
+    for (var i = 0; i < roots.length; i++) {
+      var root = roots[i];
+      if (!root || root.nodeType !== 1) continue;
+      if (zhFilterNodeHas(root, nodeSel)) return true;
+      if (root.closest) {
+        var hit = null;
+        try {
+          hit = root.closest(leafSel);
+        } catch (e) {
+          hit = null;
+        }
+        if (hit) return true;
+      }
+    }
+    return false;
+  }
+
+  function zhFilterPassIncremental(m, adds, targets) {
+    var roots = [];
+    var i;
+    for (i = 0; i < adds.length; i++) {
+      if (adds[i] && adds[i].nodeType === 1) roots.push(adds[i]);
+    }
+    for (i = 0; i < targets.length; i++) {
+      if (targets[i] && targets[i].nodeType === 1) roots.push(targets[i]);
+    }
+    if (!roots.length) return;
+    var state = zhFilterState(m);
+    if (state.expand) zhFilterPassExpand(m, roots);
+    if (state.external) zhFilterPassExternalLinks(m, roots);
+    if (
+      state.login &&
+      zhFilterRootsTouch(roots, ZH_FILTER_LOGIN_LEAF_SEL, ZH_FILTER_LOGIN_NODE_SEL)
+    ) {
+      zhFilterPassLogin(m);
+    }
+    if (
+      state.search &&
+      zhFilterRootsTouch(roots, ZH_FILTER_SEARCH_LEAF_SEL, ZH_FILTER_SEARCH_NODE_SEL)
+    ) {
+      zhFilterPassSearch(m);
+    }
+    if (!state.anyFilter) return;
+    var itemRoots = [];
+    for (i = 0; i < roots.length; i++) {
+      var root = roots[i];
+      if (
+        root &&
+        root.closest &&
+        root.closest(ZH_FILTER_COMMENT_SEL)
+      ) {
+        continue;
+      }
+      itemRoots.push(root);
+    }
+    var items = zhFilterCollect(itemRoots, ZH_FILTER_ITEM_SEL, true);
+    for (i = 0; i < items.length; i++) zhFilterProcessItem(items[i], m, state);
+    if (state.users.length) zhFilterPassCommentUsers(state.users, roots);
+    if (state.commentKeywords) {
+      zhFilterPassCommentKeywords(state.keywords, roots);
+    }
+    if (state.promo) zhFilterPassPromoBoxes(roots);
+  }
+
+  function zhFilterApply(forceFull, adds, targets) {
     if (!hostIs("zhihu.com") || !document.body || document.hidden) return;
     if (!isModuleEnabledHere("zhihuWide")) {
       zhFilterRemoveAll();
       return;
     }
     var m = zhFilterConfig();
-    var sig = JSON.stringify({
-      users: m.blockedUsers || [],
-      keywords: m.blockedKeywords || [],
-      blockVideo: m.blockVideo === true,
-      blockArticles: m.blockArticles === true,
-      blockPins: m.blockPins === true,
-      blockYanXuan: m.blockYanXuan === true,
-      blockFollowReasons: m.blockFollowReasons === true,
-      blockHotNonQuestion: m.blockHotNonQuestion === true,
-      blockSearchPromos: m.blockSearchPromos === true
-    });
     var route = location.pathname + location.search;
-    var routeChanged = route !== zhFilterRoute;
-    var configChanged = sig !== zhFilterSig;
+    var full = forceFull === true || !zhFilterReady || route !== zhFilterRoute;
     zhFilterRoute = route;
-    if (configChanged) {
-      zhFilterSig = sig;
-    } else if (!routeChanged) {
+    if (full) {
+      zhFilterReady = true;
+      zhFilterWatchCache = null;
+      zhSyncFilterRootAttrs(m);
+      zhFilterPassExpand(m);
+      zhFilterPassExternalLinks(m);
+      zhFilterPassLogin(m);
+      zhFilterPassSearch(m);
       zhFilterPassContent(m);
       return;
     }
-    zhSyncFilterRootAttrs(m);
-    zhFilterPassExpand(m);
-    zhFilterPassExternalLinks(m);
-    zhFilterPassLogin(m);
-    zhFilterPassSearch(m);
-    zhFilterPassContent(m);
+    zhFilterPassIncremental(m, adds || [], targets || []);
   }
   /* ==========================================================
    * 知乎信息增强与快捷操作
@@ -4654,6 +5225,15 @@
     pinTime: true,
     button: true
   };
+  var zhEnhanceHasArtifacts = false;
+
+  function zhEnhanceInvalidate() {
+    zhEnhanceDirty.tips = true;
+    zhEnhanceDirty.question = true;
+    zhEnhanceDirty.fullTime = true;
+    zhEnhanceDirty.pinTime = true;
+    zhEnhanceDirty.button = true;
+  }
 
   function zhResetQuestionMetaCache() {
     zhQuestionMetaCacheId = "";
@@ -5203,6 +5783,7 @@
       if (anyDirty) zhEnhanceRemoveAll();
       return;
     }
+    zhEnhanceHasArtifacts = true;
     zhEnhancePassTypeTips(m);
     zhEnhancePassQuestionMeta(m);
     zhEnhancePassFullTime(m);
@@ -5220,6 +5801,7 @@
     zhEnhanceDirty.fullTime = false;
     zhEnhanceDirty.pinTime = false;
     zhEnhanceDirty.button = false;
+    if (!zhEnhanceHasArtifacts) return;
     zhRemoveQuestionMeta("[data-wb-zh-question-author]");
     zhRemoveQuestionMeta("[data-wb-zh-question-time]");
     zhResetQuestionMetaCache();
@@ -5229,6 +5811,7 @@
     zhEnhanceRemoveButton();
     var root = document.documentElement;
     if (root) root.removeAttribute("data-wb-zh-type-tips");
+    zhEnhanceHasArtifacts = false;
   }
   /* ---------------- 结构契约自检与诊断快照 ---------------- */
   function zhRectBrief(el) {
@@ -5443,7 +6026,9 @@
     var zhOffTabs = zhWatchTabClicks();
     var zhOffDoubleClick = zhWatchDoubleClickCollapse();
     var zhOffSideClick = zhWatchSideClickCollapse();
-    var zhOffFilterMut = onBodyMutation(function () { zhFilterSchedule(); }, zhFilterMutationsRelevant);
+    var zhOffFilterMut = onBodyMutation(function (records) {
+      zhFilterSchedule(records);
+    }, zhFilterMutationsRelevant);
     var zhOffLoginClick = zhWatchLoginEntryClick();
     var zhOffFloatClose = zhWatchFloatingCommentsClose();
     zhPublishDiag(true);
@@ -5456,11 +6041,12 @@
       wbSafeRun("zhihuWide", zhWatchdog);
     }, 4000);
     var offMutation = onBodyMutation(function () { zhSchedule(); }, zhMutationsRelevant);
-    var offAutoCollapse = onBodyMutation(function () {
-      zhAutoCollapseSoon();
+    var offAutoCollapse = onBodyMutation(function (records) {
+      zhAutoCollapseSoon(records);
     }, zhCollapseMutationsRelevant);
     wbSafeRun("zhihuWide", zhApply);
     wbSafeRun("zhihuWide", zhFilterApply);
+    zhAutoCollapseSoon();
     wbSafeRun("zhihuWide", function () {
       zhEnhanceApply(zhFilterConfig());
     });
@@ -5512,11 +6098,10 @@
       zhMeasureDirty = true;
       zhCheckAt = 0;
       zhScanAt = 0;
+      zhEnhanceInvalidate();
       zhApply();
-      zhFilterApply();
-      wbSafeRun("zhihuWide", function () {
-        zhEnhanceApply(zhFilterConfig());
-      });
+      zhFilterApply(true);
+      zhAutoCollapseSoon();
     },
     onResize: function () {
       zhDisplayDirty = true;
@@ -6588,7 +7173,10 @@
     var scheduleTheme = wbRafThrottle(function () {
       if (config && config.theme === "auto") wbApplyUiTheme();
     });
-    var observer = new MutationObserver(function () { scheduleTheme(); });
+    var observer = new MutationObserver(function () {
+      if (!config || config.theme !== "auto") return;
+      scheduleTheme();
+    });
     var opts = {
       attributes: true,
       attributeFilter: ["class", "style", "data-theme", "data-color-scheme", "data-color-mode", "data-mode"]
@@ -6627,9 +7215,15 @@
       if (window.matchMedia) {
         var darkMq = window.matchMedia("(prefers-color-scheme: dark)");
         if (darkMq.addEventListener) {
-          darkMq.addEventListener("change", function () { wbApplyUiTheme(); });
+          darkMq.addEventListener("change", function () {
+            wbResetPageDarkCache();
+            wbApplyUiTheme();
+          });
         } else if (darkMq.addListener) {
-          darkMq.addListener(function () { wbApplyUiTheme(); });
+          darkMq.addListener(function () {
+            wbResetPageDarkCache();
+            wbApplyUiTheme();
+          });
         }
       }
     } catch (e) { /* ignore */ }

@@ -31,6 +31,9 @@
   var xqScanHit = false;     // 上次扫描是否命中（未命中则降频，避免持续整页读布局）
   var xqDisplayDirty = true; // 需要重新判定主栏 display（窗口缩放 / 路由切换后）
   var xqDynStyle = null;
+  var xqHomeEl = null;       // 登录版首页外壳缓存（稳定页看门狗直接判活）
+  var xqGeoUsed = false;     // 当前页是否启用过几何兜底（未启用时无需周期复检）
+  var xqWatchdogRoute = "";  // 上次看门狗观察到的路径，用于发现无变更信号的 SPA 换页
   // 最近一次确认的作用域容器。站点重渲染会把布局容器整个换掉，标记随之消失、
   // 类名规则瞬间失效（右栏闪一下）。用 isConnected 是 O(1) 判断，比重新查询便宜
   var xqScopeEl = null;
@@ -164,7 +167,20 @@
     return fallback;
   }
 
+  // 已缓存的作用域是否仍可用：节点在线、标记还在、内部仍有可识别的列。
+  // 稳定页面下这几个判断都不做整页查询，供看门狗替代周期完整 apply。
+  function xqScopeValid() {
+    var el = xqScopeEl;
+    if (!el || !el.isConnected || el.getAttribute("data-wb-xq-scope") !== "1") return false;
+    try {
+      return !!(el.matches(XQ_SCOPE_SEL) || el.querySelector(XQ_SCOPE_SEL));
+    } catch (e) {
+      return false;
+    }
+  }
+
   function xqEnsureScope() {
+    if (xqScopeValid()) return;
     var cols = document.querySelectorAll(XQ_SCOPE_SEL);
     for (var i = 0; i < cols.length; i++) {
       var holder = cols[i].closest ? cols[i].closest("[data-wb-xq-scope]") : null;
@@ -196,13 +212,20 @@
   // 按「占用 1000px」居中，实际整体右偏 75px 且可横向滑动）。作用域/几何标记都
   // 可能偶尔挂不到它身上，这里直接按结构识别并打标，保证负外边距始终被抵消
   function xqEnsureHomeShell() {
+    if (xqHomeEl && xqHomeEl.isConnected &&
+        xqHomeEl.getAttribute("data-wb-xq-home") === "1") return;
+    if (xqHomeEl && !xqHomeEl.isConnected) xqHomeEl = null;
     var shells = document.querySelectorAll('[class*="user__container"]');
     for (var i = 0; i < shells.length; i++) {
       var el = shells[i];
-      if (el.hasAttribute("data-wb-xq-home")) continue;
+      if (el.hasAttribute("data-wb-xq-home")) {
+        xqHomeEl = el;
+        continue;
+      }
       if (el.querySelector('[class*="user__col--middle"],[class*="user__col--lf"],' +
           '[class*="home__col--rt"],[class*="user__col--right"]')) {
         el.setAttribute("data-wb-xq-home", "1");
+        xqHomeEl = el;
       }
     }
   }
@@ -215,6 +238,8 @@
     var homes = document.querySelectorAll("[data-wb-xq-home]");
     for (var j = 0; j < homes.length; j++) homes[j].removeAttribute("data-wb-xq-home");
     xqScopeEl = null;
+    xqHomeEl = null;
+    xqGeoUsed = false;
   }
 
   // 中间栏宽度 + 正文最大宽度：都在这里生成，改一次样式表会触发整页重算，
@@ -320,20 +345,49 @@
     var now = Date.now();
     // 复检很便宜（只有已标记的几个容器），单独 1s 节流：布局被站点翻转后
     // 能尽快撤销标记，不用等全量扫描的 2~4s 窗口
-    if (now - xqCheckAt >= 1000) {
+    if (now - xqCheckAt >= 1000 && (xqGeoUsed || xqDisplayDirty)) {
       xqCheckAt = now;
       // 复检放在这里而不是「精确选择器命中就提前 return」之后：
       // 否则 SPA 从启发式页面切到带精确类名的页面时，旧标记永远不会被复检
       xqGeo.revalidate(xqDisplayDirty);
       xqDisplayDirty = false;
     }
-    // 精确选择器命中时仍然继续跑几何兜底：雪球改版换类名（匿名首页是
-    // home__col--*、登录版是 user__col--*）时精确规则会静默失效，兜底是
-    // 唯一的保险。扫描已按布局层剪枝，一轮只有个位数次布局读取。
+    // 精确选择器已经确认了页面级作用域时，不重复整页扫描。类名失效会让
+    // xqScopeValid 变 false（看门狗随后补做），SPA 重渲染则由 MutationObserver
+    // 触发；把兜底扫描留给真正没有精确规则命中的页面。
+    if (xqScopeValid()) return;
     // 需要启发式扫描的页面按上一轮是否命中降到 2s / 4s
     if (now - xqScanAt < (xqScanHit ? 2000 : 4000)) return;
     xqScanAt = now;
     xqScanHit = xqGeo.scan();
+    if (xqScanHit) xqGeoUsed = true;
+  }
+
+  // 周期看门狗：稳定页面只做 O(1) 判活与一次轻量作用域检查，不再每 3 秒执行
+  // 完整 apply（多次 querySelectorAll + getBoundingClientRect）。仅在路由切换、
+  // 样式表丢失、作用域失效或几何兜底需要复检时补做完整应用。
+  function xqWideWatchdog() {
+    if (!document.getElementById(HOST_ID)) return;
+    var route = location.pathname + location.search;
+    if (route !== xqWatchdogRoute) {
+      xqWatchdogRoute = route;
+      xqDisplayDirty = true;
+      xqCheckAt = 0;
+      xqScanAt = 0;
+      xqScanHit = false;
+      xqGeoUsed = false;
+      xqScopeEl = null;
+      xqHomeEl = null;
+      wbSafeRun("xueqiuWide", applyXqWide);
+      return;
+    }
+    if (!document.getElementById(XQ_STYLE_ID) || !document.getElementById(XQ_DYN_ID)) {
+      wbSafeRun("xueqiuWide", applyXqWide);
+      return;
+    }
+    if (!xqScopeValid() || xqGeoUsed) {
+      wbSafeRun("xueqiuWide", applyXqWide);
+    }
   }
 
   function cancelXqWideSchedule() {
@@ -364,9 +418,13 @@
     xqScanHit = false;
     xqDisplayDirty = true;
     xqScopeEl = null;
+    xqHomeEl = null;
+    xqGeoUsed = false;
+    xqWatchdogRoute = location.pathname + location.search;
     guardLastHref = location.href;
     guardLastY = window.pageYOffset || document.documentElement.scrollTop || 0;
     guardLastH = document.documentElement.scrollHeight || 0;
+    guardLastHAt = Date.now();
     cancelGuardRestore();
     document.addEventListener("click", guardMarkUserAct, true);
     document.addEventListener("keydown", guardOnKeydown, true);
@@ -380,7 +438,7 @@
     });
     var offTask = everyTask(function () {
       if (!document.getElementById(HOST_ID)) return;
-      wbSafeRun("xueqiuWide", applyXqWide);
+      wbSafeRun("xueqiuWide", xqWideWatchdog);
     }, 3000);
     var offMutation = onBodyMutation(function () {
       // 重渲染把布局容器换掉时 data-wb-xq-scope 会跟着消失，类名规则随即失效，
@@ -440,6 +498,7 @@
   var guardBusy = false;    // 正在还原，期间不处理自身产生的滚动
   var guardTripped = 0;     // 命中次数（仅用于首次提示）
   var guardRestoreTimer = null;
+  var guardLastHAt = 0;     // 上次采样文档高度的时刻（滚动中限频读取）
 
   function guardScheduleRestore(fn, ms) {
     if (guardRestoreTimer) clearTimeout(guardRestoreTimer);
@@ -475,6 +534,7 @@
         if (location.href !== href) return;
         guardLastY = window.pageYOffset || document.documentElement.scrollTop || 0;
         guardLastH = document.documentElement.scrollHeight || 0;
+        guardLastHAt = Date.now();
       }, 200);
     })();
   }
@@ -486,6 +546,7 @@
     cancelGuardRestore();
     guardLastY = window.pageYOffset || document.documentElement.scrollTop || 0;
     guardLastH = document.documentElement.scrollHeight || 0;
+    guardLastHAt = Date.now();
     guardLastHref = location.href;
   }
 
@@ -499,11 +560,34 @@
     var minJump = (typeof gm.minJump === "number" && isFinite(gm.minJump)) ? gm.minJump : 1200;
     var quietMs = (typeof gm.quietMs === "number" && isFinite(gm.quietMs)) ? gm.quietMs : 800;
     var y = window.pageYOffset || document.documentElement.scrollTop || 0;
-    var h = document.documentElement.scrollHeight || 0;
-    if (guardBusy) { guardLastY = y; guardLastH = h; return; }
+    var now = Date.now();
     var prevY = guardLastY, prevH = guardLastH;
-    guardLastY = y; guardLastH = h;
-    if (location.href !== guardLastHref) { guardLastHref = location.href; return; }
+    guardLastY = y;
+    if (guardBusy) {
+      if (now - guardLastHAt >= 250) {
+        guardLastH = document.documentElement.scrollHeight || 0;
+        guardLastHAt = now;
+      }
+      return;
+    }
+    if (location.href !== guardLastHref) {
+      guardLastHref = location.href;
+      guardLastH = document.documentElement.scrollHeight || 0;
+      guardLastHAt = now;
+      return;
+    }
+    // 普通滚动不读 scrollHeight（会触发布局计算），每 250ms 采一次高度作为
+    // 基线；只有出现足够大的下坠（疑似被站点夹回顶部）才即时读高度判定塌陷。
+    if (prevY - y < minJump) {
+      if (now - guardLastHAt >= 250) {
+        guardLastH = document.documentElement.scrollHeight || 0;
+        guardLastHAt = now;
+      }
+      return;
+    }
+    var h = document.documentElement.scrollHeight || 0;
+    guardLastH = h;
+    guardLastHAt = now;
     // 位置下坠 + 文档高度同步塌陷才认定是站点重渲染（阈值判定在纯函数里，可单测）
     if (!xqJumpShouldRestore(prevY, y, prevH, h, minJump)) return;
     if (Date.now() - guardSelfAt < 2000) return;            // 我们自己的回顶
@@ -686,11 +770,13 @@
     activate: activateXqWide,
     refresh: function () {
       xqDisplayDirty = true;
+      xqWatchdogRoute = location.pathname + location.search;
       applyXqWide();
       refreshXqNav();
       guardLastHref = location.href;
       guardLastY = window.pageYOffset || document.documentElement.scrollTop || 0;
       guardLastH = document.documentElement.scrollHeight || 0;
+      guardLastHAt = Date.now();
     },
     onScroll: function () { guardOnScroll(); },
     onResize: function () {

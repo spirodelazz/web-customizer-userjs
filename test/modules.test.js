@@ -1231,7 +1231,7 @@ test("douyinWideCss：默认隐藏左侧整栏、右侧面板隐藏 AI、视频�
     "tab-series",
     "tab-microgame"
   ]) {
-    assert.ok(text.includes("div:has(> div > ." + tab + ")"), tab + " 应隐藏整行容器");
+    assert.ok(!text.includes(tab), tab + " 在整栏隐藏时不应再生成未锚定的 :has() 行规则");
   }
   for (const kept of ["tab-recommend", "tab-follow", "tab-friend", "tab-user_self"]) {
     assert.ok(!text.includes(kept), kept + " 不应被隐藏");
@@ -1259,6 +1259,7 @@ test("douyinWideCss：默认隐藏左侧整栏、右侧面板隐藏 AI、视频�
     text.includes("#wb-dy-mix-toolbar{position:fixed;"),
     "合集工具条应以固定悬浮层显示，避免被站点重渲染挪到列表内部"
   );
+  assert.ok(!text.includes("backdrop-filter"), "固定工具条不叠加 backdrop-filter 合成开销");
   assert.ok(
     text.includes(
       '[data-e2e="video-detail"] > div:has(> [data-e2e="related-video"]):not(:has([data-e2e="aweme-mix"])){display:none!important;}'
@@ -1295,6 +1296,10 @@ test("douyinWideCss：默认隐藏左侧整栏、右侧面板隐藏 AI、视频�
   assert.ok(!partial.includes("#douyin-navigation"), "关闭整列隐藏后不注入左侧整栏规则");
   assert.ok(!partial.includes("#douyin-header"), "关闭整列隐藏后不覆写顶栏偏移");
   assert.ok(partial.includes(".tab-discover"), "未关闭的左侧入口继续隐藏");
+  assert.ok(
+    partial.includes('[data-e2e="douyin-navigation"] div:has(> div > .tab-discover)'),
+    "关闭整列隐藏后 :has() 行规则应锚定在左侧导航容器内"
+  );
   assert.ok(!partial.includes(".tab-live"), "关闭的直播入口应恢复");
   assert.ok(!partial.includes(".tab-microgame"), "关闭的小游戏入口应恢复");
   assert.ok(!partial.includes('[data-e2e="video-detail"]'), "关闭清爽模式后不注入视频页规则");

@@ -10,6 +10,8 @@
   },
   "scripts": {
     "build": "node build.js",
+    "dev:loaders": "node scripts/gen-dev-loaders.js",
+    "dev:serve": "node scripts/gen-dev-loaders.js && node scripts/dev-serve.js",
     "lint": "eslint .",
     "format": "prettier --write \"build.js\" \"eslint.config.js\" \"scripts/**/*.js\" \"test/**/*.js\" \"diagnostic/run-browser-test.js\" \"package.json\"",
     "format:check": "prettier --check \"build.js\" \"eslint.config.js\" \"scripts/**/*.js\" \"test/**/*.js\" \"diagnostic/run-browser-test.js\" \"package.json\"",

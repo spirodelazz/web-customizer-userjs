@@ -103,6 +103,10 @@
   function zhMeasureLayout(force) {
     var root = document.documentElement;
     if (!root || !root.style) return;
+    if (!force && !zhMeasureDirty &&
+        zhMeasuredRow && zhMeasuredRow.isConnected &&
+        zhMeasuredHead && zhMeasuredHead.isConnected &&
+        zhMeasuredMain && zhMeasuredMain.isConnected) return;
     var row = null, head = null, main = null;
     try { row = document.querySelector("header.LeanAppHeaderBar > div"); } catch (e) { row = null; }
     try { head = document.querySelector("header.LeanAppHeaderBar .PageHeader"); } catch (e) { head = null; }
@@ -290,18 +294,18 @@
       if (!el) return;
       if (el.target === "_blank" || el.hasAttribute("download")) return;
       if (el.closest(ZH_DENY_SEL)) return;
-      var url = null;
-      if (el.tagName === "A") {
-        try { url = new URL(el.href, location.href); } catch (err) { return; }
-        if (url.origin !== location.origin) return;
-      }
       var inHeader = !!el.closest("header.LeanAppHeaderBar, header.AppHeader");
       var isRoleTab = el.getAttribute("role") === "tab";
       var tabRoute = false;
-      if (url) {
+      if (el.tagName === "A") {
+        if (el.origin && el.origin !== location.origin) return;
         var from = wbRouteKey();
-        var to = url.pathname + url.search;
-        tabRoute = to === from ? zhIsTabPath(url.pathname) : zhIsTabSwitchRoute(from, to);
+        var targetPath = el.pathname || "";
+        var to = targetPath + (el.search || "");
+        tabRoute =
+          to === from
+            ? zhIsTabPath(targetPath)
+            : zhIsTabSwitchRoute(from, to);
       }
       if (!inHeader && !isRoleTab && !tabRoute) return;
       zhScrollToTop();
@@ -442,9 +446,40 @@
     return list;
   }
 
-  function zhAutoCollapsePass() {
+  function zhAutoCollapseRootsFromNodes(nodes) {
+    var out = [];
+    var seen = typeof WeakSet === "function" ? new WeakSet() : null;
+    var add = function (el) {
+      if (!el || el.nodeType !== 1) return;
+      if (seen) {
+        if (seen.has(el)) return;
+        seen.add(el);
+      } else if (out.indexOf(el) >= 0) {
+        return;
+      }
+      out.push(el);
+    };
+    for (var i = 0; i < nodes.length; i++) {
+      var node = nodes[i];
+      if (!node || node.nodeType !== 1) continue;
+      if (node.closest) {
+        var up = node.closest(".RichContent");
+        if (up) add(up);
+      }
+      if (node.matches && node.matches(".RichContent")) add(node);
+      if (node.querySelectorAll) {
+        var list = node.querySelectorAll(".RichContent");
+        for (var j = 0; j < list.length; j++) add(list[j]);
+      }
+    }
+    return out;
+  }
+
+  function zhAutoCollapsePass(nodes) {
     if (!zhAutoCollapseActive()) return;
-    var roots = zhAnswerRootsForPage();
+    var roots = nodes && nodes.length
+      ? zhAutoCollapseRootsFromNodes(nodes)
+      : zhAnswerRootsForPage();
     var targets = [];
     for (var i = 0; i < roots.length; i++) {
       var root = roots[i];
@@ -463,16 +498,41 @@
     }
   }
 
+  var zhAutoCollapsePending = [];
+  var zhAutoCollapseFull = false;
   var zhAutoCollapseFrame = wbRafThrottle(function () {
-    wbSafeRun("zhihuWide", zhAutoCollapsePass);
+    var full = zhAutoCollapseFull;
+    var pending = zhAutoCollapsePending;
+    zhAutoCollapseFull = false;
+    zhAutoCollapsePending = [];
+    wbSafeRun("zhihuWide", function () {
+      zhAutoCollapsePass(full ? null : pending);
+    });
   });
 
-  function zhAutoCollapseSoon() {
-    if (zhAutoCollapseActive()) zhAutoCollapseFrame();
+  function zhAutoCollapseSoon(records) {
+    if (!zhAutoCollapseActive()) return;
+    if (records && records.length) {
+      for (var i = 0; i < records.length; i++) {
+        var rec = records[i];
+        if (!rec) continue;
+        var added = rec.addedNodes || [];
+        for (var j = 0; j < added.length; j++) {
+          if (added[j] && added[j].nodeType === 1) {
+            zhAutoCollapsePending.push(added[j]);
+          }
+        }
+      }
+    } else {
+      zhAutoCollapseFull = true;
+    }
+    zhAutoCollapseFrame();
   }
 
   function zhCancelAutoCollapse() {
     zhAutoCollapseFrame.cancel();
+    zhAutoCollapsePending = [];
+    zhAutoCollapseFull = false;
   }
 
   function zhClearAutoSeenMarks() {

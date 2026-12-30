@@ -1,8 +1,7 @@
-"""雪球用户主页「滑到底部自动跳回顶部」复现脚本（在 webpool 容器里跑）
+"""雪球用户主页「滑到底部自动跳回顶部」复现脚本
 
-用法（Windows 宿主机）：
-    docker cp diagnostic/archive/xq-bottom-scroll-repro.py webpool:/tmp/xq_repro.py
-    docker exec webpool python /tmp/xq_repro.py
+用法：
+    python diagnostic/archive/xq-bottom-scroll-repro.py [URL]
 
 输出：每步滚动后的 y / scrollHeight，出现跳顶时打印当时的大批量 DOM 移除事件。
 """
@@ -39,7 +38,7 @@ INSTRUMENT = """
 """
 
 with sync_playwright() as p:
-    # 启动参数与 webpool 的 stealth 档一致：去自动化特征 + 重写无头 UA，
+    # 启动参数用于去自动化特征 + 重写无头 UA，
     # 否则雪球会直接返回「访问提示」验证页。容器内没有真 Chrome，用自带 chromium。
     args = [
         "--disable-blink-features=AutomationControlled",

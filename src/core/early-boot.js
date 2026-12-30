@@ -61,8 +61,9 @@
   }
 
   // 站点模块的 document-start 早期预注入通用流程：作用域 / 路径排除校验、按模块
-  // 声明读取并校验配置，以及 documentElement / head 未就绪时的 10ms 轮询补做
-  // （最多 3 秒）与 DOMContentLoaded 兜底。spec = { defaults, settings, hostOk(), apply(m) }
+  // 声明读取并校验配置；head 未就绪时观察 documentElement 子节点变化（head 插入）
+  // 并等待 DOMContentLoaded / readystatechange，另外保留 3 秒兜底超时。
+  // spec = { defaults, settings, hostOk(), apply(m) }
   function bootEarlyModule(moduleId, spec) {
     if (typeof spec.hostOk === "function" && !spec.hostOk()) return;
     if (earlyModuleExcluded(moduleId)) return;
@@ -77,18 +78,75 @@
       try { return spec.apply(m) !== false; } catch (e) { return false; }
     };
     if (apply()) return;
-    var tries = 0;
-    var timer = setInterval(function () {
-      tries++;
-      if (apply() || tries > 300) clearInterval(timer);
-    }, 10);
-    var onReady = function () {
-      clearInterval(timer);
-      apply();
+    var done = false;
+    var observer = null;
+    var observedRoot = null;
+    var timer = 0;
+    var cleanup, finish, retry;
+    finish = function () {
+      if (done) return;
+      done = true;
+      cleanup();
     };
-    if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", onReady, { once: true });
+    cleanup = function () {
+      if (observer) {
+        try {
+          observer.disconnect();
+        } catch (e) {
+          /* 忽略观察器异常 */
+        }
+        observer = null;
+      }
+      observedRoot = null;
+      if (timer) {
+        clearTimeout(timer);
+        timer = 0;
+      }
+      document.removeEventListener("DOMContentLoaded", retry);
+      document.removeEventListener("readystatechange", retry);
+    };
+    retry = function () {
+      if (done) return;
+      if (apply()) finish();
+    };
+    var attachObserver = function () {
+      if (typeof MutationObserver !== "function") return;
+      var root = document.documentElement || document;
+      if (!root || root === observedRoot) return;
+      try {
+        if (observer) observer.disconnect();
+        observer = new MutationObserver(function () {
+          if (document.documentElement && observedRoot !== document.documentElement) {
+            observedRoot = null;
+            attachObserver();
+          }
+          retry();
+        });
+        observer.observe(root, { childList: true });
+        observedRoot = root;
+      } catch (e) {
+        observer = null;
+        observedRoot = null;
+      }
+    };
+    attachObserver();
+    if (!document.documentElement) {
+      // documentElement 尚未创建时监听 document 的 childList，从根节点变化恢复观察
+      var attachOnRoot = function () {
+        if (document.documentElement) {
+          document.removeEventListener("readystatechange", attachOnRoot);
+          attachObserver();
+        }
+      };
+      document.addEventListener("readystatechange", attachOnRoot);
     }
+    document.addEventListener("DOMContentLoaded", retry, { once: true });
+    document.addEventListener("readystatechange", retry);
+    timer = setTimeout(function () {
+      timer = 0;
+      retry();
+      finish();
+    }, 3000);
   }
 
   // 站点模块的 document-start 早期样式预注入：首帧前写入最终样式，避免从其它页面

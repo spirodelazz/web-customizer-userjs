@@ -26,6 +26,19 @@
     return videoKey(location.pathname, p);
   }
 
+  function biliNormTitle(text) {
+    return String(text || "").replace(/\s+/g, " ").trim();
+  }
+
+  function biliTitleKey(text) {
+    return biliNormTitle(text).replace(/\s+/g, "");
+  }
+
+  function biliPodItemTitle(elm) {
+    var titleEl = elm && elm.querySelector ? elm.querySelector(".title-txt") : null;
+    return biliNormTitle(titleEl ? titleEl.textContent : (elm && elm.textContent) || "");
+  }
+
   function addEpisode(out, id, p, title) {
     var key = videoKey("/video/" + id, p);
     if (out[key]) return;
@@ -38,29 +51,150 @@
     };
   }
 
+  var biliStateCache = null;
+
+  // 从页面状态建立合集 / 分 P 标识索引。新版多 P DOM 的 data-key 常是 cid，
+  // 个别条目还会被站点改写成哈希，无法直接与地址栏的 BV + p 对应。这里以
+  // cid / aid / bvid / 标题反查真实 bvid 与 p，DOM 仅用于确定展示顺序与点击目标。
+  function biliStateInfo() {
+    var st = null;
+    try {
+      if (typeof unsafeWindow === "undefined" || !unsafeWindow) {
+        return { episodes: [], index: null };
+      }
+      st = unsafeWindow.__INITIAL_STATE__;
+    } catch (e) {
+      return { episodes: [], index: null };
+    }
+    var vd = st && st.videoData;
+    if (!vd) return { episodes: [], index: null };
+    var pages = Array.isArray(vd.pages) ? vd.pages : [];
+    var season = vd.ugc_season;
+    var seasonSig = "";
+    if (season && Array.isArray(season.sections)) {
+      seasonSig = String(season.id || "") + ":";
+      for (var s = 0; s < season.sections.length; s++) {
+        var secEps = (season.sections[s] && season.sections[s].episodes) || [];
+        seasonSig += secEps.length + ",";
+      }
+    }
+    var sig = String(vd.bvid || "") + "|" + String(vd.cid || "") + "|" +
+      String(vd.aid || "") + "|" + pages.length + "|" + seasonSig;
+    if (biliStateCache && biliStateCache.sig === sig) return biliStateCache;
+
+    var episodes = [];
+    var byKey = Object.create(null);
+    var index = {
+      byCid: Object.create(null),
+      byAid: Object.create(null),
+      byBvid: Object.create(null),
+      byTitle: Object.create(null)
+    };
+
+    function addStateEpisode(id, p, title, altTitle, cid, aid, mapBvid, mapAid) {
+      if (!id) return null;
+      p = normalizeP(p);
+      var key = videoKey("/video/" + id, p);
+      var rec = byKey[key];
+      if (!rec) {
+        rec = {
+          id: id,
+          p: p,
+          key: key,
+          href: "/video/" + id + (p ? "?p=" + p : ""),
+          title: biliNormTitle(title || altTitle || "")
+        };
+        byKey[key] = rec;
+        episodes.push(rec);
+      }
+      if (cid && !index.byCid[String(cid)]) index.byCid[String(cid)] = rec;
+      if (aid && mapAid && !index.byAid[String(aid)]) index.byAid[String(aid)] = rec;
+      if (mapBvid && !index.byBvid[String(id)]) index.byBvid[String(id)] = rec;
+      var titles = [title, altTitle];
+      for (var t = 0; t < titles.length; t++) {
+        var tk = biliTitleKey(titles[t]);
+        if (tk && !index.byTitle[tk]) index.byTitle[tk] = rec;
+      }
+      return rec;
+    }
+
+    // UGC 合集：每集是独立 BV，data-key 通常已是 bvid，但保留 cid / aid / 标题索引兜底
+    if (season && Array.isArray(season.sections)) {
+      for (var sc = 0; sc < season.sections.length; sc++) {
+        var eps = (season.sections[sc] && season.sections[sc].episodes) || [];
+        for (var ei = 0; ei < eps.length; ei++) {
+          var ep = eps[ei];
+          if (!ep || !ep.bvid) continue;
+          addStateEpisode(ep.bvid, null, ep.title || ep.long_title, ep.long_title,
+            ep.cid, ep.aid, true, true);
+        }
+      }
+    }
+
+    // 多 P 视频：每页共享同一个 bvid，必须用 pg.cid 与 p 区分；多 P 下不写 byBvid /
+    // byAid（否则最后一页会覆盖先前页），改由 cid + 标题定位。
+    var multiPage = pages.length > 1;
+    for (var pi = 0; pi < pages.length; pi++) {
+      var pg = pages[pi];
+      if (!pg || !vd.bvid) continue;
+      addStateEpisode(vd.bvid, pg.page > 1 ? String(pg.page) : null,
+        pg.part || ("P" + pg.page), null, pg.cid, vd.aid, !multiPage, !multiPage);
+    }
+    biliStateCache = { sig: sig, episodes: episodes, index: index };
+    return biliStateCache;
+  }
+
+  function resolvePodItemIdentity(elm, stateIndex) {
+    if (!elm) return { id: null, p: null, title: "" };
+    var title = biliPodItemTitle(elm);
+    var id = elm.getAttribute ? (elm.getAttribute("data-key") || elm.getAttribute("data-bvid")) : null;
+    var p = null;
+    var anchor = null;
+    var fromAnchor = false;
+    if (elm.matches && elm.matches('a[href*="/video/"]')) anchor = elm;
+    else if (elm.querySelector) anchor = elm.querySelector('a[href*="/video/"]');
+    if (anchor) {
+      var href = anchor.getAttribute("href") || "";
+      try {
+        var u = new URL(href, location.origin);
+        var hrefId = videoIdFromPath(u.pathname);
+        if (hrefId) {
+          id = hrefId;
+          p = normalizeP(u.searchParams.get("p"));
+          fromAnchor = true;
+        }
+      } catch (e) { /* ignore */ }
+    }
+    if (!id) return { id: null, p: p, title: title };
+    var raw = String(id).split("?")[0];
+    var stateEp = null;
+    if (stateIndex && !fromAnchor) {
+      stateEp = stateIndex.byCid[raw] || stateIndex.byAid[raw] ||
+        stateIndex.byBvid[raw] || stateIndex.byTitle[biliTitleKey(title)];
+    }
+    if (stateEp) {
+      return { id: stateEp.id, p: stateEp.p, title: title || stateEp.title };
+    }
+    return { id: videoIdFromPath("/video/" + raw) || raw, p: p, title: title };
+  }
+
   // 从侧栏「视频选集」DOM 读取
-  // 策略一：B站选集条目元素（.video-pod__item，data-key = bvid）
+  // 策略一：B站选集条目元素（.video-pod__item / .video-section-list-item）
   // 策略二：合集容器内的链接元素（兼容旧版 DOM）
   function scanDomEpisodes(out) {
     var pod = findBiliPod();
     if (!pod) return;
+    var stateIndex = biliStateInfo().index;
     var items = pod.querySelectorAll(".video-pod__item, .video-section-list-item");
     var seen = 0;
     for (var i = 0; i < items.length; i++) {
       var elm = items[i];
-      var id = elm.getAttribute("data-key") || elm.getAttribute("data-bvid");
-      if (!id) continue;
-      id = videoIdFromPath("/video/" + id) || String(id).split("?")[0];
-      var p = null;
-      var a = elm.querySelector ? elm.querySelector('a[href*="/video/"]') : null;
-      if (a) {
-        try { p = normalizeP(new URLSearchParams(a.search).get("p")); } catch (e) { /* ignore */ }
-      }
-      var key = videoKey("/video/" + id, p);
+      var ident = resolvePodItemIdentity(elm, stateIndex);
+      if (!ident.id) continue;
+      var key = videoKey("/video/" + ident.id, ident.p);
       seen++;
       if (out[key]) continue; // 已收集过：跳过昂贵的 textContent 子树读取
-      var title = (elm.textContent || "").replace(/\s+/g, " ").trim().slice(0, 50);
-      addEpisode(out, id, p, title);
+      addEpisode(out, ident.id, ident.p, ident.title);
     }
     if (seen > 0) return; // 策略一已命中：跳过锚点兜底的全量二次扫描（性能热点）
     var anchors = pod.querySelectorAll('a[href*="/video/"]');
@@ -74,32 +208,17 @@
       if (!aid) continue;
       var ap = null;
       try { ap = normalizeP(u.searchParams.get("p")); } catch (e) { /* ignore */ }
-      var atitle = (anchors[j].textContent || "").replace(/\s+/g, " ").trim().slice(0, 50);
+      var atitle = biliPodItemTitle(anchors[j]);
       addEpisode(out, aid, ap, atitle);
     }
   }
 
   // 从页面数据读取合集/分P（DOM 失效时的兜底数据源）
   function scanInitialStateEpisodes(out) {
-    var st = null;
-    try { st = unsafeWindow.__INITIAL_STATE__; } catch (e) { return; }
-    var vd = st && st.videoData;
-    if (!vd) return;
-    // UGC 合集（space.bilibili.com/.../lists/xxx?type=season 对应的结构）
-    var season = vd.ugc_season;
-    if (season && season.sections) {
-      season.sections.forEach(function (sec) {
-        (sec.episodes || []).forEach(function (ep) {
-          if (!ep || !ep.bvid) return;
-          addEpisode(out, ep.bvid, null, ep.title || ep.long_title || "");
-        });
-      });
+    var episodes = biliStateInfo().episodes;
+    for (var i = 0; i < episodes.length; i++) {
+      addEpisode(out, episodes[i].id, episodes[i].p, episodes[i].title);
     }
-    // 分P
-    (vd.pages || []).forEach(function (pg) {
-      if (!pg) return;
-      addEpisode(out, vd.bvid, pg.page > 1 ? String(pg.page) : null, pg.part || ("P" + pg.page));
-    });
   }
 
   // 汇总选集：DOM 优先（跟随 SPA 实时变化），不足两条时用页面数据兜底
@@ -283,27 +402,25 @@
     }
   }
 
-  // 获取侧栏选集条目元素（新版 B 站为 .video-pod__item，data-key = bvid）
+  // 获取侧栏选集条目元素：新版多 P 的 data-key 可能是 cid / 哈希，统一解析为
+  // 真实的 BV + p，保证与播放顺序、地址栏及点击目标一致
   function getPodItems() {
     var pod = findBiliPod();
     if (!pod) return [];
+    var stateIndex = biliStateInfo().index;
     var els = pod.querySelectorAll(".video-pod__item, .video-section-list-item");
     var out = [];
     for (var i = 0; i < els.length; i++) {
       var elm = els[i];
       if (elm.id === "wb-shuffle-btn") continue;
-      var id = elm.getAttribute("data-key") || elm.getAttribute("data-bvid") || null;
-      var p = null;
-      if (id) {
-        id = videoIdFromPath("/video/" + id) || String(id).split("?")[0];
-      } else {
-        var a = elm.matches && elm.matches('a[href*="/video/"]') ? elm : elm.querySelector('a[href*="/video/"]');
-        if (!a) continue;
-        id = videoIdFromPath((a.getAttribute("href") || "").split("?")[0]);
-        if (!id) continue;
-        try { p = normalizeP(new URLSearchParams(a.search).get("p")); } catch (e) { /* ignore */ }
-      }
-      out.push({ el: elm, id: id, p: p, key: videoKey("/video/" + id, p) });
+      var ident = resolvePodItemIdentity(elm, stateIndex);
+      if (!ident.id) continue;
+      out.push({
+        el: elm,
+        id: ident.id,
+        p: ident.p,
+        key: videoKey("/video/" + ident.id, ident.p)
+      });
     }
     return out;
   }
@@ -354,7 +471,10 @@
     if (fullReload) biliAutoSwitchCount = 0;
     saveBiliSession();
 
-    if (!fullReload && !ep.p) {
+    // 只有拿到真实 BV 号且无分 P 参数时才直接调用 player.reload；多 P 页的
+    // data-key 是 cid，直接作为 bvid 传入会静默失败，交给侧栏点击走站点 SPA。
+    var canReload = !fullReload && !ep.p && /^BV[0-9A-Za-z]+$/.test(String(ep.id || ""));
+    if (canReload) {
       var p = null;
       try { p = unsafeWindow.player; } catch (e) { /* ignore */ }
       if (p && typeof p.reload === "function") {
@@ -371,7 +491,18 @@
       var items = getPodItems();
       var target = null;
       for (var i = 0; i < items.length; i++) {
-        if (items[i].key === ep.key || items[i].id === ep.id) { target = items[i].el; break; }
+        if (items[i].key === ep.key) { target = items[i].el; break; }
+      }
+      if (!target) {
+        for (var j = 0; j < items.length; j++) {
+          if (items[j].id === ep.id &&
+              (items[j].p || null) === (ep.p || null)) { target = items[j].el; break; }
+        }
+      }
+      if (!target) {
+        for (var k = 0; k < items.length; k++) {
+          if (items[k].id === ep.id) { target = items[k].el; break; }
+        }
       }
       if (!target) return false;
       var a = target.matches && target.matches('a[href]') ? target : target.querySelector('a[href]');
@@ -381,6 +512,7 @@
   }
 
   function currentOrderIndex() {
+    if (!biliOrder) return -1;
     var curKey = currentVideoKey();
     for (var i = 0; i < biliOrder.length; i++) {
       if (biliOrder[i].key === curKey) return i;
@@ -389,6 +521,30 @@
     if (curId) {
       for (var j = 0; j < biliOrder.length; j++) {
         if (biliOrder[j].id === curId) return j;
+      }
+    }
+    // 页面状态缺失时用当前激活条目兜底：先按 cid / aid / 标题还原身份，
+    // 再退回 DOM 原始 data-key，避免多 P 或哈希键导致永远匹配不到当前集
+    var active = document.querySelector(
+      ".video-pod__item.active, .video-pod .simple-base-item.active");
+    var activeEl = active && active.closest ? active.closest(".video-pod__item") : null;
+    if (activeEl) {
+      var ident = resolvePodItemIdentity(activeEl, biliStateInfo().index);
+      if (ident.id) {
+        var activeKey = videoKey("/video/" + ident.id, ident.p);
+        for (var a = 0; a < biliOrder.length; a++) {
+          if (biliOrder[a].key === activeKey) return a;
+        }
+        for (var b = 0; b < biliOrder.length; b++) {
+          if (biliOrder[b].id === ident.id &&
+              (biliOrder[b].p || null) === (ident.p || null)) return b;
+        }
+      }
+      var raw = activeEl.getAttribute("data-key") || activeEl.getAttribute("data-bvid");
+      if (raw) {
+        for (var c = 0; c < biliOrder.length; c++) {
+          if (biliOrder[c].id === raw) return c;
+        }
       }
     }
     return -1;

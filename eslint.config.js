@@ -109,6 +109,7 @@ module.exports = [
       "node_modules/**",
       ".venv/**",
       "web-customizer*.user.js",
+      "dev-loaders/**",
       "src/header*.user.js",
       "src/footer.user.js",
       "diagnostic/live/scroll-jump-trace.js",
