@@ -2,6 +2,24 @@
 
 本项目所有版本变更记录。版本号遵循语义化版本，最新条目在最前。
 
+## [2.59.0] - 2026-12-31
+
+验证码 OCR 脚本新增**自动检测图形验证码并自动填充**（默认开启，只填充不提交表单）：
+
+- **自动检测**：在页面加载 / DOM 插入或图片 `src` / `srcset` 变化时防抖扫描，并以 2 秒间隔巡检（仅页面可见时）；扫描 `img`、`canvas`、`role="img"`、内联背景图及带 `captcha` / `verify` / `vcode` / `imgcode` / `checkcode` / `yzm` 类名或 id 的元素。评分综合自身与祖先容器的属性、图片地址 token、邻近文字 / 兄弟节点中的「验证码 / 校验码 / 换一张 / captcha / verification code」等标签、邻近验证码输入框（含 `name=code` 与关联 `<label>` 文本）以及单行验证码尺寸比例（宽 44～520、高 16～180、宽高比 1.1～10）；头像、Logo、图标、横幅、刷新图标、照片等负向词（自身未命中强关键词时）与「不含验证码 / 无需验证码」等否定短语会被排除，非强属性图片须与验证码输入框相邻（DOM 邻居距离 ≤ 2）才允许自动识别。
+- **自动填充**：命中候选且找到可见可编辑输入框后调用本地 PP-OCRv6 模型；置信度 ≥ 70% 且文字非空时，以原生 setter 写入并派发 `input` / `change` 事件，不抢焦点、不自动提交表单；顶部提示「已自动填入验证码：…」并显示置信度与耗时。不覆盖用户手动输入的内容（仅允许覆盖空输入框或本脚本上一次自动填入的值）；低置信度 / 空结果仅提示并跳过自动填入，可点击 OCR 手动确认；每元素最多尝试 2 次、每页最多成功 24 次，避免异常页面反复识别。
+- **刷新重识别与开关**：按图片地址与尺寸、画布 8×8 像素指纹、背景图地址记录已处理结果；验证码刷新（`src` 变化、画布重绘、背景图切换）后自动重新识别并更新输入框。结果面板右上角新增「自动」开关（`role="switch"`），Tampermonkey 菜单新增「🤖 切换自动检测并填充验证码」，偏好写入脚本存储 `wbocr.auto`，默认开启。
+- **验证**：`test/ocr-captcha.test.js` 补充尺寸门限与检测评分矩阵（强属性 / 图片地址 / 祖先容器 / 邻近标签与输入框 / 否定短语 / 图标与刷新图标 / 大图 / 装饰图画布）；无头 Chrome 实测验收验证码页自动填入 `Ab3xK9` 并触发 `input` / `change`、表单提交次数为 0、验证码切换到 `cn.png` 后自动重填 `验证码识别123` 且无新增模型请求、用户输入 `USER` 时不被覆盖、清空后恢复自动填入、菜单与面板开关关闭后停止 / 重新开启后恢复、纯装饰图片与搜索框页面零网络请求；原有手动点选 / 画布 / 背景图 / 拖放 / 上传 / 复制 / 回退测试保持通过。
+
+## [2.58.0] - 2026-12-31
+
+新增独立脚本 **验证码 OCR**（`web-customizer-ocr.user.js`），基于 PaddlePaddle PP-OCRv6_tiny_rec（ModelScope `PaddlePaddle/PP-OCRv6_tiny_rec_onnx`）ONNX 模型在浏览器本地识别验证码文字：
+
+- **本地推理**：通过 `@require` 引入 `onnxruntime-web@1.18.0`（wasm 后端，单线程 SIMD），首次识别经 `GM_xmlhttpRequest` 下载 `ort-wasm-simd.wasm`（无 SIMD 时 `ort-wasm.wasm`）与 `inference.onnx`（ModelScope 主源、HuggingFace 同仓库回退），并在当前站点的 IndexedDB（`wb-ocr-assets`）缓存模型与运行时；推理前按 PaddleOCR `RecResizeImg` 规则缩放至 48 高、BGR 通道、`[-1, 1]` 归一化并右补零到 32 的倍数（320～3200），用内置 6904 字符字典做 CTC 贪心解码，输出文字、置信度与耗时；初始化时临时拦截哨兵 URL 的 `fetch` 直接返回已下载的 wasm 字节，避免受页面 `connect-src` 限制。
+- **选图与输入**：全站可拖拽的 `OCR` 悬浮胶囊（位置与显示偏好记忆）；点击进入选图模式，悬停高亮 `<img>` / `<canvas>` / 带 `background-image` 的元素，`Esc` 取消；跨域图片经 `GM_xmlhttpRequest` 读取原图避免画布污染；支持把图片文件拖到悬浮按钮、脚本菜单「识别剪贴板图片」「选择图片文件识别」；结果面板显示预览、识别文字、置信度与耗时，可一键「复制」或「填入输入框」（用原生 setter 并派发 `input` / `change` 事件兼容受控输入框，优先之前聚焦的输入框，其次同表单 / 相邻区域的验证码输入框），不自动提交表单。
+- **构建与权限**：作为独立目标接入 `build.js`（源码 `src/header-ocr.user.js` + `src/standalone/ocr-captcha.js`，不接入模块化配置框架）；权限为 `GM_getValue` / `GM_setValue` / `GM_registerMenuCommand` / `GM_xmlhttpRequest`（`@connect www.modelscope.cn` / `huggingface.co` / `cdn.jsdelivr.net` / `*`），不申请 `unsafeWindow`；新增 `test/ocr-captcha.test.js` 覆盖输入形状、张量预处理、CTC 解码与背景图 URL 解析；同步开发加载器清单与 README、开发文档。
+- **验证**：`node build.js`、`npm run lint`、`npm run format:check`、`npm run docs:check`、`npm test` 通过；无头 Chrome 注入构建产物验证图片 / 画布 / 背景图 / 拖放 / 文件上传识别、复制与填入、模型源回退、错误态、IndexedDB 二次加载零请求、悬浮球拖拽记忆，以及 `connect-src 'self'` 页面可用；另用 Python onnxruntime 对照验证模型字典与预处理。
+
 ## [2.57.0] - 2026-12-27
 
 抖音合集支持全量接口目录搜索，并修复搜索偶发失效与点击结果跳转独立页面的问题：

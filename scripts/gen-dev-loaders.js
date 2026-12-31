@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 生成 7 个本地开发加载器：保留原脚本的 @name / @namespace / @match / @grant，
+// 生成 8 个本地开发加载器：保留原脚本的 @name / @namespace / @match / @grant，
 // 用 @require file:///... 直接读取工作区最新构建产物，实现刷新页面即更新。
 "use strict";
 
@@ -14,6 +14,7 @@ var OUTPUTS = [
   "web-customizer-bilibili.user.js",
   "web-customizer-douyin.user.js",
   "web-customizer-markdown.user.js",
+  "web-customizer-ocr.user.js",
   "web-customizer-x.user.js",
   "web-customizer-xueqiu.user.js",
   "web-customizer-zhihu.user.js"

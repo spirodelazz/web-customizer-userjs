@@ -1,6 +1,6 @@
 # 参与贡献
 
-感谢愿意改进「网页助手」！这是一个纯文本拼接、零运行时依赖的 Tampermonkey 用户脚本仓库，通用回到顶部脚本与五个平台专版共六个模块化产物由同一份 `src/` 构建，另有独立装配的 Markdown 渲染阅读器脚本（`web-customizer-markdown.user.js`）。
+感谢愿意改进「网页助手」！这是一个纯文本拼接的 Tampermonkey 用户脚本仓库，通用回到顶部脚本与五个平台专版共六个模块化产物由同一份 `src/` 构建，另有独立装配的 Markdown 渲染阅读器脚本（`web-customizer-markdown.user.js`）与验证码 OCR 脚本（`web-customizer-ocr.user.js`，运行时通过 `@require` 引入 onnxruntime-web）。
 
 ## 环境准备
 

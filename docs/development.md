@@ -13,14 +13,14 @@ npm run test:browser   # 浏览器冒烟回归，见下文
 
 | 命令 | 作用 |
 | --- | --- |
-| `node build.js` / `npm run build` | 按 `TARGETS` 拼接 `src/` 生成通用回到顶部与五个平台专版共六个模块化脚本，并将独立 Markdown 渲染阅读器（`STANDALONE_TARGETS`）装配为 `web-customizer-markdown.user.js`，共七个产物并执行全部构建断言 |
+| `node build.js` / `npm run build` | 按 `TARGETS` 拼接 `src/` 生成通用回到顶部与五个平台专版共六个模块化脚本，并将独立脚本（`STANDALONE_TARGETS`）装配为 `web-customizer-markdown.user.js` 与 `web-customizer-ocr.user.js`，共八个产物并执行全部构建断言 |
 | `npm test` | `node --test` 运行 `test/**/*.test.js` 单元测试（纯函数、迁移矩阵、产物声明、版本一致性、调度器） |
 | `npm run test:browser` | 运行 `diagnostic/smoke/` 下 8 个浏览器冒烟脚本（本地夹具 + 真实 DOM 快照 + 视觉几何基线，详见 [diagnostic/README.md](../diagnostic/README.md)） |
 | `npm run lint` | ESLint（源码分片按 ES5、Node 文件按 ES2022 约束） |
 | `npm run format` / `format:check` | Prettier 格式化 / 校验（只覆盖 `build.js`、`scripts/`、`test/`、`diagnostic/run-browser-test.js`、`package.json`） |
 | `npm run version:set -- X.Y.Z` | 同步 `package.json`、`package-lock.json` 与 README 徽章（先校验 CHANGELOG 已有条目） |
 | `npm run docs:gen` / `docs:check` | 重新生成 / 校验 `docs/settings.md` 的模块与设置表 |
-| `npm run dev:loaders` | 根据当前构建产物生成 `dev-loaders/` 下的 7 个本地开发加载器与安装页 |
+| `npm run dev:loaders` | 根据当前构建产物生成 `dev-loaders/` 下的 8 个本地开发加载器与安装页 |
 | `npm run dev:serve` | 生成开发加载器并在 `127.0.0.1:8799` 启动仅服务 `dev-loaders/` 的安装页，首次安装后即可停止 |
 
 CI 会重新构建并校验产物与仓库中的一致（`git diff --exit-code`），随后执行 lint、格式检查、文档模块表检查、单测，以及 Ubuntu + Playwright 下的浏览器冒烟回归（Chromium / Firefox / WebKit 三种内核各跑一遍；本地可用 `WB_SMOKE_BROWSER=firefox` 或 `webkit` 指定内核，默认 Chromium 并优先复用本机 Chrome / Edge）。
@@ -34,7 +34,7 @@ CI 会重新构建并校验产物与仓库中的一致（`git diff --exit-code`�
 实现与限制：
 
 - `scripts/gen-dev-loaders.js` 保留原脚本的 `@name` / `@namespace` / `@match` / `@grant`，移除 `@downloadURL` / `@updateURL`，并通过 `@require file:///绝对路径/xxx.user.js` 直接读取工作区最新构建产物。相同的 `@name` + `@namespace` 让 Tampermonkey 按同一脚本替换安装，脚本身份与存储命名空间保持一致；移除更新地址可避免被 GitHub 正式版自动覆盖。
-- 生成结果位于 `dev-loaders/`，已加入 `.gitignore` 与 ESLint 忽略列表，不要手工编辑。生成器只处理 `OUTPUTS` 中列出的 7 个构建产物；新增脚本时需同步扩展该列表并重新生成、首次安装新加载器。
+- 生成结果位于 `dev-loaders/`，已加入 `.gitignore` 与 ESLint 忽略列表，不要手工编辑。生成器只处理 `OUTPUTS` 中列出的 8 个构建产物；新增脚本时需同步扩展该列表并重新生成、首次安装新加载器。
 - 加载器读取固定的绝对 `file:///` 路径：仓库移动 / 重命名，或脚本头部元数据（`@match` / `@grant` / `@connect` / `@name` 等）变化后，必须重新执行 `npm run dev:loaders` 并让用户重新安装对应加载器。
 - 不要用页面内 `eval` / `new Function` 动态执行本地构建产物：Tampermonkey 默认用户脚本 world 的 CSP 不含 `unsafe-eval`，且还会受站点 CSP / 沙箱模式影响。`@require file:///` 无需动态执行，权限和存储行为与正式脚本一致。
 - 验证加载器确实读取最新构建：向某个根目录构建产物末尾临时追加唯一 `console.log("[WB_DEV_REFRESH_PROBE] ...")`，刷新目标站点临时页，用 `tab.dev.logs({ filter: "WB_DEV_REFRESH_PROBE" })` 只检查刷新后的日志；命中后必须重新执行 `node build.js` 恢复产物，再刷新确认探针消失且脚本仍正常加载。不要把探针留在构建产物中。
@@ -120,7 +120,7 @@ defineModule({
   - `timing.test.js`：`wbDebounce` / `wbThrottle` / `wbRafThrottle` 的合并语义与取消；
   - `version.test.js`：`set-version.js` 纯函数与版本单一来源一致性。
 - **浏览器冒烟**（`diagnostic/smoke/`）：共享几何识别（含知乎新版 UI 问题页 / 用户主页与旧版问题页）、模块生命周期、DOM 变更过滤、界面偏好（主题 / 焦点 / 调试 / 面板保存越界修正）、通用回到顶部与平台专版共存、雪球内容偏移修复、真实 DOM 快照回归（`diagnostic/snapshots/*.json`，用 `diagnostic/live/capture-dom-snapshot.js` 在登录态页面脱敏采集）；需要 Python 3 + `pip install playwright`，本地有 Chrome / Edge 时复用，否则回退 Playwright 自带 Chromium，可用 `WB_SMOKE_BROWSER=firefox|webkit` 切换内核。断言收集 / 汇总 / `wait_for` 与按域名注入对应脚本的公共逻辑统一在 `diagnostic/_harness.py`（`make_checker` / `summary` / `wait_for` / `script_path_for_host`）。脚本清单与说明见 [diagnostic/README.md](../diagnostic/README.md)。
-- **质量门禁**：`npm run lint`（ESLint，按分片自动收集跨分片声明与 CSS 常量）、`npm run lint:py`（ruff，配置见 `pyproject.toml`，历史 `diagnostic/archive/` 不纳入）、`npm run test:coverage`（Node 内置覆盖率，行覆盖率阈值 80%）；覆盖率只统计能被 Node 直接 `require` 的纯模块（`util.js` / `timing.js` / `bili-util.js` / `xueqiu-util.js` / `module-specs.js` / `set-version.js`），VM 中运行的构建产物由浏览器冒烟回归覆盖，二者不可互相替代。CI 在浏览器冒烟 job 额外执行 `python -m compileall -q diagnostic`。
+- **质量门禁**：`npm run lint`（ESLint，按分片自动收集跨分片声明与 CSS 常量）、`npm run lint:py`（ruff，配置见 `pyproject.toml`，历史 `diagnostic/archive/` 不纳入）、`npm run test:coverage`（Node 内置覆盖率，行覆盖率阈值 80%）；覆盖率只统计能被 Node 直接 `require` 的纯模块（`util.js` / `timing.js` / `bili-util.js` / `xueqiu-util.js` / `module-specs.js` / `set-version.js`），VM 中运行的构建产物由浏览器冒烟回归覆盖，二者不可互相替代；独立验证码 OCR 脚本（`src/standalone/ocr-captcha.js`）的纯函数由 `ocr-captcha.test.js` 覆盖，界面与 WASM 推理流程由浏览器验证，整文件因包含大量 DOM / 运行时逻辑从 Node 覆盖率中排除。CI 在浏览器冒烟 job 额外执行 `python -m compileall -q diagnostic`。
 - 修改页面选择器或模块行为时，优先在对应冒烟脚本补一条本地夹具断言，避免依赖线上页面（真实站点脚本放在 `diagnostic/live/`，一次性排查脚本放在 `diagnostic/archive/`）。
 
 ## 项目结构
@@ -180,7 +180,7 @@ web-customizer-userjs/
 ├── scripts/
 │   ├── release-notes.js             从 CHANGELOG 抽取当前版本说明（Release workflow 用）
 │   ├── set-version.js               版本号唯一来源入口：同步 package.json / lock / README 徽章并校验 CHANGELOG
-│   ├── gen-dev-loaders.js           生成 dev-loaders/ 下的 7 个 @require 本地开发加载器与安装页
+│   ├── gen-dev-loaders.js           生成 dev-loaders/ 下的 8 个 @require 本地开发加载器与安装页
 │   ├── dev-serve.js                 仅服务 dev-loaders/ 的本地安装页静态服务器
 │   ├── module-docs.js               模块总览 / 设置表生成逻辑（build.js 与 docs:gen 共用）
 │   ├── module-specs.js              构建期模块声明校验（不进产物，build.js 与单测共用）

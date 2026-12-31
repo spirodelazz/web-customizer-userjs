@@ -7,6 +7,7 @@
 //   web-customizer-douyin.user.js     抖音专版：douyinWide
 //   web-customizer-zhihu.user.js      知乎专版：zhihuWide
 //   web-customizer-markdown.user.js   独立脚本：Markdown 渲染阅读器（不接入模块化框架，单文件主体直接装配）
+//   web-customizer-ocr.user.js        独立脚本：验证码 OCR（PP-OCRv6_tiny_rec ONNX 本地推理）
 // 所有源文件共享同一个 IIFE 作用域（无模块系统），构建只做文本拼接：
 // 改了 src/ 之后运行 `node build.js` 重新生成全部产物，产物需一并提交。
 // 拼接前后做一遍断言（元数据位置、分片自洽、顶层声明不重名、样式表 id 不重复、
@@ -205,6 +206,13 @@ var STANDALONE_TARGETS = [
     header: "src/header-markdown.user.js",
     part: "src/standalone/markdown-reader.js",
     needsUnsafeWindow: true
+  },
+  {
+    id: "ocr",
+    out: "web-customizer-ocr.user.js",
+    header: "src/header-ocr.user.js",
+    part: "src/standalone/ocr-captcha.js",
+    needsUnsafeWindow: false
   }
 ];
 
