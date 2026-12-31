@@ -391,7 +391,6 @@
   let memoryAssets = Object.create(null);
   let ocrSession = null;
   let sessionPromise = null;
-  let ocrRuntime = null;
 
   function getOrt() {
     try {
@@ -477,16 +476,16 @@
       }
       const simd = wasmSimdSupported();
       const wasmName = simd ? "ort-wasm-simd.wasm" : "ort-wasm.wasm";
-      if (onStatus) onStatus({ text: "加载推理运行时（ORT " + ORT_VERSION + "）", percent: null });
-      const wasmBuf = await loadAsset(
-        "ort:" + ORT_VERSION + ":" + wasmName,
-        [ORT_DIST + wasmName],
-        "推理运行时",
-        onStatus
-      );
+      if (onStatus) {
+        onStatus({ text: "加载推理运行时与识别模型（首次约 15 MB，之后走本地缓存）", percent: null });
+      }
+      const downloads = await Promise.all([
+        loadAsset("ort:" + ORT_VERSION + ":" + wasmName, [ORT_DIST + wasmName], "推理运行时", onStatus),
+        loadAsset(MODEL_CACHE_KEY, MODEL_URLS, "识别模型", onStatus)
+      ]);
+      const wasmBuf = downloads[0];
+      const modelBuf = downloads[1];
       if (!isWasmBinary(wasmBuf)) throw new Error("推理运行时文件不是合法的 WebAssembly");
-      if (onStatus) onStatus({ text: "加载 " + MODEL_SOURCE + " 模型（约 4.3 MB）", percent: null });
-      const modelBuf = await loadAsset(MODEL_CACHE_KEY, MODEL_URLS, "识别模型", onStatus);
       if (modelBuf.byteLength < 1000000) throw new Error("OCR 模型文件大小异常");
 
       O.env.wasm.numThreads = 1;
@@ -617,9 +616,9 @@
     return null;
   }
 
-  function isCandidateVisible(c) {
+  function isCandidateVisible(c, rect) {
     try {
-      const r = c.el.getBoundingClientRect();
+      const r = rect || c.el.getBoundingClientRect();
       if (r.width < 8 || r.height < 8) return false;
       if (r.bottom <= 0 || r.right <= 0) return false;
       if (r.top >= window.innerHeight || r.left >= window.innerWidth) return false;
@@ -784,10 +783,19 @@
     }
     if (crossOrigin) {
       try {
+        // 站点已配置 CORS 时，已加载的 <img> 本身可直接读取像素，无需再下载一遍
+        const probe = createCanvas(1, 1).getContext("2d");
+        probe.drawImage(img, 0, 0, 1, 1);
+        probe.getImageData(0, 0, 1, 1);
+        return { source: img, width: img.naturalWidth, height: img.naturalHeight, release: function () {} };
+      } catch (e) {
+        /* 画布被跨域内容污染：改走 GM 下载，绕过页面跨域限制 */
+      }
+      try {
         const blob = await blobFromUrl(src);
         return await loadImageFromBlob(blob);
       } catch (e) {
-        /* 回退直接绘制：站点已配置 CORS 时仍可读取 */
+        /* 下载失败时回退直接绘制：站点已配置 CORS 时仍可读取 */
       }
     }
     return { source: img, width: img.naturalWidth, height: img.naturalHeight, release: function () {} };
@@ -885,7 +893,7 @@
       );
       if (el.labels && el.labels.length) {
         for (let i = 0; i < el.labels.length; i++) {
-          parts.push(String((el.labels[i].innerText || el.labels[i].textContent || "").trim()));
+          parts.push(String((el.labels[i].textContent || el.labels[i].innerText || "").trim()));
         }
       }
     } catch (e) {
@@ -1004,10 +1012,19 @@
    * ============================================================ */
   const autoStates = new WeakMap();
   const autoFilledInputs = new WeakMap();
+  const canvasFpCache = new WeakMap();
+  const imgKeyCache = new WeakMap();
+  const CANVAS_FP_TTL = 800;
+  const AUTO_POLL_BASE = 2000;
+  const AUTO_POLL_MAX = 30000;
+  const AUTO_POLL_MAX_SEEN = 8000;
   let autoEnabled = true;
   let autoTimer = 0;
+  let autoPollTimer = 0;
   let autoObserver = null;
-  let autoInterval = 0;
+  let autoPageWatchBound = false;
+  let autoIdleScans = 0;
+  let autoSawCandidate = false;
   let autoRuns = 0;
   let autoAttempts = 0;
 
@@ -1021,14 +1038,51 @@
     return h.toString(16);
   }
 
+  // 超长 URL（尤其是 data: 图片）只取长度和首尾片段做哈希，避免每次扫描都遍历整段 base64
+  function hashUrlKey(url) {
+    const s = String(url || "");
+    if (s.length > 256) return s.length + ":" + hashText(s.slice(0, 64) + "|" + s.slice(-64));
+    return hashText(s);
+  }
+
+  function createScanCache() {
+    return {
+      editables: null,
+      editableDescs: new Map(),
+      texts: new Map(),
+      attrs: new Map(),
+      chains: new Map()
+    };
+  }
+
+  function describeEditableCached(scan, el) {
+    let d = scan.editableDescs.get(el);
+    if (d === undefined) {
+      d = describeEditable(el);
+      scan.editableDescs.set(el, d);
+    }
+    return d;
+  }
+
+  // 使用 textContent 而非 innerText：后者在 DOM 刚变动或加载中会强制同步布局
   function normalizedText(node) {
     try {
-      return String((node && (node.innerText || node.textContent)) || "")
+      return String((node && node.textContent) || "")
         .replace(/\s+/g, " ")
         .trim();
     } catch (e) {
       return "";
     }
+  }
+
+  function normalizedTextCached(scan, node) {
+    if (!node) return "";
+    let t = scan.texts.get(node);
+    if (t === undefined) {
+      t = normalizedText(node);
+      scan.texts.set(node, t);
+    }
+    return t;
   }
 
   function directTextOf(el) {
@@ -1044,7 +1098,7 @@
     return out.replace(/\s+/g, " ").trim();
   }
 
-  function siblingTextOf(el) {
+  function siblingTextOf(el, scan) {
     const parts = [];
     try {
       const siblings = [];
@@ -1065,7 +1119,7 @@
       for (let i = 0; i < siblings.length; i++) {
         const tag = siblings[i].tagName;
         if (tag === "IMG" || tag === "CANVAS" || tag === "SCRIPT" || tag === "STYLE" || tag === "INPUT") continue;
-        const t = normalizedText(siblings[i]);
+        const t = scan ? normalizedTextCached(scan, siblings[i]) : normalizedText(siblings[i]);
         if (t && t.length <= 160) parts.push(t);
       }
     } catch (e) {
@@ -1074,17 +1128,17 @@
     return parts.join(" ");
   }
 
-  function labelContextFor(el) {
+  function labelContextFor(el, scan) {
     let close = "";
     let far = "";
     const parent = el.parentElement;
     if (parent && parent !== document.body && parent !== document.documentElement) {
-      close += " " + directTextOf(parent) + " " + siblingTextOf(el);
-      const pt = normalizedText(parent);
+      close += " " + directTextOf(parent) + " " + siblingTextOf(el, scan);
+      const pt = scan ? normalizedTextCached(scan, parent) : normalizedText(parent);
       if (pt && pt.length <= 200 && parent.childElementCount <= 14) close += " " + pt;
       const gp = parent.parentElement;
       if (gp && gp !== document.body && gp !== document.documentElement) {
-        const gt = normalizedText(gp);
+        const gt = scan ? normalizedTextCached(scan, gp) : normalizedText(gp);
         if (gt && gt.length <= 400 && gp.childElementCount <= 24) far += " " + gt;
       }
     }
@@ -1121,32 +1175,55 @@
     return parts.join(" ");
   }
 
-  function editableScopeInfo(el) {
+  function elementAttrCached(scan, el) {
+    let a = scan.attrs.get(el);
+    if (a === undefined) {
+      a = elementAttrText(el);
+      scan.attrs.set(el, a);
+    }
+    return a;
+  }
+
+  // 一次扫描内共享全页可编辑元素列表，避免每个候选重复对祖先子树做 querySelectorAll
+  function editableScopeInfo(el, scan) {
+    let all = scan.editables;
+    if (!all) {
+      all = collectEditables(document);
+      scan.editables = all;
+    }
+    if (!all.length) return { scope: null, list: all, depth: 99 };
     let scope = el.parentElement;
     let depth = 0;
     while (scope && scope !== document.body && scope !== document.documentElement && depth < 6) {
-      const list = collectEditables(scope);
+      const list = [];
+      for (let i = 0; i < all.length; i++) {
+        if (all[i] !== scope && scope.contains(all[i])) list.push(all[i]);
+      }
       if (list.length) return { scope: scope, list: list, depth: depth };
       scope = scope.parentElement;
       depth++;
     }
-    return { scope: null, list: collectEditables(document), depth: 99 };
+    return { scope: null, list: all, depth: 99 };
+  }
+
+  function ancestorChainOf(scan, node) {
+    let chain = scan.chains.get(node);
+    if (!chain) {
+      chain = [];
+      let cur = node;
+      while (cur) {
+        chain.push(cur);
+        cur = cur.parentElement;
+      }
+      scan.chains.set(node, chain);
+    }
+    return chain;
   }
 
   // 两个节点在 DOM 树中的邻居距离：同父相邻为 1，隔一个兄弟为 2，跨一层包装通常为 2~3
-  function neighborDistance(a, b) {
-    const chainA = [];
-    let cur = a;
-    while (cur) {
-      chainA.push(cur);
-      cur = cur.parentElement;
-    }
-    const chainB = [];
-    cur = b;
-    while (cur) {
-      chainB.push(cur);
-      cur = cur.parentElement;
-    }
+  function neighborDistance(a, b, scan) {
+    const chainA = ancestorChainOf(scan, a);
+    const chainB = ancestorChainOf(scan, b);
     let i = chainA.length - 1;
     let j = chainB.length - 1;
     while (i >= 0 && j >= 0 && chainA[i] === chainB[j]) {
@@ -1163,31 +1240,33 @@
     return i + j + Math.abs(ia - ib);
   }
 
-  function candidateDetectionInfo(el, cand, rect) {
+  function candidateDetectionInfo(el, cand, rect, scan) {
     let src = "";
     if (cand.kind === "img") src = el.currentSrc || el.src || "";
     else if (cand.kind === "bg") src = cand.url || "";
-    const ctx = editableScopeInfo(el);
+    const ctx = editableScopeInfo(el, scan);
     let inputText = "";
-    for (let i = 0; i < ctx.list.length && i < 12; i++) inputText += " " + describeEditable(ctx.list[i]);
-    const labels = labelContextFor(el);
+    for (let i = 0; i < ctx.list.length && i < 12; i++) {
+      inputText += " " + describeEditableCached(scan, ctx.list[i]);
+    }
+    const labels = labelContextFor(el, scan);
     const proximity = ctx.scope ? (ctx.depth === 0 ? 3 : ctx.depth === 1 ? 2 : ctx.depth <= 3 ? 1 : 0) : 0;
     const inputMatch = CAPTCHA_ATTR_RE.test(inputText) || CAPTCHA_CODE_INPUT_RE.test(inputText);
     let nearest = 99;
     for (let j = 0; j < ctx.list.length; j++) {
-      const desc = describeEditable(ctx.list[j]);
+      const desc = describeEditableCached(scan, ctx.list[j]);
       if (!CAPTCHA_ATTR_RE.test(desc) && !CAPTCHA_CODE_INPUT_RE.test(desc)) continue;
-      const dist = neighborDistance(el, ctx.list[j]);
+      const dist = neighborDistance(el, ctx.list[j], scan);
       if (dist < nearest) nearest = dist;
     }
     let ancestorAttrText = "";
     try {
       const parent = el.parentElement;
       if (parent && parent !== document.body && parent !== document.documentElement) {
-        ancestorAttrText += " " + elementAttrText(parent);
+        ancestorAttrText += " " + elementAttrCached(scan, parent);
         const gp = parent.parentElement;
         if (gp && gp !== document.body && gp !== document.documentElement) {
-          ancestorAttrText += " " + elementAttrText(gp);
+          ancestorAttrText += " " + elementAttrCached(scan, gp);
         }
       }
     } catch (e) {
@@ -1197,7 +1276,7 @@
       width: rect.width,
       height: rect.height,
       tag: el.tagName,
-      attrText: elementAttrText(el),
+      attrText: elementAttrCached(scan, el),
       ancestorAttrText: ancestorAttrText.trim(),
       src: src,
       labelText: (labels.close + " " + labels.far).trim(),
@@ -1210,6 +1289,17 @@
   }
 
   function canvasFingerprint(canvas) {
+    const now = Date.now();
+    const cached = canvasFpCache.get(canvas);
+    if (
+      cached &&
+      cached.w === canvas.width &&
+      cached.h === canvas.height &&
+      now - cached.ts < CANVAS_FP_TTL
+    ) {
+      return cached.key;
+    }
+    let key;
     try {
       const c = createCanvas(8, 8);
       const ctx = c.getContext("2d", { willReadFrequently: true });
@@ -1225,17 +1315,26 @@
         h = Math.imul(h, 16777619) >>> 0;
         sum = (sum + d[i] + d[i + 1] * 3 + d[i + 2] * 7) >>> 0;
       }
-      return canvas.width + "x" + canvas.height + ":" + h.toString(16) + ":" + sum.toString(16);
+      key = canvas.width + "x" + canvas.height + ":" + h.toString(16) + ":" + sum.toString(16);
     } catch (e) {
-      return canvas.width + "x" + canvas.height + ":tainted";
+      key = canvas.width + "x" + canvas.height + ":tainted";
     }
+    canvasFpCache.set(canvas, { w: canvas.width, h: canvas.height, ts: now, key: key });
+    return key;
   }
 
   function candidateKey(cand) {
     if (cand.kind === "canvas") return "canvas:" + canvasFingerprint(cand.el);
     if (cand.kind === "img") {
       const img = cand.el;
-      return "img:" + (img.naturalWidth || 0) + "x" + (img.naturalHeight || 0) + ":" + hashText(img.currentSrc || img.src || "");
+      const w = img.naturalWidth || 0;
+      const h = img.naturalHeight || 0;
+      const src = img.currentSrc || img.src || "";
+      const cached = imgKeyCache.get(img);
+      if (cached && cached.src === src && cached.w === w && cached.h === h) return cached.key;
+      const key = "img:" + w + "x" + h + ":" + hashUrlKey(src);
+      imgKeyCache.set(img, { src: src, w: w, h: h, key: key });
+      return key;
     }
     let w = 0;
     let h = 0;
@@ -1246,12 +1345,12 @@
     } catch (e) {
       /* 忽略 */
     }
-    return "bg:" + hashText(cand.url || "") + ":" + w + "x" + h;
+    return "bg:" + hashUrlKey(cand.url || "") + ":" + w + "x" + h;
   }
 
   function detectCaptchaCandidates() {
     const selector =
-      "img, canvas, [role='img'], [style*='background'], " +
+      "img, canvas, [role='img'], [style*='url('], [style*='URL('], " +
       "[class*='captcha' i], [id*='captcha' i], [class*='verify' i], [id*='verify' i], " +
       "[class*='vcode' i], [id*='vcode' i], [class*='imgcode' i], [id*='imgcode' i], " +
       "[class*='checkcode' i], [id*='checkcode' i], [class*='yzm' i], [id*='yzm' i]";
@@ -1262,23 +1361,25 @@
       nodes = [];
     }
     const out = [];
-    const seen = [];
+    const seen = new Set();
+    const scan = createScanCache();
     const host = document.getElementById(HOST_ID);
     for (let i = 0; i < nodes.length; i++) {
       const el = nodes[i];
       if (!el || el.id === HOST_ID || (host && host.contains && host.contains(el))) continue;
-      if (seen.indexOf(el) !== -1) continue;
-      seen.push(el);
+      if (seen.has(el)) continue;
+      seen.add(el);
       const cand = candidateOf(el);
-      if (!cand || !isCandidateVisible(cand)) continue;
+      if (!cand) continue;
       let rect;
       try {
         rect = el.getBoundingClientRect();
       } catch (e) {
         continue;
       }
+      if (!isCandidateVisible(cand, rect)) continue;
       if (!captchaSizeLooksValid(rect.width, rect.height)) continue;
-      const info = candidateDetectionInfo(el, cand, rect);
+      const info = candidateDetectionInfo(el, cand, rect, scan);
       const result = scoreCaptchaCandidate(info);
       if (!result.auto) continue;
       out.push({ cand: cand, el: el, score: result.score, order: i });
@@ -1301,6 +1402,31 @@
     );
   }
 
+  function autoPollDelay() {
+    if (autoIdleScans <= 2) return AUTO_POLL_BASE;
+    const steps = Math.min(4, autoIdleScans - 2);
+    const maxDelay = autoSawCandidate ? AUTO_POLL_MAX_SEEN : AUTO_POLL_MAX;
+    return Math.min(maxDelay, AUTO_POLL_BASE * Math.pow(2, steps));
+  }
+
+  function scheduleAutoPoll(delay) {
+    if (!autoEnabled) return;
+    if (autoPollTimer) return;
+    autoPollTimer = setTimeout(
+      function () {
+        autoPollTimer = 0;
+        if (!autoEnabled) return;
+        try {
+          if (document.visibilityState === "hidden") return;
+        } catch (e) {
+          /* 忽略 */
+        }
+        scheduleAutoScan(0);
+      },
+      typeof delay === "number" ? delay : AUTO_POLL_BASE
+    );
+  }
+
   function inputAllowsAutoFill(input) {
     if (!input || !input.isConnected || !isEditableElement(input) || !isVisibleElement(input)) return false;
     const val = editableValue(input).trim();
@@ -1310,8 +1436,11 @@
   }
 
   function autoScan() {
-    if (!autoEnabled || state.picking || state.busy) return;
-    if (!ui && !ensureUI()) return;
+    if (!autoEnabled) return;
+    if (state.picking || state.busy) {
+      scheduleAutoPoll(AUTO_POLL_BASE);
+      return;
+    }
     try {
       if (document.visibilityState === "hidden") return;
     } catch (e) {
@@ -1324,6 +1453,7 @@
     } catch (e) {
       candidates = [];
     }
+    if (candidates.length) autoSawCandidate = true;
     for (let i = 0; i < candidates.length; i++) {
       const item = candidates[i];
       const key = candidateKey(item.cand);
@@ -1349,9 +1479,12 @@
       }
       if (!input || !input.isConnected || !isEditableElement(input) || !isVisibleElement(input)) continue;
       if (!inputAllowsAutoFill(input)) continue;
+      autoIdleScans = 0;
       runAutoOcr(item, st, input);
       return;
     }
+    autoIdleScans++;
+    scheduleAutoPoll(autoPollDelay());
   }
 
   /* ============================================================
@@ -1414,7 +1547,7 @@
 .ocr-highlight {
   position: fixed; display: none; pointer-events: none; border: 2px solid #2563eb; border-radius: 6px;
   background: rgba(37, 99, 235, .16);
-  box-shadow: 0 0 0 9999px rgba(15, 23, 42, .1), inset 0 0 0 1px rgba(255, 255, 255, .65);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .65);
   z-index: 2147483645;
 }
 .ocr-highlight.show { display: block; }
@@ -1543,6 +1676,8 @@
   let pickRaf = 0;
   let pickPoint = null;
   let hoveredCandidate = null;
+  let highlightKey = "";
+  let idleUiScheduled = false;
 
   function ensureUI() {
     if (ui && ui.host && ui.host.isConnected) return ui;
@@ -1579,11 +1714,27 @@
       closeBtn: root.querySelector('[data-act="close"]'),
       fileInput: root.querySelector(".ocr-file")
     };
+    highlightKey = "";
     bindUI();
     applyFabVisibility();
     restorePosition();
     updateAutoToggle();
     return ui;
+  }
+
+  // 把整套 Shadow DOM 的创建推迟到首屏渲染后的空闲时间；用户操作或检测到候选时会立即创建
+  function scheduleIdleUI() {
+    if (ui || idleUiScheduled) return;
+    idleUiScheduled = true;
+    const create = function () {
+      if (ui) return;
+      if (ensureUI()) updateAutoToggle();
+    };
+    if (typeof requestIdleCallback === "function") {
+      requestIdleCallback(create, { timeout: 1500 });
+    } else {
+      setTimeout(create, 300);
+    }
   }
 
   function applyFabVisibility() {
@@ -1628,7 +1779,7 @@
   function showHint(text, opts) {
     if (!ensureUI()) return;
     clearTimeout(hintTimer);
-    ui.hint.textContent = text;
+    if (ui.hint.textContent !== text) ui.hint.textContent = text;
     ui.hint.classList.add("show");
     if (!opts || !opts.sticky) {
       hintTimer = setTimeout(function () {
@@ -1656,9 +1807,13 @@
     ensureUI();
     updateAutoToggle();
     if (autoEnabled) {
-      showHint("自动检测并填充已开启", { ms: 1800 });
+      autoIdleScans = 0;
+      autoSawCandidate = false;
+      startAutoWatch();
       scheduleAutoScan(300);
+      showHint("自动检测并填充已开启", { ms: 1800 });
     } else {
+      stopAutoWatch();
       showHint("自动检测并填充已关闭", { ms: 1800 });
     }
   }
@@ -1749,37 +1904,52 @@
   }
 
   function startAutoWatch() {
-    if (autoObserver || autoInterval) return;
-    try {
-      autoObserver = new MutationObserver(function () {
-        if (!autoEnabled) return;
-        scheduleAutoScan(650);
-      });
-      autoObserver.observe(document.documentElement || document, {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: ["src", "srcset"]
-      });
-    } catch (e) {
-      autoObserver = null;
-    }
-    autoInterval = setInterval(function () {
-      if (!autoEnabled) return;
+    if (!autoEnabled) return;
+    if (!autoObserver) {
       try {
-        if (document.visibilityState === "hidden") return;
+        autoObserver = new MutationObserver(function () {
+          if (!autoEnabled) return;
+          scheduleAutoScan(650);
+        });
+        autoObserver.observe(document.documentElement || document, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ["src", "srcset"]
+        });
+      } catch (e) {
+        autoObserver = null;
+      }
+    }
+    if (!autoPageWatchBound) {
+      autoPageWatchBound = true;
+      document.addEventListener("visibilitychange", function () {
+        if (autoEnabled && document.visibilityState === "visible") scheduleAutoScan(400);
+      });
+      window.addEventListener("load", function () {
+        if (autoEnabled) scheduleAutoScan(500);
+      });
+    }
+    scheduleAutoScan(700);
+  }
+
+  function stopAutoWatch() {
+    if (autoObserver) {
+      try {
+        autoObserver.disconnect();
       } catch (e) {
         /* 忽略 */
       }
-      scheduleAutoScan(0);
-    }, 2000);
-    document.addEventListener("visibilitychange", function () {
-      if (autoEnabled && document.visibilityState === "visible") scheduleAutoScan(400);
-    });
-    window.addEventListener("load", function () {
-      if (autoEnabled) scheduleAutoScan(500);
-    });
-    scheduleAutoScan(700);
+      autoObserver = null;
+    }
+    if (autoPollTimer) {
+      clearTimeout(autoPollTimer);
+      autoPollTimer = 0;
+    }
+    if (autoTimer) {
+      clearTimeout(autoTimer);
+      autoTimer = 0;
+    }
   }
 
   function setStatus(text, percent) {
@@ -1937,17 +2107,28 @@
   function positionHighlight(c) {
     if (!ui) return;
     if (!c) {
-      ui.highlight.classList.remove("show");
+      if (highlightKey !== "") {
+        highlightKey = "";
+        ui.highlight.classList.remove("show");
+      }
       return;
     }
     try {
       const r = c.el.getBoundingClientRect();
-      ui.highlight.style.left = Math.round(r.left) + "px";
-      ui.highlight.style.top = Math.round(r.top) + "px";
-      ui.highlight.style.width = Math.max(1, Math.round(r.width)) + "px";
-      ui.highlight.style.height = Math.max(1, Math.round(r.height)) + "px";
+      const left = Math.round(r.left);
+      const top = Math.round(r.top);
+      const width = Math.max(1, Math.round(r.width));
+      const height = Math.max(1, Math.round(r.height));
+      const key = left + "," + top + "," + width + "," + height + "," + (c.kind || "");
+      if (key === highlightKey) return;
+      highlightKey = key;
+      ui.highlight.style.left = left + "px";
+      ui.highlight.style.top = top + "px";
+      ui.highlight.style.width = width + "px";
+      ui.highlight.style.height = height + "px";
       ui.highlight.classList.add("show");
     } catch (e) {
+      highlightKey = "";
       ui.highlight.classList.remove("show");
     }
   }
@@ -2049,7 +2230,7 @@
     setPickingCursor(false);
     if (ui) {
       ui.fab.classList.remove("active");
-      ui.highlight.classList.remove("show");
+      positionHighlight(null);
     }
     hideHint();
     document.removeEventListener("mousemove", onPickMove, true);
@@ -2377,9 +2558,8 @@
       true
     );
     function boot() {
-      ensureUI();
-      updateAutoToggle();
       startAutoWatch();
+      scheduleIdleUI();
     }
     if (document.readyState === "loading") {
       document.addEventListener("DOMContentLoaded", boot, { once: true });
