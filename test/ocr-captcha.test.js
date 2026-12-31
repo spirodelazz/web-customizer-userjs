@@ -284,3 +284,189 @@ test("scoreCaptchaCandidate：强信号 + 邻近上下文才允许自动识别",
   });
   assert.equal(r.auto, true);
 });
+
+test("decodeCtc 约束解码：字符集白名单屏蔽非法字符", () => {
+  // dict "a1中" → 类别：0 blank、1 a、2 1、3 中、4 空格
+  const T = 2;
+  const C = 5;
+  const logits = new Float32Array(T * C);
+  function put(t, c, p) {
+    logits[t * C + c] = p;
+  }
+  // t0: 中 0.55, 1 0.35, blank 0.05，其余 0.03/0.02
+  put(0, 0, 0.05);
+  put(0, 1, 0.02);
+  put(0, 2, 0.35);
+  put(0, 3, 0.55);
+  put(0, 4, 0.03);
+  // t1: 中 0.5, 1 0.4, blank 0.05，其余 0.03/0.02
+  put(1, 0, 0.05);
+  put(1, 1, 0.02);
+  put(1, 2, 0.4);
+  put(1, 3, 0.5);
+  put(1, 4, 0.03);
+
+  const plain = ocr.decodeCtc(logits, [1, T, C], "a1中");
+  assert.equal(plain.text, "中");
+  assert.ok(Math.abs(plain.score - 0.55) < 1e-6);
+
+  const digits = ocr.decodeCtc(logits, [1, T, C], "a1中", { charset: "digits" });
+  assert.equal(digits.text, "1");
+  assert.ok(Math.abs(digits.score - 0.35) < 1e-6);
+  assert.equal(digits.tokens, 1);
+
+  const empty = ocr.decodeCtc(logits, [1, T, C], "a1中", { charset: "xyz" });
+  assert.deepEqual(empty, { text: "", score: 0, tokens: 0 });
+});
+
+test("decodeCtc 约束解码：alnumLower 折叠大小写，自定义字符集生效", () => {
+  // dict "Ab" → 类别：0 blank、1 A、2 b、3 空格
+  const T = 3;
+  const C = 4;
+  const logits = new Float32Array(T * C);
+  function put(t, c, p) {
+    logits[t * C + c] = p;
+  }
+  put(0, 0, 0.15);
+  put(0, 1, 0.7);
+  put(0, 2, 0.1);
+  put(0, 3, 0.05);
+  put(1, 0, 0.8);
+  put(1, 1, 0.1);
+  put(1, 2, 0.05);
+  put(1, 3, 0.05);
+  put(2, 0, 0.05);
+  put(2, 1, 0.6);
+  put(2, 2, 0.3);
+  put(2, 3, 0.05);
+
+  const lower = ocr.decodeCtc(logits, [1, T, C], "Ab", { charset: "alnumLower" });
+  assert.equal(lower.text, "aa");
+  assert.ok(Math.abs(lower.score - (0.7 + 0.6) / 2) < 1e-6);
+
+  const raw = ocr.decodeCtc(logits, [1, T, C], "Ab");
+  assert.equal(raw.text, "AA");
+
+  const custom = ocr.decodeCtc(logits, [1, T, C], "Ab", { charset: "b" });
+  assert.equal(custom.text, "b");
+  assert.ok(Math.abs(custom.score - 0.3) < 1e-6);
+});
+
+test("decodeCtc 约束解码：CTC beam search 支持长度约束与置信度对齐", () => {
+  // dict "ab" → 类别：0 blank、1 a、2 b、3 空格
+  const T = 3;
+  const C = 4;
+  const logits = new Float32Array(T * C);
+  for (let t = 0; t < T; t++) {
+    logits[t * C + 0] = t === 2 ? 0.9 : 0.05;
+    logits[t * C + 1] = t === 2 ? 0.05 : 0.5;
+    logits[t * C + 2] = t === 2 ? 0.05 : 0.45;
+    logits[t * C + 3] = 0;
+  }
+  const greedy = ocr.decodeCtc(logits, [1, T, C], "ab");
+  assert.equal(greedy.text, "a");
+  assert.ok(Math.abs(greedy.score - 0.5) < 1e-6);
+
+  const beam = ocr.decodeCtc(logits, [1, T, C], "ab", { charset: "ab", length: 2, beamWidth: 5 });
+  assert.equal(beam.text.length, 2);
+  assert.match(beam.text, /^[ab]{2}$/);
+  assert.equal(beam.tokens, 2);
+  assert.ok(beam.score > 0 && beam.score <= 1);
+
+  const noMatch = ocr.decodeCtc(logits, [1, T, C], "ab", { charset: "xyz" });
+  assert.deepEqual(noMatch, { text: "", score: 0, tokens: 0 });
+});
+
+test("evaluateArithmetic：本地计算 3+5=? 类验证码", () => {
+  assert.equal(ocr.evaluateArithmetic("3+5=?").result, "8");
+  assert.equal(ocr.evaluateArithmetic("12-4=?").result, "8");
+  assert.equal(ocr.evaluateArithmetic("6×7＝？").result, "42");
+  assert.equal(ocr.evaluateArithmetic("8÷2=?").result, "4");
+  assert.equal(ocr.evaluateArithmetic("2+3*4=?").result, "14");
+  assert.equal(ocr.evaluateArithmetic("７＋８＝？").result, "15");
+  assert.equal(ocr.evaluateArithmetic("1.5+2.5=?").result, "4");
+  assert.equal(ocr.evaluateArithmetic("3x5=?").result, "15");
+  assert.equal(ocr.evaluateArithmetic("9/0=?"), null);
+  assert.equal(ocr.evaluateArithmetic("3+5=8"), null);
+  assert.equal(ocr.evaluateArithmetic("hello"), null);
+  assert.equal(ocr.evaluateArithmetic("1234"), null);
+  assert.equal(ocr.evaluateArithmetic(""), null);
+});
+
+test("applyFilterToRgba：对比度增强 / Otsu 二值化 / 中值去噪", () => {
+  function makeRgba(pixels) {
+    const out = new Uint8ClampedArray(pixels.length * 4);
+    for (let i = 0; i < pixels.length; i++) {
+      out[i * 4] = pixels[i];
+      out[i * 4 + 1] = pixels[i];
+      out[i * 4 + 2] = pixels[i];
+      out[i * 4 + 3] = 200;
+    }
+    return out;
+  }
+  const src = makeRgba([100, 150]);
+  assert.equal(ocr.applyFilterToRgba(src, 2, 1, "default"), src);
+
+  const contrast = ocr.applyFilterToRgba(src, 2, 1, "contrast");
+  assert.equal(contrast[0], 0);
+  assert.equal(contrast[4], 255);
+  assert.equal(contrast[3], 200);
+
+  const otsu = ocr.applyFilterToRgba(makeRgba([10, 10, 200, 200]), 4, 1, "otsu");
+  assert.deepEqual([otsu[0], otsu[4], otsu[8], otsu[12]], [0, 0, 255, 255]);
+
+  // 暗像素占多数（背景为暗）时反相，保证文字为黑、背景为白
+  const otsuInv = ocr.applyFilterToRgba(makeRgba([200, 10, 10, 10, 10]), 5, 1, "otsu");
+  assert.deepEqual(
+    [otsuInv[0], otsuInv[4], otsuInv[8], otsuInv[12], otsuInv[16]],
+    [0, 255, 255, 255, 255]
+  );
+
+  const nine = [0, 0, 0, 0, 255, 0, 0, 0, 0];
+  const denoise = ocr.applyFilterToRgba(makeRgba(nine), 3, 3, "denoise");
+  const center = (1 * 3 + 1) * 4;
+  assert.deepEqual([denoise[center], denoise[center + 1], denoise[center + 2]], [0, 0, 0]);
+  assert.equal(denoise[0], 0);
+});
+
+test("normalizeSiteProfile / profileDecodeOptions：站点配置校验与解码选项", () => {
+  assert.deepEqual(ocr.normalizeSiteProfile(null), {
+    charset: "any",
+    customCharset: "",
+    length: 0,
+    preprocess: "default",
+    arithmetic: true,
+    imageSelector: "",
+    inputSelector: ""
+  });
+  const p = ocr.normalizeSiteProfile({
+    charset: "bogus",
+    customCharset: "  0123  ",
+    length: "99",
+    preprocess: "nope",
+    arithmetic: false,
+    imageSelector: "  #cap  ",
+    inputSelector: " #inp "
+  });
+  assert.equal(p.charset, "any");
+  assert.equal(p.customCharset, "0123");
+  assert.equal(p.length, 16);
+  assert.equal(p.preprocess, "default");
+  assert.equal(p.arithmetic, false);
+  assert.equal(p.imageSelector, "#cap");
+  assert.equal(p.inputSelector, "#inp");
+
+  assert.deepEqual(ocr.profileDecodeOptions({}), { charset: "any", length: 0, beamWidth: 1 });
+  const digits = ocr.profileDecodeOptions({ charset: "digits", length: 4 });
+  assert.equal(digits.charset, "digits");
+  assert.equal(digits.length, 4);
+  assert.ok(digits.beamWidth >= 2);
+  const custom = ocr.profileDecodeOptions({ customCharset: "AB12" });
+  assert.equal(custom.charset, "AB12");
+  assert.ok(custom.beamWidth >= 2);
+  assert.deepEqual(ocr.profileDecodeOptions({ preprocess: "otsu", imageSelector: "#c" }), {
+    charset: "any",
+    length: 0,
+    beamWidth: 1
+  });
+});

@@ -4,7 +4,7 @@
 
 | 目录 | 用途 | 是否纳入 `npm run test:browser` / CI |
 | --- | --- | --- |
-| [`smoke/`](smoke/) | 基于本地夹具与真实 DOM 快照的无头浏览器冒烟回归，改代码后必须跑；默认 Chromium，可用 `WB_SMOKE_BROWSER=firefox` / `webkit` 切换内核 | 是（CI 的 `Browser smoke tests` job 依次在 Chromium / Firefox / WebKit 下执行全部 10 个脚本） |
+| [`smoke/`](smoke/) | 基于本地夹具与真实 DOM 快照的无头浏览器冒烟回归，改代码后必须跑；默认 Chromium，可用 `WB_SMOKE_BROWSER=firefox` / `webkit` 切换内核 | 是（CI 的 `Browser smoke tests` job 依次在 Chromium / Firefox / WebKit 下执行全部 11 个脚本） |
 | [`live/`](live/) | 需要真实站点 / 登录态 / 人工操作的手动诊断 | 否 |
 | [`archive/`](archive/) | 已结束问题的一次性排查脚本，仅作留档 | 否 |
 
@@ -27,6 +27,7 @@
 | `test-xueqiu.py` | 雪球专项：各页面类型版心宽度与按页覆盖、左侧导航分项开关与锚点改名兜底、阅读字号 / 行高、防跳顶（普通点击不抑制 / 回顶控件静默 / 非零落点部分回退 / 滚轮取消还原） | 14 |
 | `test-dom-snapshots.py` | 真实页面脱敏快照回归（`diagnostic/snapshots/*.json`）：注入平台专版脚本后校验个人主页头部 / 吸顶按钮、关注页导航不压 Logo、问题主列宽度、雪球侧栏隐藏与导航精简、B 站随机按钮、X 右侧栏隐藏与新版主栏宽度、抖音合集工具条固定层贴合标题 / 清爽模式保留合集栏 / 当前播放集定位；无快照时自动跳过 | 按快照动态（每个快照 3–5 项） |
 | `test-visual-baselines.py` | 视觉几何基线：对 8 份真实快照采样关键元素矩形 / 可见性，与 `diagnostic/snapshots/visual-baseline.json` 按容差比对；`WB_UPDATE_VISUAL=1` 可更新基线 | 8（每个快照 1 项） |
+| `test-ocr-captcha.py` | 验证码 OCR 独立脚本（离线确定性 ORT 桩 + 合成 PNG）：自动检测填入与 `input` / `change` 事件、经 `GM_xmlhttpRequest` 下载运行时与模型、算术后处理、站点 profile（选择器 + `alnumLower` 约束解码 + 持久化）、低置信度备用预处理回退与手动填入 | 19 |
 
 运行方式（需要 Python 3 + `pip install playwright`，本机有 Chrome / Edge 时优先复用，否则用 Playwright 自带 Chromium）：
 
@@ -45,6 +46,22 @@ WB_SMOKE_BROWSER=webkit npm run test:browser    # 指定 WebKit
 5. 运行 `npm run test:browser`，`test-dom-snapshots.py` 会离线加载快照并校验真实结构下的脚本行为。
 
 快照采集时已做脱敏：移除脚本 / 外链 / 图片真实地址 / `data-*`（仅保留 `data-testid` / `data-key` / `data-bvid`），`href` 仅保留同源站内路径（去掉域名与查询参数 / hash）；文本除已知 UI 标签外替换为等长「字」，样式剔除 `@font-face` 与外链 `url()`，可离线打开。
+
+### OCR 真实模型样本评测
+
+`smoke/test-ocr-captcha.py` 使用确定性 ORT 桩覆盖 UI / DOM / profile 流程；准确率评测请用 `diagnostic/bench-ocr.py` 在自有或获授权的标注样本上运行（真实 ORT + 真实 PP-OCRv6 模型，不纳入 CI）：
+
+```bash
+# 文件名（去扩展名）即期望输出文本：A7K9.png、hello.png、8.png（图片为 3+5=? 时）
+python diagnostic/bench-ocr.py path/to/labeled-samples
+python diagnostic/bench-ocr.py path/to/labeled-samples --charset alnumLower --length 4
+python diagnostic/bench-ocr.py path/to/labeled-samples --preprocess contrast --json
+python diagnostic/bench-ocr.py path/to/labeled-samples --no-arithmetic --limit 50
+```
+
+- 首次运行会把 `ort.wasm.min.js`、`ort-wasm-simd.wasm` 与 `inference.onnx` 下载到系统临时目录缓存（`--cache-dir` 可改）；离线时可用 `--ort-js` / `--wasm` / `--model` 指定本地文件。
+- 支持 `--charset`（`any` / `alnum` / `alnumLower` / `digits` / `lower` / `upper`）、`--custom-charset`、`--length`、`--preprocess`（`default` / `contrast` / `otsu` / `denoise`）与 `--no-arithmetic`，用于对比不同站点 profile 的整串准确率与平均推理耗时。
+- 真实站点样本请自行采集并确保已获授权；仓库不内置真实验证码图片。
 
 ## live/
 

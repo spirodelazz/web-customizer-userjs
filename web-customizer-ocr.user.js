@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页助手 · 验证码 OCR
 // @namespace    https://github.com/spirodelazz/web-customizer-userjs#ocr
-// @version      2.59.0
+// @version      2.60.0
 // @description  在网页内本地识别验证码文字：基于 PaddlePaddle PP-OCRv6_tiny_rec（ModelScope PP-OCRv6_tiny_rec_onnx）ONNX 模型在浏览器中离线推理，支持点选图片 / 画布、拖入或选择图片、识别剪贴板图片，结果一键复制或填入输入框。
 // @author       spirodelazz
 // @homepageURL  https://github.com/spirodelazz/web-customizer-userjs
@@ -54,10 +54,23 @@
   const KEY_POS = "wbocr.pos";
   const KEY_SHOW_FAB = "wbocr.showFab";
   const KEY_AUTO = "wbocr.auto";
+  const KEY_PROFILES = "wbocr.profiles";
   const DB_NAME = "wb-ocr-assets";
   const DB_STORE = "assets";
   const AUTO_MIN_SCORE = 0.7;
   const MAX_AUTO_RUNS = 24;
+  const LOW_SCORE_RETRY = 0.8;
+  const DEFAULT_BEAM_WIDTH = 5;
+  const CHARSET_PRESETS = {
+    any: null,
+    alnum: "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
+    alnumLower: "0123456789abcdefghijklmnopqrstuvwxyz",
+    digits: "0123456789",
+    lower: "abcdefghijklmnopqrstuvwxyz",
+    upper: "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+  };
+  const FILTER_NAMES = ["default", "contrast", "otsu", "denoise"];
+  const FILTER_LABELS = { default: "原图", contrast: "对比度增强", otsu: "二值化", denoise: "中值去噪" };
 
   const CAPTCHA_ATTR_RE = /(captcha|verify|verif|vcode|imgcode|checkcode|authcode|validcode|seccode|securitycode|randcode|randomcode|kaptcha|yzm|yanzheng|验证码|校验码|图形码|安全码|图形验证)/i;
   const CAPTCHA_LABEL_RE = /(验证码|校验码|图形码|安全码|动态码|确认码|captcha|verification code|security code|verify code|enter code|type the code|看不清|换一张|刷新验证码)/i;
@@ -105,15 +118,143 @@
     return out;
   }
 
-  // CTC 贪心解码（等价于 PaddleOCR CTCLabelDecode 默认参数）：
-  // labels = ["blank", ...character_dict, " "]；合并相邻重复并去掉 blank。
-  function decodeCtc(logits, dims, dict) {
-    const chars = dict === undefined ? DICT : dict;
-    const timeSteps = dims && dims.length >= 3 ? dims[1] : 0;
-    const classes = dims && dims.length >= 3 ? dims[2] : 0;
-    if (!logits || !timeSteps || !classes || logits.length < timeSteps * classes) {
-      return { text: "", score: 0, tokens: 0 };
+  function normalizeSiteProfile(raw) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    let charset = typeof src.charset === "string" ? src.charset.trim() : "any";
+    if (charset !== "any" && !Object.prototype.hasOwnProperty.call(CHARSET_PRESETS, charset)) {
+      charset = "any";
     }
+    const customCharset =
+      typeof src.customCharset === "string"
+        ? Array.from(src.customCharset.trim()).slice(0, 128).join("")
+        : "";
+    let length = Math.floor(Number(src.length) || 0);
+    if (!(length > 0)) length = 0;
+    if (length > 16) length = 16;
+    const preprocess = FILTER_NAMES.indexOf(src.preprocess) !== -1 ? src.preprocess : "default";
+    const imageSelector =
+      typeof src.imageSelector === "string" ? src.imageSelector.trim().slice(0, 200) : "";
+    const inputSelector =
+      typeof src.inputSelector === "string" ? src.inputSelector.trim().slice(0, 200) : "";
+    const arithmetic = src.arithmetic !== false;
+    return {
+      charset: charset,
+      customCharset: customCharset,
+      length: length,
+      preprocess: preprocess,
+      arithmetic: arithmetic,
+      imageSelector: imageSelector,
+      inputSelector: inputSelector
+    };
+  }
+
+  function isDefaultProfile(profile) {
+    return (
+      profile.charset === "any" &&
+      !profile.customCharset &&
+      profile.length === 0 &&
+      profile.preprocess === "default" &&
+      profile.arithmetic === true &&
+      !profile.imageSelector &&
+      !profile.inputSelector
+    );
+  }
+
+  function profileDecodeOptions(profile) {
+    const p = normalizeSiteProfile(profile);
+    const charset = p.customCharset ? p.customCharset : p.charset;
+    const constrained = charset !== "any" || p.length > 0;
+    return {
+      charset: charset,
+      length: p.length,
+      beamWidth: constrained ? DEFAULT_BEAM_WIDTH : 1
+    };
+  }
+
+  function resolveDecodeOptions(options) {
+    const o = options && typeof options === "object" ? options : {};
+    const rawCharset = o.charset === undefined || o.charset === null ? "any" : String(o.charset);
+    let literal = null;
+    let fold = !!o.lowercase;
+    if (rawCharset && rawCharset !== "any") {
+      if (Object.prototype.hasOwnProperty.call(CHARSET_PRESETS, rawCharset)) {
+        literal = CHARSET_PRESETS[rawCharset];
+        if (rawCharset === "alnumLower" || rawCharset === "lower") fold = true;
+      } else {
+        literal = rawCharset;
+      }
+    }
+    let length = Math.floor(Number(o.length) || 0);
+    if (!(length > 0)) length = 0;
+    if (length > 16) length = 16;
+    let beamWidth = Math.floor(Number(o.beamWidth) || 1);
+    if (beamWidth < 1) beamWidth = 1;
+    if (beamWidth > 16) beamWidth = 16;
+    if (length > 0 && beamWidth < 2) beamWidth = 2;
+    return { literal: literal, fold: fold, length: length, beamWidth: beamWidth };
+  }
+
+  function buildClassMap(chars, classes, literal, fold) {
+    const mappedTo = new Array(classes);
+    const allowed = [];
+    const byChar = Object.create(null);
+    for (let c = 1; c < classes; c++) {
+      let ch = "";
+      if (c <= chars.length) ch = chars.charAt(c - 1);
+      else if (c === chars.length + 1) ch = " ";
+      let mapped = "";
+      if (ch) {
+        if (fold) {
+          const lower = ch.toLowerCase();
+          if (lower !== ch) mapped = literal === null || literal.indexOf(lower) !== -1 ? lower : "";
+          else mapped = literal === null || literal.indexOf(ch) !== -1 ? ch : "";
+        } else if (literal !== null) {
+          mapped = literal.indexOf(ch) !== -1 ? ch : "";
+        } else {
+          mapped = ch;
+        }
+      }
+      mappedTo[c] = mapped;
+      if (mapped) {
+        allowed.push(c);
+        if (!byChar[mapped]) byChar[mapped] = [];
+        byChar[mapped].push(c);
+      }
+    }
+    return { mappedTo: mappedTo, allowed: allowed, byChar: byChar };
+  }
+
+  // PP-OCR 模型输出本身已是每帧概率（行和≈1）；若传入未归一化 logits 则逐帧 softmax
+  function buildProbRows(logits, timeSteps, classes) {
+    const rows = new Float32Array(timeSteps * classes);
+    for (let t = 0; t < timeSteps; t++) {
+      const base = t * classes;
+      let sum = 0;
+      let min = Infinity;
+      for (let c = 0; c < classes; c++) {
+        const v = logits[base + c];
+        sum += v;
+        if (v < min) min = v;
+      }
+      if (sum >= 0.9 && sum <= 1.1 && min >= -1e-3) {
+        for (let c = 0; c < classes; c++) rows[base + c] = Math.max(0, logits[base + c]);
+      } else {
+        let max = -Infinity;
+        for (let c = 0; c < classes; c++) {
+          const v = logits[base + c];
+          if (v > max) max = v;
+        }
+        let denom = 0;
+        for (let c = 0; c < classes; c++) denom += Math.exp(logits[base + c] - max);
+        for (let c = 0; c < classes; c++) rows[base + c] = Math.exp(logits[base + c] - max) / denom;
+      }
+    }
+    return rows;
+  }
+
+  function decodeGreedyConstrained(rows, timeSteps, classes, map) {
+    const allowed = map.allowed;
+    const mapped = map.mappedTo;
     let text = "";
     let scoreSum = 0;
     let tokens = 0;
@@ -121,18 +262,17 @@
     for (let t = 0; t < timeSteps; t++) {
       const base = t * classes;
       let best = 0;
-      let bestVal = logits[base];
-      for (let c = 1; c < classes; c++) {
-        const v = logits[base + c];
+      let bestVal = rows[base];
+      for (let i = 0; i < allowed.length; i++) {
+        const c = allowed[i];
+        const v = rows[base + c];
         if (v > bestVal) {
           bestVal = v;
           best = c;
         }
       }
       if (best !== 0 && best !== prev) {
-        let ch = "";
-        if (best <= chars.length) ch = chars.charAt(best - 1);
-        else if (best === chars.length + 1) ch = " ";
+        const ch = mapped[best];
         if (ch) {
           text += ch;
           scoreSum += bestVal;
@@ -142,6 +282,393 @@
       prev = best;
     }
     return { text: text, score: tokens ? scoreSum / tokens : 0, tokens: tokens };
+  }
+
+  function logAddExp(a, b) {
+    if (a === -Infinity) return b;
+    if (b === -Infinity) return a;
+    if (a < b) {
+      const tmp = a;
+      a = b;
+      b = tmp;
+    }
+    return a + Math.log(1 + Math.exp(b - a));
+  }
+
+  // CTC 前缀 beam search（带字符集约束与可选长度约束）
+  function ctcPrefixBeamSearch(rows, timeSteps, classes, map, beamWidth, expectedLength) {
+    const EPS = 1e-12;
+    const allowed = map.allowed;
+    const mapped = map.mappedTo;
+    const PRUNE_TOPK = 32;
+    const pruneChars = allowed.length > 64;
+    let beams = [{ text: "", pB: 0, pNB: -Infinity }];
+    for (let t = 0; t < timeSteps; t++) {
+      const base = t * classes;
+      let candClasses;
+      if (pruneChars) {
+        const top = [];
+        for (let i = 0; i < allowed.length; i++) {
+          const c = allowed[i];
+          const p = rows[base + c];
+          if (top.length < PRUNE_TOPK) {
+            top.push({ c: c, p: p });
+            top.sort(function (a, b) {
+              return a.p - b.p;
+            });
+          } else if (p > top[0].p) {
+            top[0].c = c;
+            top[0].p = p;
+            top.sort(function (a, b) {
+              return a.p - b.p;
+            });
+          }
+        }
+        candClasses = top.map(function (x) {
+          return x.c;
+        });
+      } else {
+        candClasses = allowed;
+      }
+      const cand = [];
+      for (let i = 0; i < candClasses.length; i++) {
+        const c = candClasses[i];
+        const p = rows[base + c];
+        if (p <= 0) continue;
+        cand.push({ ch: mapped[c], logp: Math.log(p < EPS ? EPS : p) });
+      }
+      const lb = Math.log(rows[base] < EPS ? EPS : rows[base]);
+      const nextMap = new Map();
+      const touch = function (text) {
+        let b = nextMap.get(text);
+        if (!b) {
+          b = { text: text, pB: -Infinity, pNB: -Infinity };
+          nextMap.set(text, b);
+        }
+        return b;
+      };
+      for (let bi = 0; bi < beams.length; bi++) {
+        const beam = beams[bi];
+        const total = logAddExp(beam.pB, beam.pNB);
+        if (total === -Infinity) continue;
+        const sameBlank = touch(beam.text);
+        sameBlank.pB = logAddExp(sameBlank.pB, total + lb);
+        const last = beam.text ? beam.text.charAt(beam.text.length - 1) : "";
+        for (let ci = 0; ci < cand.length; ci++) {
+          const item = cand[ci];
+          if (beam.text && item.ch === last) {
+            if (beam.pNB > -Infinity) {
+              const same = touch(beam.text);
+              same.pNB = logAddExp(same.pNB, beam.pNB + item.logp);
+            }
+            if (beam.pB > -Infinity && (!expectedLength || beam.text.length < expectedLength)) {
+              const nt = beam.text + item.ch;
+              const nb = touch(nt);
+              nb.pNB = logAddExp(nb.pNB, beam.pB + item.logp);
+            }
+          } else {
+            if (expectedLength && beam.text.length >= expectedLength) continue;
+            const nt = beam.text + item.ch;
+            const nb = touch(nt);
+            nb.pNB = logAddExp(nb.pNB, total + item.logp);
+          }
+        }
+      }
+      beams = Array.from(nextMap.values());
+      beams.sort(function (a, b) {
+        return logAddExp(b.pB, b.pNB) - logAddExp(a.pB, a.pNB);
+      });
+      if (beams.length > beamWidth) beams.length = beamWidth;
+    }
+    if (!beams.length) return "";
+    if (expectedLength > 0) {
+      for (let i = 0; i < beams.length; i++) {
+        if (beams[i].text.length === expectedLength) return beams[i].text;
+      }
+    }
+    return beams[0].text;
+  }
+
+  // 对 beam search 选出的文本做一次 CTC 强制对齐，取每个字符对应帧概率的均值作为置信度
+  function scoreCtcText(rows, timeSteps, classes, map, text) {
+    const chars = Array.from(text || "");
+    const n = chars.length;
+    if (!n) return { score: 0, tokens: 0 };
+    const S = 2 * n + 1;
+    const NEG = -1e100;
+    const charProb = function (t, ch) {
+      const base = t * classes;
+      const ids = map.byChar[ch];
+      if (!ids) return 0;
+      let p = 0;
+      for (let i = 0; i < ids.length; i++) p += rows[base + ids[i]];
+      return p;
+    };
+    const logp = function (p) {
+      return Math.log(p > 1e-12 ? p : 1e-12);
+    };
+    const trace = [];
+    let prev = new Array(S).fill(NEG);
+    prev[0] = logp(rows[0]);
+    prev[1] = logp(charProb(0, chars[0]));
+    trace.push(prev.slice());
+    for (let t = 1; t < timeSteps; t++) {
+      const cur = new Array(S).fill(NEG);
+      for (let k = 0; k < S; k++) {
+        const isBlank = k % 2 === 0;
+        const p = isBlank ? rows[t * classes] : charProb(t, chars[(k - 1) / 2]);
+        if (p <= 0) continue;
+        let bestPrev = prev[k];
+        if (k > 0 && prev[k - 1] > bestPrev) bestPrev = prev[k - 1];
+        if (k > 1 && !isBlank) {
+          const ch = chars[(k - 1) / 2];
+          const ch2 = chars[(k - 3) / 2];
+          if (ch !== ch2 && prev[k - 2] > bestPrev) bestPrev = prev[k - 2];
+        }
+        if (bestPrev > NEG / 2) cur[k] = bestPrev + logp(p);
+      }
+      trace.push(cur.slice());
+      prev = cur;
+    }
+    let k = S - 1;
+    if (S >= 2 && prev[S - 2] > prev[S - 1]) k = S - 2;
+    if (prev[k] <= NEG / 2) return { score: 0, tokens: n };
+    const bestCharProb = new Array(n).fill(0);
+    for (let t = timeSteps - 1; t >= 0; t--) {
+      if (k % 2 === 1) {
+        const idx = (k - 1) / 2;
+        const p = charProb(t, chars[idx]);
+        if (p > bestCharProb[idx]) bestCharProb[idx] = p;
+      }
+      if (t === 0) break;
+      const prevDp = trace[t - 1];
+      let bestPrev = prevDp[k];
+      let prevK = k;
+      if (k > 0 && prevDp[k - 1] > bestPrev) {
+        bestPrev = prevDp[k - 1];
+        prevK = k - 1;
+      }
+      if (k > 1 && k % 2 === 1) {
+        const ch = chars[(k - 1) / 2];
+        const ch2 = chars[(k - 3) / 2];
+        if (ch !== ch2 && prevDp[k - 2] > bestPrev) {
+          bestPrev = prevDp[k - 2];
+          prevK = k - 2;
+        }
+      }
+      k = prevK;
+    }
+    let sum = 0;
+    for (let i = 0; i < n; i++) sum += bestCharProb[i];
+    return { score: sum / n, tokens: n };
+  }
+
+  // CTC 解码：不传 options 时保持 PaddleOCR CTCLabelDecode 默认贪心行为；
+  // options 支持 { charset: 预设名或字面字符集, lowercase, length, beamWidth }。
+  function decodeCtc(logits, dims, dict, options) {
+    const chars = dict === undefined ? DICT : dict;
+    const timeSteps = dims && dims.length >= 3 ? dims[1] : 0;
+    const classes = dims && dims.length >= 3 ? dims[2] : 0;
+    if (!logits || !timeSteps || !classes || logits.length < timeSteps * classes) {
+      return { text: "", score: 0, tokens: 0 };
+    }
+    const opts = options && typeof options === "object" ? resolveDecodeOptions(options) : null;
+    if (!opts || (!opts.literal && !opts.fold && opts.length <= 0 && opts.beamWidth <= 1)) {
+      let text = "";
+      let scoreSum = 0;
+      let tokens = 0;
+      let prev = 0;
+      for (let t = 0; t < timeSteps; t++) {
+        const base = t * classes;
+        let best = 0;
+        let bestVal = logits[base];
+        for (let c = 1; c < classes; c++) {
+          const v = logits[base + c];
+          if (v > bestVal) {
+            bestVal = v;
+            best = c;
+          }
+        }
+        if (best !== 0 && best !== prev) {
+          let ch = "";
+          if (best <= chars.length) ch = chars.charAt(best - 1);
+          else if (best === chars.length + 1) ch = " ";
+          if (ch) {
+            text += ch;
+            scoreSum += bestVal;
+            tokens++;
+          }
+        }
+        prev = best;
+      }
+      return { text: text, score: tokens ? scoreSum / tokens : 0, tokens: tokens };
+    }
+    const map = buildClassMap(chars, classes, opts.literal, opts.fold);
+    const rows = buildProbRows(logits, timeSteps, classes);
+    if (opts.length > 0 || opts.beamWidth > 1) {
+      const width = opts.beamWidth > 1 ? opts.beamWidth : DEFAULT_BEAM_WIDTH;
+      const text = ctcPrefixBeamSearch(rows, timeSteps, classes, map, width, opts.length);
+      const scored = scoreCtcText(rows, timeSteps, classes, map, text);
+      return { text: text, score: scored.score, tokens: scored.tokens };
+    }
+    return decodeGreedyConstrained(rows, timeSteps, classes, map);
+  }
+
+  // 算术验证码后处理：识别出 "3+5=?" / "6×7＝？" 等算式时本地求值
+  function evaluateArithmetic(text) {
+    const raw = String(text === undefined || text === null ? "" : text).trim();
+    if (!raw) return null;
+    const s = raw
+      .replace(/[０-９]/g, function (ch) {
+        return String.fromCharCode(ch.charCodeAt(0) - 0xfee0);
+      })
+      .replace(/[＋]/g, "+")
+      .replace(/[－−—–]/g, "-")
+      .replace(/[＝]/g, "=")
+      .replace(/[？]/g, "?")
+      .replace(/[×✕xX·]/g, "*")
+      .replace(/[÷]/g, "/")
+      .replace(/\s+/g, "");
+    const m = /^([0-9]+(?:\.[0-9]+)?(?:[+\-*/][0-9]+(?:\.[0-9]+)?)+)=?\?$/.exec(s);
+    if (!m) return null;
+    const expr = m[1];
+    const parts = expr.split(/([+\-*/])/);
+    if (parts.length % 2 !== 1) return null;
+    const nums = [];
+    const ops = [];
+    for (let i = 0; i < parts.length; i += 2) {
+      const n = Number(parts[i]);
+      if (!isFinite(n)) return null;
+      nums.push(n);
+      if (i > 0) ops.push(parts[i - 1]);
+    }
+    if (!ops.length) return null;
+    const stackNum = [nums[0]];
+    const stackOp = [];
+    for (let i = 0; i < ops.length; i++) {
+      const op = ops[i];
+      const r = nums[i + 1];
+      if (op === "*" || op === "/") {
+        if (op === "/" && r === 0) return null;
+        const l = stackNum.pop();
+        stackNum.push(op === "*" ? l * r : l / r);
+      } else {
+        stackOp.push(op);
+        stackNum.push(r);
+      }
+    }
+    let result = stackNum[0];
+    for (let i = 0; i < stackOp.length; i++) {
+      const r = stackNum[i + 1];
+      result = stackOp[i] === "+" ? result + r : result - r;
+    }
+    if (!isFinite(result)) return null;
+    const out =
+      Math.abs(result - Math.round(result)) < 1e-9
+        ? String(Math.round(result))
+        : String(Math.round(result * 1e6) / 1e6);
+    return { expression: raw, result: out, value: result };
+  }
+
+  // 预处理方案：default（原图）/ contrast（灰度对比度拉伸）/ otsu（灰度二值化）/ denoise（灰度中值去噪）
+  function applyFilterToRgba(rgba, width, height, filter) {
+    if (!rgba || !width || !height) return rgba;
+    const name = filter || "default";
+    if (name === "default") return rgba;
+    const n = width * height;
+    const gray = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const p = i * 4;
+      gray[i] = rgba[p] * 0.299 + rgba[p + 1] * 0.587 + rgba[p + 2] * 0.114;
+    }
+    const out = new Uint8ClampedArray(rgba.length);
+    if (name === "contrast") {
+      let min = 255;
+      let max = 0;
+      for (let i = 0; i < n; i++) {
+        if (gray[i] < min) min = gray[i];
+        if (gray[i] > max) max = gray[i];
+      }
+      const span = max - min;
+      for (let i = 0; i < n; i++) {
+        const v = span >= 8 ? ((gray[i] - min) * 255) / span : gray[i];
+        const p = i * 4;
+        out[p] = out[p + 1] = out[p + 2] = v;
+        out[p + 3] = rgba[p + 3];
+      }
+      return out;
+    }
+    let processed = gray;
+    if (name === "denoise") {
+      processed = new Float32Array(n);
+      const win = new Float32Array(9);
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const idx = y * width + x;
+          if (x === 0 || y === 0 || x === width - 1 || y === height - 1) {
+            processed[idx] = gray[idx];
+            continue;
+          }
+          let k = 0;
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) win[k++] = gray[(y + dy) * width + (x + dx)];
+          }
+          for (let a = 0; a < 9; a++) {
+            for (let b = a + 1; b < 9; b++) {
+              if (win[b] < win[a]) {
+                const tmp = win[a];
+                win[a] = win[b];
+                win[b] = tmp;
+              }
+            }
+          }
+          processed[idx] = win[4];
+        }
+      }
+      for (let i = 0; i < n; i++) {
+        const p = i * 4;
+        const v = processed[i];
+        out[p] = out[p + 1] = out[p + 2] = v;
+        out[p + 3] = rgba[p + 3];
+      }
+      return out;
+    }
+    const hist = new Float64Array(256);
+    for (let i = 0; i < n; i++) {
+      hist[Math.max(0, Math.min(255, Math.round(processed[i])))]++;
+    }
+    const total = n;
+    let sumAll = 0;
+    for (let i = 0; i < 256; i++) sumAll += i * hist[i];
+    let sumB = 0;
+    let wB = 0;
+    let maxVar = -1;
+    let threshold = 127;
+    for (let i = 0; i < 256; i++) {
+      wB += hist[i];
+      if (!wB) continue;
+      const wF = total - wB;
+      if (!wF) break;
+      sumB += i * hist[i];
+      const mB = sumB / wB;
+      const mF = (sumAll - sumB) / wF;
+      const between = wB * wF * (mB - mF) * (mB - mF);
+      if (between > maxVar) {
+        maxVar = between;
+        threshold = i;
+      }
+    }
+    let dark = 0;
+    for (let i = 0; i < n; i++) if (processed[i] <= threshold) dark++;
+    const invert = dark > n * 0.6;
+    for (let i = 0; i < n; i++) {
+      const isDark = processed[i] <= threshold;
+      const v = invert ? (isDark ? 255 : 0) : isDark ? 0 : 255;
+      const p = i * 4;
+      out[p] = out[p + 1] = out[p + 2] = v;
+      out[p + 3] = rgba[p + 3];
+    }
+    return out;
   }
 
   // 从 getComputedStyle().backgroundImage 里取出第一个 url(...)，支持单引号 / 双引号 / 无引号。
@@ -227,6 +754,50 @@
       }
     }
   };
+
+  let siteProfiles = null;
+  let siteProfile = null;
+  let siteProfileLoaded = false;
+
+  function currentSiteKey() {
+    try {
+      return String(location.hostname || "*").toLowerCase() || "*";
+    } catch (e) {
+      return "*";
+    }
+  }
+
+  function loadSiteProfiles() {
+    const raw = store.get(KEY_PROFILES, {});
+    siteProfiles = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+    siteProfile = normalizeSiteProfile(siteProfiles[currentSiteKey()]);
+    siteProfileLoaded = true;
+    return siteProfile;
+  }
+
+  function getSiteProfile() {
+    if (!siteProfileLoaded) loadSiteProfiles();
+    return siteProfile;
+  }
+
+  function saveSiteProfile(raw) {
+    if (!siteProfileLoaded) loadSiteProfiles();
+    const key = currentSiteKey();
+    const p = normalizeSiteProfile(raw);
+    if (isDefaultProfile(p)) delete siteProfiles[key];
+    else siteProfiles[key] = p;
+    store.set(KEY_PROFILES, siteProfiles);
+    siteProfile = p;
+    return p;
+  }
+
+  function clearSiteProfile() {
+    if (!siteProfileLoaded) loadSiteProfiles();
+    delete siteProfiles[currentSiteKey()];
+    store.set(KEY_PROFILES, siteProfiles);
+    siteProfile = normalizeSiteProfile(null);
+    return siteProfile;
+  }
 
   function arrayBufferOf(value) {
     if (!value) return null;
@@ -802,7 +1373,7 @@
   }
 
   // 按比例缩到高 48：先逐级减半缩小保证平滑，最终画到白底画布并取出 RGBA 像素
-  function drawResized(source, sw, sh, rw, rh) {
+  function drawResized(source, sw, sh, rw, rh, filter) {
     let cur = source;
     let cw = Math.max(1, Math.round(sw));
     let ch = Math.max(1, Math.round(sh));
@@ -825,7 +1396,9 @@
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(cur, 0, 0, cw, ch, 0, 0, rw, rh);
-    return ctx.getImageData(0, 0, rw, rh).data;
+    const data = ctx.getImageData(0, 0, rw, rh).data;
+    if (filter && filter !== "default") return applyFilterToRgba(data, rw, rh, filter);
+    return data;
   }
 
   function makePreviewDataUrl(source, sw, sh) {
@@ -932,6 +1505,17 @@
   }
 
   function findFillTarget(candEl, preferred) {
+    const profile = getSiteProfile();
+    if (profile.inputSelector) {
+      try {
+        const custom = document.querySelectorAll(profile.inputSelector);
+        for (let i = 0; i < custom.length; i++) {
+          if (isEditableElement(custom[i]) && isVisibleElement(custom[i])) return custom[i];
+        }
+      } catch (e) {
+        /* 无效选择器时回退自动匹配 */
+      }
+    }
     let list = [];
     if (candEl && typeof candEl.closest === "function") {
       let scope = candEl;
@@ -1010,7 +1594,7 @@
   /* ============================================================
    * 五之二、图形验证码自动检测
    * ============================================================ */
-  const autoStates = new WeakMap();
+  let autoStates = new WeakMap();
   const autoFilledInputs = new WeakMap();
   const canvasFpCache = new WeakMap();
   const imgKeyCache = new WeakMap();
@@ -1349,6 +1933,36 @@
   }
 
   function detectCaptchaCandidates() {
+    const host = document.getElementById(HOST_ID);
+    const profile = getSiteProfile();
+    if (profile.imageSelector) {
+      let customNodes = null;
+      try {
+        customNodes = document.querySelectorAll(profile.imageSelector);
+      } catch (e) {
+        customNodes = null;
+      }
+      if (customNodes && customNodes.length) {
+        const customOut = [];
+        for (let ci = 0; ci < customNodes.length; ci++) {
+          const el = customNodes[ci];
+          if (!el || el.nodeType !== 1 || el.id === HOST_ID || (host && host.contains && host.contains(el))) {
+            continue;
+          }
+          const cand = candidateOf(el);
+          if (!cand) continue;
+          let rect;
+          try {
+            rect = el.getBoundingClientRect();
+          } catch (e) {
+            continue;
+          }
+          if (!isCandidateVisible(cand, rect)) continue;
+          customOut.push({ cand: cand, el: el, score: 100, order: ci });
+        }
+        if (customOut.length) return customOut;
+      }
+    }
     const selector =
       "img, canvas, [role='img'], [style*='url('], [style*='URL('], " +
       "[class*='captcha' i], [id*='captcha' i], [class*='verify' i], [id*='verify' i], " +
@@ -1363,7 +1977,6 @@
     const out = [];
     const seen = new Set();
     const scan = createScanCache();
-    const host = document.getElementById(HOST_ID);
     for (let i = 0; i < nodes.length; i++) {
       const el = nodes[i];
       if (!el || el.id === HOST_ID || (host && host.contains && host.contains(el))) continue;
@@ -1619,6 +2232,18 @@
 .ocr-btn:disabled { opacity: .45; cursor: not-allowed; }
 .ocr-btn:disabled:hover { background: transparent; }
 .ocr-btn.primary:disabled:hover { background: #2563eb; }
+.ocr-profile { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--ocr-border); font-size: 12px; color: var(--ocr-muted); }
+.ocr-profile summary { cursor: pointer; font-weight: 600; color: var(--ocr-muted); user-select: none; padding: 2px 0; }
+.ocr-profile summary:focus-visible { outline: 2px solid var(--ocr-accent); outline-offset: 2px; border-radius: 4px; }
+.ocr-prof-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.ocr-prof-row > label:first-child { flex: none; width: 68px; color: var(--ocr-muted); }
+.ocr-profile input[type="text"], .ocr-profile input[type="number"], .ocr-profile select { flex: 1; min-width: 0; height: 28px; padding: 0 8px; border: 1px solid var(--ocr-border); border-radius: 7px; background: var(--ocr-surface); color: var(--ocr-text); font: inherit; font-size: 12px; }
+.ocr-profile input:focus-visible, .ocr-profile select:focus-visible { outline: 2px solid var(--ocr-accent); outline-offset: 1px; }
+.ocr-prof-check { display: inline-flex; align-items: center; gap: 6px; color: var(--ocr-muted); cursor: pointer; }
+.ocr-prof-check input { margin: 0; accent-color: var(--ocr-accent); }
+.ocr-prof-btns { display: flex; gap: 8px; margin-top: 10px; }
+.ocr-prof-btns .ocr-btn { height: 30px; font-size: 12px; }
+.ocr-profile-hint { margin-top: 6px; font-size: 11px; color: var(--ocr-muted); line-height: 1.4; }
 @media (max-width: 380px) {
   .ocr-panel { right: 12px; bottom: 64px; width: calc(100vw - 24px); }
 }
@@ -1655,6 +2280,33 @@
         <button type="button" class="ocr-btn primary" data-act="copy">复制</button>
         <button type="button" class="ocr-btn" data-act="fill" disabled>填入输入框</button>
       </div>
+      <details class="ocr-profile">
+        <summary>本站设置（字符集 / 预处理 / 选择器）</summary>
+        <div class="ocr-prof-row"><label>字符集</label><select data-prof="charset">
+          <option value="any">不限（全字符集）</option>
+          <option value="alnum">字母 + 数字</option>
+          <option value="alnumLower">字母 + 数字（转小写）</option>
+          <option value="digits">纯数字</option>
+          <option value="lower">小写字母</option>
+          <option value="upper">大写字母</option>
+        </select></div>
+        <div class="ocr-prof-row"><label>自定义</label><input data-prof="customCharset" type="text" placeholder="留空用左侧预设；非空则仅允许这些字符" maxlength="120" spellcheck="false"></div>
+        <div class="ocr-prof-row"><label>长度</label><input data-prof="length" type="number" min="0" max="16" step="1" placeholder="0 = 不限"></div>
+        <div class="ocr-prof-row"><label>预处理</label><select data-prof="preprocess">
+          <option value="default">原图</option>
+          <option value="contrast">对比度增强</option>
+          <option value="otsu">灰度二值化</option>
+          <option value="denoise">灰度中值去噪</option>
+        </select></div>
+        <div class="ocr-prof-row"><label>算式</label><label class="ocr-prof-check"><input data-prof="arithmetic" type="checkbox" checked> 自动计算 3+5=? 类验证码</label></div>
+        <div class="ocr-prof-row"><label>图片选择器</label><input data-prof="imageSelector" type="text" placeholder="留空自动检测，如 #captcha-img" maxlength="200" spellcheck="false"></div>
+        <div class="ocr-prof-row"><label>输入框选择器</label><input data-prof="inputSelector" type="text" placeholder="留空自动匹配，如 #captcha-input" maxlength="200" spellcheck="false"></div>
+        <div class="ocr-prof-btns">
+          <button type="button" class="ocr-btn primary" data-act="saveProfile">保存本站配置</button>
+          <button type="button" class="ocr-btn" data-act="clearProfile">清除</button>
+        </div>
+        <div class="ocr-profile-hint">配置仅保存在本机（按当前站点域名）。低置信度时会自动用备用预处理重跑一次。</div>
+      </details>
     </div>
   </section>
   <input type="file" class="ocr-file" accept="image/*" hidden>
@@ -1715,11 +2367,53 @@
       fileInput: root.querySelector(".ocr-file")
     };
     highlightKey = "";
+    fillProfileForm();
     bindUI();
     applyFabVisibility();
     restorePosition();
     updateAutoToggle();
     return ui;
+  }
+
+  function readProfileForm() {
+    if (!ui) return normalizeSiteProfile(null);
+    const q = function (name) {
+      return ui.root.querySelector('[data-prof="' + name + '"]');
+    };
+    const value = function (name, fallback) {
+      const el = q(name);
+      return el ? el.value : fallback;
+    };
+    const arith = q("arithmetic");
+    return normalizeSiteProfile({
+      charset: value("charset", "any"),
+      customCharset: value("customCharset", ""),
+      length: value("length", 0),
+      preprocess: value("preprocess", "default"),
+      arithmetic: arith ? !!arith.checked : true,
+      imageSelector: value("imageSelector", ""),
+      inputSelector: value("inputSelector", "")
+    });
+  }
+
+  function fillProfileForm(profile) {
+    if (!ui) return;
+    const p = normalizeSiteProfile(profile || getSiteProfile());
+    const q = function (name) {
+      return ui.root.querySelector('[data-prof="' + name + '"]');
+    };
+    const set = function (name, val) {
+      const el = q(name);
+      if (el) el.value = val;
+    };
+    set("charset", p.charset);
+    set("customCharset", p.customCharset);
+    set("length", p.length ? String(p.length) : "");
+    set("preprocess", p.preprocess);
+    set("imageSelector", p.imageSelector);
+    set("inputSelector", p.inputSelector);
+    const arith = q("arithmetic");
+    if (arith) arith.checked = p.arithmetic !== false;
   }
 
   // 把整套 Shadow DOM 的创建推迟到首屏渲染后的空闲时间；用户操作或检测到候选时会立即创建
@@ -1818,6 +2512,105 @@
     }
   }
 
+  function retryFilterFor(primary) {
+    if (primary === "contrast") return "otsu";
+    if (primary === "default") return "contrast";
+    return "contrast";
+  }
+
+  async function runModelPass(session, O, rgba, shape, options) {
+    const inputData = buildInputTensorData(rgba, shape.resizedW, shape.width);
+    const tensor = new O.Tensor("float32", inputData, [1, 3, REC_HEIGHT, shape.width]);
+    const feed = {};
+    feed[(session.inputNames && session.inputNames[0]) || "x"] = tensor;
+    const out = await session.run(feed);
+    const outName = (session.outputNames && session.outputNames[0]) || "fetch_name_0";
+    const output = out[outName];
+    return decodeCtc(output.data, output.dims, DICT, options);
+  }
+
+  // 可插拔识别管线：捕获图 → 预处理方案 → ONNX 模型 → 约束解码 → 后处理（算式/备注）
+  async function recognizeCaptured(captured, profile, onStatus) {
+    const p = profile || getSiteProfile();
+    const shape = computeInputShape(captured.width, captured.height);
+    const primaryFilter = p.preprocess || "default";
+    let firstRgba;
+    try {
+      firstRgba = drawResized(
+        captured.source,
+        captured.width,
+        captured.height,
+        shape.resizedW,
+        REC_HEIGHT,
+        primaryFilter
+      );
+    } catch (e) {
+      throw new Error("无法读取图片像素（可能受跨域限制）。可尝试右键图片选择「复制图片」，再用菜单「识别剪贴板图片」。");
+    }
+    const session = await ensureSession(onStatus);
+    const O = getOrt();
+    if (!O) throw new Error("ONNX 运行时不可用");
+    if (onStatus) onStatus({ text: "正在识别…", percent: null });
+    const options = profileDecodeOptions(p);
+    const now = function () {
+      return window.performance && typeof performance.now === "function" ? performance.now() : Date.now();
+    };
+    const t0 = now();
+    let best = await runModelPass(session, O, firstRgba, shape, options);
+    let bestFilter = primaryFilter;
+    let passes = 1;
+    if (!best.text || best.score < LOW_SCORE_RETRY) {
+      const altFilter = retryFilterFor(primaryFilter);
+      if (altFilter !== primaryFilter) {
+        if (onStatus) onStatus({ text: "置信度较低，尝试备用预处理…", percent: null });
+        let altRgba = null;
+        try {
+          altRgba = drawResized(
+            captured.source,
+            captured.width,
+            captured.height,
+            shape.resizedW,
+            REC_HEIGHT,
+            altFilter
+          );
+        } catch (e) {
+          altRgba = null;
+        }
+        if (altRgba) {
+          const alt = await runModelPass(session, O, altRgba, shape, options);
+          passes++;
+          if (alt.text && (!best.text || alt.score > best.score + 1e-9)) {
+            best = alt;
+            bestFilter = altFilter;
+          }
+        }
+      }
+    }
+    const elapsed = Math.max(0, now() - t0);
+    let text = best.text || "";
+    let arithmetic = null;
+    const notes = [];
+    if (p.arithmetic && text) {
+      arithmetic = evaluateArithmetic(text);
+      if (arithmetic) {
+        text = arithmetic.result;
+        notes.push("算式 " + arithmetic.expression + " → " + arithmetic.result);
+      }
+    }
+    if (passes > 1) notes.push("备用预处理：" + (FILTER_LABELS[bestFilter] || bestFilter));
+    return {
+      text: text,
+      rawText: best.text || "",
+      score: best.score || 0,
+      tokens: best.tokens || 0,
+      ms: elapsed,
+      filter: bestFilter,
+      passes: passes,
+      arithmetic: arithmetic,
+      note: notes.join(" · ")
+    };
+  }
+
   async function runAutoOcr(item, st, input) {
     if (state.busy) return;
     state.busy = true;
@@ -1827,65 +2620,46 @@
     try {
       showHint("检测到验证码，正在本地识别…", { ms: 2200 });
       captured = await captureCandidate(item.cand);
-      const shape = computeInputShape(captured.width, captured.height);
-      let rgba;
-      try {
-        rgba = drawResized(captured.source, captured.width, captured.height, shape.resizedW, REC_HEIGHT);
-      } catch (e) {
-        throw new Error("无法读取验证码图片像素（可能受跨域限制）");
-      }
-      const inputData = buildInputTensorData(rgba, shape.resizedW, shape.width);
-      const session = await ensureSession(function (info) {
+      const profile = getSiteProfile();
+      const res = await recognizeCaptured(captured, profile, function (info) {
         if (!info) return;
         const pct = typeof info.percent === "number" ? " " + info.percent + "%" : "";
         showHint((info.text || "正在加载识别模型…") + pct, { ms: 2600 });
       });
-      const O = getOrt();
-      if (!O) throw new Error("ONNX 运行时不可用");
-      const now = function () {
-        return window.performance && typeof performance.now === "function" ? performance.now() : Date.now();
-      };
-      const t0 = now();
-      const tensor = new O.Tensor("float32", inputData, [1, 3, REC_HEIGHT, shape.width]);
-      const feed = {};
-      feed[(session.inputNames && session.inputNames[0]) || "x"] = tensor;
-      const out = await session.run(feed);
-      const outName = (session.outputNames && session.outputNames[0]) || "fetch_name_0";
-      const output = out[outName];
-      const elapsed = Math.round(Math.max(0, now() - t0));
-      const decoded = decodeCtc(output.data, output.dims, DICT);
-      const pct = Math.round((decoded.score || 0) * 100);
-      if (!decoded.text) {
+      const text = res.text;
+      const pct = Math.round((res.score || 0) * 100);
+      const elapsed = Math.round(res.ms);
+      if (!text) {
         st.done = true;
         showHint("检测到验证码，但未识别到文字，可点击 OCR 手动重试", { ms: 3200 });
         return;
       }
-      if (decoded.score < AUTO_MIN_SCORE) {
+      if (res.score < AUTO_MIN_SCORE) {
         st.done = true;
         showHint(
-          "识别结果置信度较低（" + pct + "%）：" + decoded.text + "，已跳过自动填入，可点击 OCR 手动确认",
+          "识别结果置信度较低（" + pct + "%）：" + text + "，已跳过自动填入，可点击 OCR 手动确认",
           { ms: 4200 }
         );
         return;
       }
       if (!input.isConnected || !isEditableElement(input)) {
         st.done = true;
-        showHint("识别到验证码：" + decoded.text + "，但输入框已不可用", { ms: 3000 });
+        showHint("识别到验证码：" + text + "，但输入框已不可用", { ms: 3000 });
         return;
       }
       if (!inputAllowsAutoFill(input)) {
         st.done = true;
         return;
       }
-      const ok = fillEditable(input, decoded.text, { focus: false });
+      const ok = fillEditable(input, text, { focus: false });
       if (ok) {
         st.done = true;
-        autoFilledInputs.set(input, decoded.text);
+        autoFilledInputs.set(input, text);
         autoRuns++;
-        showHint("已自动填入验证码：" + decoded.text + " · " + pct + "% · " + elapsed + " ms", { ms: 3400 });
+        showHint("已自动填入验证码：" + text + " · " + pct + "% · " + elapsed + " ms", { ms: 3400 });
       } else {
         st.done = true;
-        showHint("识别到验证码：" + decoded.text + "，但自动填入失败，可点击 OCR 手动复制", { ms: 3200 });
+        showHint("识别到验证码：" + text + "，但自动填入失败，可点击 OCR 手动复制", { ms: 3200 });
       }
     } catch (e) {
       if (st.attempts >= 2) st.done = true;
@@ -2025,10 +2799,10 @@
     ui.result.classList.add("show");
     if (res.text) {
       const pct = Math.round((res.score || 0) * 100);
-      ui.meta.textContent = "置信度 " + pct + "% · 耗时 " + res.ms + " ms";
+      ui.meta.textContent = "置信度 " + pct + "% · 耗时 " + res.ms + " ms" + (res.note ? " · " + res.note : "");
       ui.meta.classList.toggle("warn", res.score < 0.8);
     } else {
-      ui.meta.textContent = "耗时 " + res.ms + " ms";
+      ui.meta.textContent = "耗时 " + res.ms + " ms" + (res.note ? " · " + res.note : "");
       ui.meta.classList.remove("warn");
     }
     ui.meta.classList.remove("hidden");
@@ -2250,38 +3024,19 @@
   }
 
   async function runRecognize(source, sw, sh, fillTarget) {
-    const shape = computeInputShape(sw, sh);
-    let rgba;
-    try {
-      rgba = drawResized(source, sw, sh, shape.resizedW, REC_HEIGHT);
-    } catch (e) {
-      throw new Error("无法读取图片像素（可能受跨域限制）。可尝试右键图片选择「复制图片」，再用菜单「识别剪贴板图片」。");
-    }
-    const input = buildInputTensorData(rgba, shape.resizedW, shape.width);
     showPreview(makePreviewDataUrl(source, sw, sh));
     state.fillTarget = fillTarget || null;
     setStatus("准备 OCR 模型…", null);
-    const session = await ensureSession(function (st) {
-      if (!ui) return;
-      setStatus(st.text || "加载中…", typeof st.percent === "number" ? st.percent : null);
-    });
-    const O = getOrt();
-    if (!O) throw new Error("ONNX 运行时不可用");
-    setStatus("正在识别…", null);
-    const now = function () {
-      return window.performance && typeof performance.now === "function" ? performance.now() : Date.now();
-    };
-    const t0 = now();
-    const tensor = new O.Tensor("float32", input, [1, 3, REC_HEIGHT, shape.width]);
-    const feed = {};
-    feed[(session.inputNames && session.inputNames[0]) || "x"] = tensor;
-    const out = await session.run(feed);
-    const outName = (session.outputNames && session.outputNames[0]) || "fetch_name_0";
-    const output = out[outName];
-    const elapsed = Math.max(0, now() - t0);
-    const decoded = decodeCtc(output.data, output.dims, DICT);
-    state.lastText = decoded.text;
-    showResult({ text: decoded.text, score: decoded.score, ms: Math.round(elapsed) });
+    const res = await recognizeCaptured(
+      { source: source, width: sw, height: sh },
+      getSiteProfile(),
+      function (st) {
+        if (!ui) return;
+        setStatus(st.text || "加载中…", typeof st.percent === "number" ? st.percent : null);
+      }
+    );
+    state.lastText = res.text;
+    showResult({ text: res.text, score: res.score, ms: Math.round(res.ms), note: res.note });
   }
 
   async function runOcrCandidate(cand, preferred) {
@@ -2516,6 +3271,28 @@
         /* 忽略 */
       }
     });
+
+    const saveProfileBtn = ui.root.querySelector('[data-act="saveProfile"]');
+    const clearProfileBtn = ui.root.querySelector('[data-act="clearProfile"]');
+    const applyProfileChange = function (p, message) {
+      autoStates = new WeakMap();
+      autoIdleScans = 0;
+      autoRuns = 0;
+      autoAttempts = 0;
+      fillProfileForm(p);
+      showHint(message, { ms: 2200 });
+      if (autoEnabled) scheduleAutoScan(300);
+    };
+    if (saveProfileBtn) {
+      saveProfileBtn.addEventListener("click", function () {
+        applyProfileChange(saveSiteProfile(readProfileForm()), "已保存本站 OCR 配置");
+      });
+    }
+    if (clearProfileBtn) {
+      clearProfileBtn.addEventListener("click", function () {
+        applyProfileChange(clearSiteProfile(), "已清除本站 OCR 配置");
+      });
+    }
   }
 
   function registerMenus() {
@@ -2548,6 +3325,7 @@
 
   function init() {
     autoEnabled = store.get(KEY_AUTO, true) !== false;
+    loadSiteProfiles();
     registerMenus();
     document.addEventListener(
       "focusin",
@@ -2589,7 +3367,13 @@
       computeInputShape: computeInputShape,
       buildInputTensorData: buildInputTensorData,
       decodeCtc: decodeCtc,
-      parseBackgroundImageUrl: parseBackgroundImageUrl
+      parseBackgroundImageUrl: parseBackgroundImageUrl,
+      CHARSET_PRESETS: CHARSET_PRESETS,
+      FILTER_NAMES: FILTER_NAMES,
+      normalizeSiteProfile: normalizeSiteProfile,
+      profileDecodeOptions: profileDecodeOptions,
+      evaluateArithmetic: evaluateArithmetic,
+      applyFilterToRgba: applyFilterToRgba
     };
   } else {
     init();
