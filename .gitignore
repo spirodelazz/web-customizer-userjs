@@ -22,3 +22,6 @@ dev-loaders/
 
 # 本地提示词
 prompt/
+
+# 本地 Codex 项目配置 / 自定义 Agent
+.codex/

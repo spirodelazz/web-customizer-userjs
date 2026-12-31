@@ -10,6 +10,7 @@
   var KEY_TOC = "mdreader.toc";
   var KEY_PANEL = "mdreader.panel";
   var KEY_SORT = "mdreader.sort";
+  var KEY_ENABLED_SITES = "mdreader.enabledSites";
   var MD_PATH_RE = /\.(md|markdown|mkd|mkdn|mdown|mdwn|mdx|mdtxt|mdtext)$/i;
 
   var store = {
@@ -32,6 +33,102 @@
       } catch (e) { /* 忽略存储失败 */ }
     }
   };
+
+  /* ============================================================
+   * 站点启用范围（默认全站关闭，按站点手动启用）
+   * ============================================================ */
+
+  function normalizeSiteRule(value) {
+    var rule = String(value == null ? "" : value).trim().toLowerCase();
+    if (!rule) return "";
+    if (rule === "*" || rule === "file://") return rule;
+    if (rule.slice(0, 2) === "*.") rule = rule.slice(2);
+    return /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(rule) ? rule : "";
+  }
+
+  function normalizeEnabledSites(value) {
+    if (typeof value === "string") {
+      try {
+        value = JSON.parse(value);
+      } catch (e) {
+        return [];
+      }
+    }
+    if (!Array.isArray(value)) return [];
+    var out = [];
+    for (var i = 0; i < value.length; i++) {
+      var rule = normalizeSiteRule(value[i]);
+      if (rule && out.indexOf(rule) === -1) out.push(rule);
+    }
+    return out;
+  }
+
+  function currentSiteKey() {
+    try {
+      if (location.protocol === "file:") return "file://";
+      return String(location.hostname || "").toLowerCase();
+    } catch (e) {
+      return "";
+    }
+  }
+
+  function siteRuleMatches(site, rule) {
+    var host = String(site || "").toLowerCase();
+    var normalized = normalizeSiteRule(rule);
+    if (!host || !normalized) return false;
+    if (normalized === "*") return true;
+    if (normalized === "file://") return host === "file://";
+    if (host === normalized) return true;
+    var suffix = "." + normalized;
+    return host.length > suffix.length && host.slice(-suffix.length) === suffix;
+  }
+
+  function loadEnabledSites() {
+    return normalizeEnabledSites(store.get(KEY_ENABLED_SITES, []));
+  }
+
+  function isSiteEnabled() {
+    var site = currentSiteKey();
+    if (!site) return false;
+    var rules = loadEnabledSites();
+    for (var i = 0; i < rules.length; i++) {
+      if (siteRuleMatches(site, rules[i])) return true;
+    }
+    return false;
+  }
+
+  function setCurrentSiteEnabled(enable) {
+    var site = currentSiteKey();
+    if (!site) return false;
+    var rules = loadEnabledSites();
+    if (enable) {
+      if (!rules.some(function (rule) { return siteRuleMatches(site, rule); })) rules.push(site);
+    } else {
+      rules = rules.filter(function (rule) { return !siteRuleMatches(site, rule); });
+    }
+    store.set(KEY_ENABLED_SITES, rules);
+    return !!enable;
+  }
+
+  function registerSiteToggleMenu() {
+    if (typeof GM_registerMenuCommand !== "function") return;
+    var enabled = isSiteEnabled();
+    try {
+      GM_registerMenuCommand(
+        enabled ? "⛔ 在当前网站关闭 Markdown 渲染" : "✅ 在当前网站启用 Markdown 渲染",
+        function () {
+          setCurrentSiteEnabled(!enabled);
+          try {
+            location.reload();
+          } catch (e) {
+            /* 忽略刷新失败 */
+          }
+        }
+      );
+    } catch (e) {
+      /* 忽略菜单注册失败 */
+    }
+  }
 
   /* ============================================================
    * 基础工具
@@ -3927,6 +4024,8 @@ button.ft-row { -webkit-appearance: none; appearance: none; }
 
   function init() {
     if (TEST_MODE) return;
+    registerSiteToggleMenu();
+    if (!isSiteEnabled()) return;
     var target = false;
     try { target = isMarkdownTarget(); } catch (e) { target = false; }
     if (!target) return;

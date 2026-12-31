@@ -11,7 +11,7 @@
 
 </div>
 
-一组运行在 Tampermonkey 中的用户脚本，定位为网页定制化工具箱。仓库提供八个独立脚本：六个模块化脚本（一个全站通用的**回到顶部**脚本与五个按平台拆分的**平台专版**）、一个独立的 **Markdown 渲染阅读器**脚本（`web-customizer-markdown.user.js`，直接渲染网页与本地 `.md` 链接），以及一个独立的 **验证码 OCR** 脚本（`web-customizer-ocr.user.js`，基于 PaddlePaddle PP-OCRv6_tiny_rec ONNX 模型在浏览器本地识别图片文字）。两个独立脚本均不接入模块化配置体系。六个模块化脚本每个只包含自身模块与框架，`@match` 精确限定作用域；每个功能模块拥有独立的配置命名空间、启用开关与专属设置，设置面板的模块区块自动生成。
+一组运行在 Tampermonkey 中的用户脚本，定位为网页定制化工具箱。仓库提供八个独立脚本：六个模块化脚本（一个全站通用的**回到顶部**脚本与五个按平台拆分的**平台专版**）、一个独立的 **Markdown 渲染阅读器**脚本（`web-customizer-markdown.user.js`，直接渲染网页与本地 `.md` 链接），以及一个独立的 **验证码 OCR** 脚本（`web-customizer-ocr.user.js`，基于 PaddlePaddle PP-OCRv6_tiny_rec ONNX 模型在浏览器本地识别图片文字）。两个独立脚本均不接入模块化配置体系，且首次安装默认在所有网站关闭，需在目标网站通过 Tampermonkey 菜单为当前站点启用。六个模块化脚本每个只包含自身模块与框架，`@match` 精确限定作用域；每个功能模块拥有独立的配置命名空间、启用开关与专属设置，设置面板的模块区块自动生成。
 
 六个模块化脚本按网站划分内置七个模块：回到顶部悬浮球（通用全站脚本）、抖音优化（默认隐藏整个左侧导航 + 右侧面板隐藏 AI 与合集视频「相关推荐」标签 + 合集列表搜索 / 回到顶部 + 视频页清爽 + 推广隐藏）、B 站随机播放、B 站视频页优化（默认仅显示视频 + 清爽 / 影院双模式 + 宽高自适应 + 按需右侧栏）、雪球优化（隐藏右侧栏 + 精简左侧导航 + 防跳顶）、X（推特）隐藏右侧栏、知乎优化（隐藏左右侧栏 + 自定义内容宽度（支持按页面覆盖）+ 卡片拆分 + 阅读排版 + 页面净化 + 本地内容过滤）。
 
@@ -62,8 +62,8 @@
 | 雪球 | [web-customizer-xueqiu.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-xueqiu.user.js) | `*.xueqiu.com` | 雪球优化（含精简左侧导航） |
 | B站 | [web-customizer-bilibili.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-bilibili.user.js) | `www.bilibili.com`、`space.bilibili.com` | B站随机播放、视频页优化 |
 | X（推特） | [web-customizer-x.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-x.user.js) | `*.x.com`、`*.twitter.com` | X 隐藏右侧栏 |
-| Markdown 渲染阅读器 | [web-customizer-markdown.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-markdown.user.js) | `*://*/*`、`file:///*` | 直接渲染 `.md` 链接并自动列出当前文件夹（独立脚本，详见 [Markdown 渲染阅读器](docs/markdown-reader.md)） |
-| 验证码 OCR | [web-customizer-ocr.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-ocr.user.js) | `*://*/*` | 在浏览器本地识别验证码图片文字（PP-OCRv6_tiny_rec ONNX）：点选图片 / 画布 / 背景图、拖入或选择文件、读取剪贴板图片，结果一键复制或填入输入框 |
+| Markdown 渲染阅读器 | [web-customizer-markdown.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-markdown.user.js) | `*://*/*`、`file:///*`（默认关闭，按站点启用） | 直接渲染 `.md` 链接并自动列出当前文件夹（独立脚本，详见 [Markdown 渲染阅读器](docs/markdown-reader.md)） |
+| 验证码 OCR | [web-customizer-ocr.user.js](https://github.com/spirodelazz/web-customizer-userjs/raw/main/web-customizer-ocr.user.js) | `*://*/*`（默认关闭，按站点启用） | 在浏览器本地识别验证码图片文字（PP-OCRv6_tiny_rec ONNX）：点选图片 / 画布 / 背景图、拖入或选择文件、读取剪贴板图片，结果一键复制或填入输入框 |
 
 > 通用回到顶部脚本与任一平台专版可以同时安装：前者使用独立 Shadow 宿主，二者同页共存、互不阻塞。平台专版的作用域域名互不重叠，每个平台只需安装对应的一份；同一脚本重复加载时，后加载者检测到宿主已存在会整体让位。
 >
@@ -71,7 +71,8 @@
 
 ### 验证码 OCR 使用
 
-- **自动检测并填充（默认开启）**：页面加载、DOM 变化及后台巡检（2 秒起步，连续无候选时逐步退避至最长 30 秒，页面出现过候选时最长 8 秒）时在本地扫描图形验证码——综合元素属性 / 图片地址、邻近「验证码」标签、邻近验证码输入框与尺寸比例评分，排除头像、Logo、图标、横幅等干扰；命中后自动调用本地 OCR，置信度 ≥ 70% 时把结果写入对应输入框并派发 `input` / `change` 事件，顶部提示识别结果。只填充、不抢焦点、不自动提交表单；不覆盖用户已手动输入的内容（只覆盖本脚本上一次自动填入的旧结果）；验证码刷新（图片地址或画布内容变化）后自动重新识别。可在结果面板右上角「自动」开关或 Tampermonkey 菜单「🤖 切换自动检测并填充验证码」随时关闭（关闭时同时停止 DOM 观察与巡检）。
+- **按站点启用（默认关闭）**：首次安装后在所有网站关闭，不注入悬浮按钮、不监听页面也不自动识别；在目标网站打开 Tampermonkey 菜单，选择「✅ 在当前网站启用验证码 OCR」并刷新后生效；启用后菜单提供「⛔ 在当前网站关闭验证码 OCR」，可随时关闭当前站点。启用白名单保存在脚本存储 `wbocr.enabledSites`，父域规则同时匹配其子域。
+- **自动检测并填充（站点启用后默认开启）**：页面加载、DOM 变化及后台巡检（2 秒起步，连续无候选时逐步退避至最长 30 秒，页面出现过候选时最长 8 秒）时在本地扫描图形验证码——综合元素属性 / 图片地址、邻近「验证码」标签、邻近验证码输入框与尺寸比例评分，排除头像、Logo、图标、横幅等干扰；命中后自动调用本地 OCR，置信度 ≥ 70% 时把结果写入对应输入框并派发 `input` / `change` 事件，顶部提示识别结果。只填充、不抢焦点、不自动提交表单；不覆盖用户已手动输入的内容（只覆盖本脚本上一次自动填入的旧结果）；验证码刷新（图片地址或画布内容变化）后自动重新识别。可在结果面板右上角「自动」开关或 Tampermonkey 菜单「🤖 切换自动检测并填充验证码」随时关闭（关闭时同时停止 DOM 观察与巡检）。
 - 点击页面右下角的 `OCR` 悬浮按钮（可拖动，位置自动记忆）进入手动选图模式：移动鼠标会高亮页面中的图片、画布或带背景图的元素，点击即识别，`Esc` 取消。
 - 也可从 Tampermonkey 脚本菜单选择「识别剪贴板图片」「选择图片文件识别」，或直接把图片文件拖到 `OCR` 悬浮按钮上（右键悬浮按钮也可选择本地图片）。
 - 结果面板显示识别文字、置信度与耗时，可一键「复制」或「填入输入框」（优先填入之前聚焦的输入框，其次同一表单 / 相邻区域的验证码输入框）。
@@ -84,9 +85,9 @@
 - **模块化脚本的网络行为**：除 B 站视频列表页随机播放需要向 B 站接口 `api.bilibili.com/x/v1/medialist/resource/list` 发起带当前站点 Cookie 的分页请求以读取完整列表外，六个模块化脚本不发起其他网络请求、不加载远程代码、不采集或上传任何数据，其余逻辑均在页面本地运行。
 - **Markdown 渲染阅读器的网络行为**：仅在文件树功能中请求当前同源目录的 HTML 目录索引、`file://` 本地目录页（经由 `GM_xmlhttpRequest`，需篡改猴「所有本地文件」访问设置）与 `https://api.github.com/repos/.../contents/...`（`@connect api.github.com`，读取公开仓库目录）；不加载远程代码、不采集或上传任何数据，正文渲染完全在本地完成。
 - **验证码 OCR 的网络行为**：通过 `@require` 从 `cdn.jsdelivr.net` 加载 `onnxruntime-web@1.18.0/dist/ort.wasm.min.js`；首次识别时经 `GM_xmlhttpRequest` 下载 `https://cdn.jsdelivr.net/npm/onnxruntime-web@1.18.0/dist/ort-wasm-simd.wasm`（无 SIMD 时 `ort-wasm.wasm`，约 10.1 MB）与模型 `inference.onnx`（约 4.3 MB，`www.modelscope.cn` 失败时回退 `huggingface.co`）。`@connect *` 仅用于上述下载，以及点选跨域图片 / 背景图时按原 URL 读取用户所选图片本身；不采集或上传任何图片与文字，自动检测只在本机读取页面 DOM，OCR 推理也在本机完成。
-- **本地存储**：设置保存在 Tampermonkey 的脚本存储（`GM_getValue` / `GM_setValue`）；B 站随机播放顺序与列表缓存使用浏览器 `sessionStorage` / `localStorage`（仅本机，关闭标签页或清理浏览器数据即清除）；Markdown 渲染阅读器将手动选择的本地文件夹句柄保存在本机 IndexedDB（`md-reader-fs`），偏好保存在脚本存储的 `mdreader.theme` / `mdreader.toc` / `mdreader.panel` / `mdreader.sort`；验证码 OCR 将模型与推理运行时缓存在当前站点的 IndexedDB（`wb-ocr-assets`，约 15 MB，同站点后续识别不再下载），悬浮按钮位置、显示偏好、自动检测开关与本站 profile 保存在脚本存储 `wbocr.pos` / `wbocr.showFab` / `wbocr.auto` / `wbocr.profiles`。
+- **本地存储**：设置保存在 Tampermonkey 的脚本存储（`GM_getValue` / `GM_setValue`）；B 站随机播放顺序与列表缓存使用浏览器 `sessionStorage` / `localStorage`（仅本机，关闭标签页或清理浏览器数据即清除）；Markdown 渲染阅读器将手动选择的本地文件夹句柄保存在本机 IndexedDB（`md-reader-fs`），偏好与启用站点保存在脚本存储 `mdreader.theme` / `mdreader.toc` / `mdreader.panel` / `mdreader.sort` / `mdreader.enabledSites`；验证码 OCR 将模型与推理运行时缓存在当前站点的 IndexedDB（`wb-ocr-assets`，约 15 MB，同站点后续识别不再下载），启用站点、悬浮按钮位置、显示偏好、自动检测开关与本站 profile 保存在脚本存储 `wbocr.enabledSites` / `wbocr.pos` / `wbocr.showFab` / `wbocr.auto` / `wbocr.profiles`。
 - **权限最小化**：六个模块化脚本基础权限为 `GM_getValue`、`GM_setValue`、`GM_registerMenuCommand`；`unsafeWindow` 仅在 B站专版与知乎专版申请（B 站用于接管 `window.player` 与读取 `__INITIAL_STATE__`，知乎用于页面世界的路由 `history` 钩子），回到顶部 / 雪球 / X / 抖音脚本不申请。Markdown 渲染阅读器额外申请 `GM_xmlhttpRequest`（`@connect api.github.com`）与 `unsafeWindow`（仅作为调用文件夹选择器的兼容兜底，本地目录自动读取通过 `GM_xmlhttpRequest` 完成）。验证码 OCR 额外申请 `GM_xmlhttpRequest`（`@connect www.modelscope.cn` / `huggingface.co` / `cdn.jsdelivr.net` / `*`），不申请 `unsafeWindow`。
-- **本机地址禁用**：六个模块化脚本在 `localhost`、内网 IP、`*.local` 等地址上自动禁用；Markdown 渲染阅读器可用于任意 `http(s)` 与 `file://` Markdown 地址。
+- **本机地址禁用**：六个模块化脚本在 `localhost`、内网 IP、`*.local` 等地址上自动禁用；Markdown 渲染阅读器可用于任意 `http(s)` 与 `file://` Markdown 地址，但同样需先为当前站点或 `file://` 启用。
 - 发现安全或权限相关问题请按 [SECURITY.md](SECURITY.md) 私密反馈，不要公开提交 Issue。
 
 ## 快速开发

@@ -20,7 +20,8 @@ var tests = [
   "smoke/test-xueqiu.py",
   "smoke/test-dom-snapshots.py",
   "smoke/test-visual-baselines.py",
-  "smoke/test-ocr-captcha.py"
+  "smoke/test-ocr-captcha.py",
+  "smoke/test-standalone-site-gates.py"
 ];
 tests.forEach(function (f) {
   if (!fs.existsSync(path.join(__dirname, f))) {

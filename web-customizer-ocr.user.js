@@ -55,6 +55,7 @@
   const KEY_SHOW_FAB = "wbocr.showFab";
   const KEY_AUTO = "wbocr.auto";
   const KEY_PROFILES = "wbocr.profiles";
+  const KEY_ENABLED_SITES = "wbocr.enabledSites";
   const DB_NAME = "wb-ocr-assets";
   const DB_STORE = "assets";
   const AUTO_MIN_SCORE = 0.7;
@@ -759,12 +760,79 @@
   let siteProfile = null;
   let siteProfileLoaded = false;
 
-  function currentSiteKey() {
-    try {
-      return String(location.hostname || "*").toLowerCase() || "*";
-    } catch (e) {
-      return "*";
+  function normalizeSiteRule(value) {
+    let rule = String(value == null ? "" : value).trim().toLowerCase();
+    if (!rule) return "";
+    if (rule === "*" || rule === "file://") return rule;
+    if (rule.slice(0, 2) === "*.") rule = rule.slice(2);
+    return /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(rule) ? rule : "";
+  }
+
+  function normalizeEnabledSites(value) {
+    if (typeof value === "string") {
+      try {
+        value = JSON.parse(value);
+      } catch (e) {
+        return [];
+      }
     }
+    if (!Array.isArray(value)) return [];
+    const out = [];
+    for (let i = 0; i < value.length; i++) {
+      const rule = normalizeSiteRule(value[i]);
+      if (rule && out.indexOf(rule) === -1) out.push(rule);
+    }
+    return out;
+  }
+
+  function currentHostKey() {
+    try {
+      return String(location.hostname || "").toLowerCase();
+    } catch (e) {
+      return "";
+    }
+  }
+
+  function currentSiteKey() {
+    return currentHostKey() || "*";
+  }
+
+  function siteRuleMatches(site, rule) {
+    const host = String(site || "").toLowerCase();
+    const normalized = normalizeSiteRule(rule);
+    if (!host || !normalized) return false;
+    if (normalized === "*") return true;
+    if (normalized === "file://") return host === "file://";
+    if (host === normalized) return true;
+    const suffix = "." + normalized;
+    return host.length > suffix.length && host.slice(-suffix.length) === suffix;
+  }
+
+  function loadEnabledSites() {
+    return normalizeEnabledSites(store.get(KEY_ENABLED_SITES, []));
+  }
+
+  function isSiteEnabled() {
+    const site = currentHostKey();
+    if (!site) return false;
+    const rules = loadEnabledSites();
+    for (let i = 0; i < rules.length; i++) {
+      if (siteRuleMatches(site, rules[i])) return true;
+    }
+    return false;
+  }
+
+  function setCurrentSiteEnabled(enable) {
+    const site = currentHostKey();
+    if (!site) return false;
+    let rules = loadEnabledSites();
+    if (enable) {
+      if (!rules.some(function (rule) { return siteRuleMatches(site, rule); })) rules.push(site);
+    } else {
+      rules = rules.filter(function (rule) { return !siteRuleMatches(site, rule); });
+    }
+    store.set(KEY_ENABLED_SITES, rules);
+    return !!enable;
   }
 
   function loadSiteProfiles() {
@@ -3323,7 +3391,29 @@
     }
   }
 
+  function registerSiteToggleMenu() {
+    if (typeof GM_registerMenuCommand !== "function" || !currentHostKey()) return;
+    const enabled = isSiteEnabled();
+    try {
+      GM_registerMenuCommand(
+        enabled ? "⛔ 在当前网站关闭验证码 OCR" : "✅ 在当前网站启用验证码 OCR",
+        function () {
+          setCurrentSiteEnabled(!enabled);
+          try {
+            location.reload();
+          } catch (e) {
+            /* 忽略刷新失败 */
+          }
+        }
+      );
+    } catch (e) {
+      /* 忽略菜单注册失败 */
+    }
+  }
+
   function init() {
+    registerSiteToggleMenu();
+    if (!isSiteEnabled()) return;
     autoEnabled = store.get(KEY_AUTO, true) !== false;
     loadSiteProfiles();
     registerMenus();
@@ -3372,6 +3462,8 @@
       FILTER_NAMES: FILTER_NAMES,
       normalizeSiteProfile: normalizeSiteProfile,
       profileDecodeOptions: profileDecodeOptions,
+      normalizeEnabledSites: normalizeEnabledSites,
+      siteRuleMatches: siteRuleMatches,
       evaluateArithmetic: evaluateArithmetic,
       applyFilterToRgba: applyFilterToRgba
     };

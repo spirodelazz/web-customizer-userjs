@@ -18,7 +18,15 @@
 线上页面），这里只统一「打桩」与「注入产物」两件事。
 """
 import os
+import sys
 from urllib.parse import urlparse
+
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 US_PATH = os.path.join(ROOT, "web-customizer-backtotop.user.js")

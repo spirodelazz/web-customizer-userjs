@@ -470,3 +470,19 @@ test("normalizeSiteProfile / profileDecodeOptions：站点配置校验与解码�
     beamWidth: 1
   });
 });
+
+test("站点启用白名单：规则归一化与域名后缀匹配", () => {
+  assert.deepEqual(ocr.normalizeEnabledSites(null), []);
+  assert.deepEqual(
+    ocr.normalizeEnabledSites('["Example.com", "*.example.com", "bad/path", "*", "file://"]'),
+    ["example.com", "*", "file://"]
+  );
+  assert.deepEqual(ocr.normalizeEnabledSites(["A.com", "a.com", "*.b.com"]), ["a.com", "b.com"]);
+
+  assert.equal(ocr.siteRuleMatches("example.com", "example.com"), true);
+  assert.equal(ocr.siteRuleMatches("docs.example.com", "example.com"), true);
+  assert.equal(ocr.siteRuleMatches("badexample.com", "example.com"), false);
+  assert.equal(ocr.siteRuleMatches("x.com", "*"), true);
+  assert.equal(ocr.siteRuleMatches("file://", "file://"), true);
+  assert.equal(ocr.siteRuleMatches("", "*"), false);
+});

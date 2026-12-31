@@ -1,6 +1,6 @@
 # Markdown 渲染阅读器
 
-独立的 Tampermonkey 用户脚本 `web-customizer-markdown.user.js`，用于在 Chrome / Edge 中直接阅读 Markdown：打开 `.md` 链接后自动接管页面，左侧栏提供当前文件夹的 Markdown 文件树与文档目录，内置代码高亮、浅色 / 深色主题、原文切换、提示块、表格、任务列表与脚注，单文件运行、无运行时依赖。参考 [md-reader](https://github.com/md-reader/md-reader) 的阅读体验。
+独立的 Tampermonkey 用户脚本 `web-customizer-markdown.user.js`，用于在 Chrome / Edge 中直接阅读 Markdown：首次安装默认在所有网站关闭，在 Markdown 页面通过 Tampermonkey 菜单「✅ 在当前网站启用 Markdown 渲染」并刷新后接管页面；左侧栏提供当前文件夹的 Markdown 文件树与文档目录，内置代码高亮、浅色 / 深色主题、原文切换、提示块、表格、任务列表与脚注，单文件运行、无运行时依赖。参考 [md-reader](https://github.com/md-reader/md-reader) 的阅读体验。
 
 该脚本独立于本仓库的模块化脚本：不注册 `defineModule` 模块、不使用统一设置面板，拥有独立的界面与偏好键；源码为 `src/header-markdown.user.js` 与 `src/standalone/markdown-reader.js`，由 `node build.js` 注入版本号并生成 `web-customizer-markdown.user.js`。
 
@@ -35,13 +35,14 @@
 
 ## 使用
 
+- **站点启用（默认关闭）**：首次安装后任意网站都不会接管；打开目标 Markdown 页面后，从 Tampermonkey 图标菜单选择「✅ 在当前网站启用 Markdown 渲染」，页面刷新后生效。启用后菜单显示「⛔ 在当前网站关闭 Markdown 渲染」；启用白名单保存在 `mdreader.enabledSites`，父域规则同时匹配子域，`file://` 可单独启用。
 - **在线阅读**：打开任意以 Markdown 扩展名结尾的链接，例如 `https://raw.githubusercontent.com/.../README.md`、自建文档站、静态服务器上的 `.md` 文件；也可直接打开同仓库的 `web-customizer-markdown.user.js` 作为测试文档。
 - **本地阅读**：直接打开 `file:///.../README.md`，或把 `.md` 拖进浏览器。完成安装第 4 步后，侧栏「文件」自动列出当前文件所在文件夹的 Markdown 文件与子文件夹，点击文件或展开目录即可；未开启该设置时，侧栏显示开启指引并提供「选择文件夹」手动授权入口。
 - **侧栏**：左上角按钮显示 / 隐藏侧栏；侧栏顶部标签在「文件」与「目录」之间切换。文件面板中可以输入关键词筛选文件名、点击刷新重新读取、点击排序按钮切换文件名正序 / 倒序、点击文件夹展开 / 收起、点击 Markdown 文件打开。
 - **本地文件夹授权（手动备用）**：自动读取不可用或未开启「所有本地文件」时，点击「选择文件夹」选择当前文件所在文件夹（只读权限）；之后同一目录再次打开可直接加载，或点击「恢复访问」重新授权。点击「更换」可切换文件夹。
 - **工具栏**：右侧切换主题与「查看原文 / 查看渲染」，文件名显示当前文档名。
 - **菜单命令**：Tampermonkey 图标菜单中提供「切换浅色 / 深色主题」「显示 / 隐藏侧栏」「切换侧栏视图（文件 / 目录）」「切换文件名排序（正序 / 倒序）」「切换原文 / 渲染视图」。
-- **偏好记忆**：主题、侧栏开合、侧栏视图、文件名排序方向分别保存在脚本存储的 `mdreader.theme`、`mdreader.toc`、`mdreader.panel`、`mdreader.sort`（`asc` / `desc`，默认 `desc` 倒序）。
+- **偏好记忆**：启用站点、主题、侧栏开合、侧栏视图、文件名排序方向分别保存在脚本存储的 `mdreader.enabledSites`、`mdreader.theme`、`mdreader.toc`、`mdreader.panel`、`mdreader.sort`（`asc` / `desc`，默认 `desc` 倒序）。
 
 ## 识别与生效条件
 
@@ -66,7 +67,7 @@
 
 ## 权限与隐私
 
-- `@match` 覆盖 `*://*/*` 与 `file:///*` 的顶层页面（`@noframes`），在非 Markdown 页面上只做一次开销极小的路径 / 类型判断后直接返回。
+- `@match` 覆盖 `*://*/*` 与 `file:///*` 的顶层页面（`@noframes`），但默认站点白名单为空；未启用站点只注册当前站点启用菜单，不做页面接管或样式注入，启用后也仅在路径 / 类型命中 Markdown 时接管。
 - 权限：`GM_getValue`、`GM_setValue`、`GM_registerMenuCommand`、`GM_xmlhttpRequest`（`@connect api.github.com`）与 `unsafeWindow`（仅作为 Tampermonkey 沙箱中调用 `showDirectoryPicker` 的兼容兜底）。
 - 网络请求仅出现在文件树功能中：
   - 普通 HTTP 页面请求同源目录地址以读取 HTML 目录索引；
@@ -74,7 +75,7 @@
   - `raw.githubusercontent.com` 页面请求 `https://api.github.com/repos/.../contents/...` 读取公开目录结构（优先 `fetch`，受页面 CSP 限制时回退到 `GM_xmlhttpRequest`）；
   - 不加载远程代码、不采集或上传任何数据，Markdown 渲染完全在本地完成。
 - 本地相关：文件夹选择器（手动备用）只申请只读权限；文件夹句柄保存在浏览器本机 IndexedDB（`md-reader-fs`），文件内容不会被存储或上传。
-- 偏好存储仅包含主题、侧栏开合、侧栏视图、文件名排序方向四项。
+- 偏好存储仅包含启用站点、主题、侧栏开合、侧栏视图、文件名排序方向。
 
 ## 开发与构建
 

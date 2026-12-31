@@ -161,10 +161,13 @@ def init_script(store=None, fake=None):
     return base + "\n" + FAKE_ORT
 
 
-def open_page(browser, html, store=None, fake=None):
+def open_page(browser, html, store=None, fake=None, site_enabled=True):
     ctx = browser.new_context(viewport={"width": 1280, "height": 800})
     errors = []
-    ctx.add_init_script(init_script(store, fake))
+    stored = dict(store or {})
+    if site_enabled and "wbocr.enabledSites" not in stored:
+        stored["wbocr.enabledSites"] = ["ocr.local"]
+    ctx.add_init_script(init_script(stored, fake))
 
     def handler(route):
         url = route.request.url
@@ -292,6 +295,25 @@ with sync_playwright() as pw:
         page.wait_for_function("() => document.getElementById('code').value === 'K8M3'", timeout=3000)
         check("D4 面板填入输入框按钮写入结果", page.locator("#code").input_value() == "K8M3")
         check("D5 回退流程无异常", not errors, errors[:3])
+        ctx.close()
+
+        # E. 默认站点关闭：首次安装不注入 UI、不自动识别，但保留当前站点启用菜单
+        ctx, page, errors = open_page(
+            browser,
+            HTML_AUTO,
+            site_enabled=False,
+            fake={"defaultText": "A7K9", "score": 0.99},
+        )
+        page.wait_for_timeout(1800)
+        menus = page.evaluate("window.__menus")
+        check("E1 首次安装默认在当前网站关闭（不注入 OCR UI）", page.locator("#wb-ocr-host").count() == 0)
+        check(
+            "E2 关闭状态提供当前站点启用菜单",
+            "✅ 在当前网站启用验证码 OCR" in menus,
+            json.dumps(menus, ensure_ascii=True),
+        )
+        check("E3 默认关闭时不执行自动识别", page.locator("#code").input_value() == "")
+        check("E4 默认关闭流程无异常", not errors, errors[:3])
         ctx.close()
     finally:
         browser.close()
